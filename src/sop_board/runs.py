@@ -531,11 +531,11 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
 
 
 def atlas_excerpt(context, entries):
-    """本轮 Web 入口在仓库中的交互地图（含过期页面），供模板 atlas.mjs 按页面与控件操作。"""
+    """本轮 Web 入口在仓库中的交互地图（含过期页面），供执行者经 browser do 按页面与控件操作。"""
     from . import atlas
     result = []
     for name, entry in entries.items():
-        if not (web_entry(entry) and isinstance(entry.get('atlas'), dict) and entry.get('spec_library')):
+        if not (web_entry(entry) and isinstance(entry.get('atlas'), dict) and entry['atlas'].get('path')):
             continue
         target, _ = atlas.paths(context.project, context.checkout, name)
         if not target.is_file():

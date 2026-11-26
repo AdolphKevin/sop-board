@@ -14,7 +14,6 @@ from .server import Response, html_response, json_response, route
 from .time_format import local_time
 
 INDEPENDENCE = status.INDEPENDENCE
-TRACE_VIEWER = 'https://trace.playwright.dev'
 
 
 def operator_for(request):
@@ -262,8 +261,6 @@ def evidence(app, request):
     if kind.startswith('video/'):
         code, body, extra = video_response(raw, request.headers.get('Range'))
         return Response(code, body, kind, headers + extra)
-    if name.endswith('.zip') and 'trace' in name:
-        headers.append(('Access-Control-Allow-Origin', TRACE_VIEWER))
     return Response(200, raw, kind, headers)
 
 

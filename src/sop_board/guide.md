@@ -51,8 +51,7 @@ entries:
     evidence: ["截图与请求记录"]
     isolation: "按同手册第 4 节"
     identities: [{id: merchant, label: 商家, profile: shop-merchant, limits: {logins_per_day: 5}}]   # 可选：profile 是 ego 资料的名称或编号（可共用）；real: true 表示真实账号；不写 identities 时在入口上写 profile，供 default 身份
-    spec_library: app:acceptance            # 可选：浏览器层守护 spec 与交互地图的仓内目录
-    atlas: {repos: [app], languages: [zh]}  # 可选：交互地图
+    atlas: {repos: [app], languages: [zh], path: app:atlas}  # 可选：交互地图，path 为地图文件所在的仓内目录
 scenario_timeout: 900                     # 可选：停滞提醒（进行中的场景多久没有新裁决），1～86400 秒
 adapter:
   env: [python3, env.py]                    # 必填：按检出启动环境（相对数据目录的脚本）
@@ -65,7 +64,7 @@ adapter:
     api: {about: 订单与退款接口, stoppable: false}
     search: {about: 商品搜索, stoppable: true}
   service_timeout: 60                       # 可选：env stop|start 等服务状态变为目标值的最长秒数（缺省 60）
-snapshot_exclude: {app: [docs/test-cases/, tests/]}   # 可选：不影响产品运行的材料
+snapshot_exclude: {app: [docs/test-cases/, tests/, atlas/]}   # 可选：不影响产品运行的材料（如交互地图目录）
 agents: {run: {runner: claude, model: sonnet}, default: {runner: codex}}   # 可选：看板启动无头会话用哪个代理
 fixtures:                                   # 可选：前置数据配方
   environment: 本机测试库

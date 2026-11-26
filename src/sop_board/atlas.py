@@ -1,6 +1,6 @@
 """交互地图：Web 入口的页面、控件、文案与定位方式，帮执行者操作；不提供预期。
 
-地图放在产品仓库：<入口 spec_library 目录>/atlas/<入口>.json（结构见 prompts/atlas.schema.json），
+地图放在产品仓库：<入口 atlas.path 目录>/<入口>.json（结构见 prompts/atlas.schema.json），
 同目录 <入口>.digests.json 记录登记时引用到的前端源码摘要；源码摘要变化的页面即过期。
 """
 from importlib.resources import files
@@ -52,15 +52,15 @@ def declaration(project, entry):
     found = web_entries(project).get(entry)
     if found is None:
         reject(409, 'atlas-not-declared', 'entry', f'入口 {entry} 不是声明了 atlas 的 Web 入口')
-    if not found.get('spec_library'):
-        reject(409, 'atlas-not-declared', 'entry', f'入口 {entry} 须声明 spec_library（<仓库别名>:<目录>），地图放在其下的 atlas/')
+    if not found['atlas'].get('path'):
+        reject(409, 'atlas-not-declared', 'entry', f'入口 {entry} 的 atlas 须声明 path（<仓库别名>:<目录>），地图放在这个目录下')
     return found
 
 
 def paths(project, checkout, entry):
     declared = declaration(project, entry)
-    alias, _, relative = declared['spec_library'].partition(':')
-    directory = checkout.paths[alias] / relative / 'atlas'
+    alias, _, relative = declared['atlas']['path'].partition(':')
+    directory = checkout.paths[alias] / relative
     return directory / f'{entry}.json', directory / f'{entry}.digests.json'
 
 

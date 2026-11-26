@@ -4,7 +4,7 @@ scope: ["self:docs/standard.md", "self:src/sop_board/skills/**", "self:src/sop_b
 source: ["用户 blur-yin，2026-11-11，cw2 实际使用复盘后的选择", "self:docs/design.md"]
 status: "accepted"
 tags: ["授权", "测试账号", "验证码", "人机验证", "待人处理"]
-verified: {"self": {"commit": "3234991a6f9850199fc69c631636146aee8f4cae", "date": "2026-11-26"}}
+verified: {"self": {"commit": "4e1aefdb94415649c4b78d76e1f9be8920fd1465", "date": "2026-11-26"}}
 ---
 # 声明的测试账号即授权，人只做真实账号登录、人机验证与本人设备验证码
 
@@ -26,4 +26,4 @@ verified: {"self": {"commit": "3234991a6f9850199fc69c631636146aee8f4cae", "date"
 - 执行会话遇到声明的测试账号未登录时直接登录，不再登记“账号登录”类待人处理；`identity record` 的使用次数上限仍是唯一的刹车。
 - 未声明的账号仍按真实账号处理，所以手册要把验收会用到的测试账号写全。
 - 执行者自己填密码后，Playwright trace 会记下填写的值与登录请求正文，录屏会拍到输入框（2026-11-11 独立验收 BRW-06-P01 发现）。playwright-acceptance 的 references/web.md 因此要求登录放在 `playwright test` 之前、录制之外完成。
-- 已定决策 32（2026-11-26）起：身份浏览器是 ego，脚本授予不了浏览器权限，“允许访问本地网络”这类浏览器提示改由人在 ego 窗口里允许一次（按资料 × 来源保留），不再由 AI 点；运行阶段没有 trace 与录屏，口令只经 `browser do` 的 `fill` 填写，命令记录里遮蔽取值。见 decisions/2026-11-26-ego-identity-browser.md。
+- 已定决策 32（2026-11-26）起：身份浏览器是 ego，脚本授予不了浏览器权限，“允许访问本地网络”这类浏览器提示改由人在 ego 窗口里允许一次（按资料 × 来源保留），不再由 AI 点；运行阶段没有 trace 与录屏，口令只经 `browser do` 脚本里的 `page.fill` 填写（经标准输入传入），命令记录里遮蔽取值。见 decisions/2026-11-26-ego-identity-browser.md。

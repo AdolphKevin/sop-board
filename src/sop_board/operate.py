@@ -1,52 +1,36 @@
-"""经看板操作身份浏览器（已定决策 31 第二段；已定决策 32 起驱动 ego 任务空间）。
+"""经看板操作身份浏览器（已定决策 31 第二段；已定决策 32 起是 ego 任务空间，执行者写 ego 原生脚本）。
 
-执行会话只提交步骤，不自己接入、选标签页或保管连接。一次调用可以带多步，按顺序执行，遇到失败即停；
-结束时返回当前页面结构（可按区域裁剪），每一步都记进运行目录。步骤在 ego 的会话运行时里执行（assets/ego-driver.js）。
+执行会话不自己接入浏览器、不选任务空间：提交一段 ego 脚本（异步函数体，可用 page、task、board、console），
+看板核对本轮运行持有该身份，在该身份的 ego 会话里运行（assets/ego-driver.js），再取当前标签页的页面结构与截图。
+每次调用记进运行目录的 steps.jsonl（脚本原文脱敏），页面结构与截图存为 steps/<n>.txt、steps/<n>.png。
 """
 import json
 import os
 from pathlib import Path
 import threading
 
-from datetime import datetime, timedelta
-
 from . import browsers, progress, redaction
 from .errors import reject
 from .store import now
 
-# 看板认得的步骤：子命令 → 用法。会话、任务空间生命周期与清空存储由看板管理，不在其中。
-STEPS = {
-    'goto': '<地址>', 'reload': '', 'go-back': '', 'go-forward': '',
-    'click': '<引用或选择器> [--button=right|middle]', 'dblclick': '<引用或选择器>', 'hover': '<引用或选择器>',
-    'fill': '<引用或选择器> <文字> [--submit]', 'type': '<文字> [--submit]', 'press': '<按键>',
-    'select': '<引用或选择器> <值或文字>…', 'upload': '<文件输入> <文件>…', 'drag': '<起点> <终点>',
-    'wait-for': '<引用、选择器或 text=…> [--state=…]', 'wait': '<毫秒>',
-    'eval': '<表达式或函数>', 'run-code': '<async (page, task) => { … }>',
-    'snapshot': '[引用] [--depth=N] [--viewport]', 'screenshot': '[--filename=…] [--full-page]',
-    'tab-list': '', 'tab-new': '[地址]', 'tab-select': '<序号或标签>', 'tab-close': '[序号或标签]',
-    'dialog-accept': '[文字]', 'dialog-dismiss': '',
-}
-STEP_TIMEOUT = 30
-MAX_STEP_TIMEOUT = 300
-MAX_STEPS = 50
+TIMEOUT = 60
+MAX_TIMEOUT = 540          # ego 会话一次脚本最长 600 秒，留出取页面结构与截图的时间
+MAX_SCRIPT = 200_000
 INLINE_LIMIT = 20000
 RECORD = 'steps.jsonl'
 
 
-def usage():
-    return '；'.join(f'{name} {text}'.strip() for name, text in STEPS.items())
+def validate(script):
+    if not isinstance(script, str) or not script.strip():
+        reject(422, 'invalid-arguments', 'script', '须给出一段 ego 脚本（异步函数体，可用 page、task、board、console）')
+    if len(script) > MAX_SCRIPT:
+        reject(422, 'invalid-arguments', 'script', f'脚本超过 {MAX_SCRIPT} 个字符')
 
 
-def validate(steps):
-    if not isinstance(steps, list) or not steps:
-        reject(422, 'invalid-arguments', 'steps', '至少给出一步')
-    if len(steps) > MAX_STEPS:
-        reject(422, 'invalid-arguments', 'steps', f'一次最多 {MAX_STEPS} 步')
-    for number, step in enumerate(steps, 1):
-        if not isinstance(step, list) or not step or any(not isinstance(part, str) for part in step):
-            reject(422, 'invalid-arguments', 'steps', f'第 {number} 步须为非空的字符串数组（子命令与参数）')
-        if step[0] not in STEPS:
-            reject(422, 'step-not-allowed', 'steps', f'第 {number} 步的子命令 {step[0]} 不认得；可用：{usage()}')
+def text_of(value):
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1)
 
 
 class Driver:
@@ -59,10 +43,10 @@ class Driver:
         with self.guard:
             return self.locks.setdefault(key, threading.Lock())
 
-    def perform(self, context, work, identity, steps, *, region=None, depth=None, shot=False, snapshot=True,
-                timeout=STEP_TIMEOUT):
+    def perform(self, context, work, identity, script, *, region=None, depth=None, shot=False, snapshot=True,
+                timeout=TIMEOUT):
         from . import runs
-        validate(steps)
+        validate(script)
         run_id, directory = work['id'], Path(work['dir'])
         holder = f'run:{run_id}'
         with context.store.local() as db:
@@ -75,20 +59,19 @@ class Driver:
         with manager.lock(identity):
             scenarios = [item['scenario'] for item in progress.in_progress(progress.read(work))]
             with self.lock(('record', run_id)):
-                first = sum(1 for _ in (directory / RECORD).open(encoding='utf-8')) + 1 if (directory / RECORD).exists() else 1
+                number = sum(1 for _ in (directory / RECORD).open(encoding='utf-8')) + 1 if (directory / RECORD).exists() else 1
             store = directory / 'steps'
             store.mkdir(exist_ok=True)
-            # 步号在执行前不知道（失败即停），截图先存到本次调用的临时名，结束后改成最后一步的步号。
-            pending_shot = store / f'.shot-{first}.png'
-            request = dict(op='do', steps=steps, current=manager.current.get(identity), timeout_ms=timeout * 1000,
-                           cwd=str(store), shot=str(pending_shot) if shot else None,
+            shot_file = store / f'{number}.png'
+            request = dict(op='do', script=script, current=manager.current.get(identity), timeout_ms=timeout * 1000,
+                           shot=str(shot_file) if shot else None,
                            snapshot=dict(region=region, depth=depth) if snapshot else None)
             started = now()
             try:
-                outcome = manager.call(identity, request, timeout=timeout * (len(steps) + 2) + 30)
+                outcome = manager.call(identity, request, timeout=timeout + 45)
             except browsers.EgoError as error:
                 if error.code == 'deadline':
-                    reject(504, 'browser-step-timeout', 'steps', f'一次调用超过 {browsers.MAX_CALL_SECONDS} 秒没有结束，ego 已中止；'
+                    reject(504, 'browser-script-timeout', 'script', f'一次调用超过 {browsers.MAX_CALL_SECONDS} 秒没有结束，ego 已中止；'
                            '分成几次调用，页面状态以下一次取到的页面结构为准')
                 manager.unavailable(identity, str(error), checkout=context.checkout, holder=holder)
                 reject(409, 'browser-unavailable', 'identity', manager.problem_text(identity, error))
@@ -100,57 +83,47 @@ class Driver:
                 manager.unavailable(identity, outcome.get('error', ''), checkout=context.checkout, holder=holder)
                 reject(409, 'browser-unavailable', 'identity', f"身份 {identity} 的 ego 浏览器不可用：{outcome.get('error', '')}")
             manager.found(identity, outcome)
-            clock = datetime.fromisoformat(started)
-            results, failed = [], None
-            for offset, (step, item) in enumerate(zip(steps, outcome.get('steps', []))):
-                ok = bool(item.get('ok'))
-                results.append(dict(n=first + offset, at=clock.isoformat(), command=step, ok=ok,
-                                    duration_ms=item.get('ms', 0), output=item.get('text') or ''))
-                clock += timedelta(milliseconds=item.get('ms', 0))
-                if not ok:
-                    failed = first + offset
-            last = first + len(results) - 1
-            page, files, final = outcome.get('page') or {}, {}, None
+            run = outcome.get('run') or {}
+            output = text_of(run.get('value')) if run.get('ok') else run.get('error', '')
+            files, final = {}, None
             taken = outcome.get('snapshot')
             if snapshot and taken:
                 if taken.get('text') is not None:
                     text = taken['text']
-                    (store / f'{last}.txt').write_text(text + '\n', encoding='utf-8')
-                    files['snapshot'] = f'steps/{last}.txt'
+                    (store / f'{number}.txt').write_text(text + '\n', encoding='utf-8')
+                    files['snapshot'] = f'steps/{number}.txt'
                     final = dict(text=text[:INLINE_LIMIT], file=files['snapshot'], truncated=len(text) > INLINE_LIMIT)
                 else:
                     final = dict(text=None, file=None, truncated=False, error=taken.get('error', '')[:500])
-            if shot and pending_shot.exists():
-                pending_shot.replace(store / f'{last}.png')
-                files['screenshot'] = f'steps/{last}.png'
-            for item in results:
-                if len(item['output']) > INLINE_LIMIT:
-                    (store / f"{item['n']}.out.txt").write_text(item['output'], encoding='utf-8')
-                    item.update(output=item['output'][:INLINE_LIMIT], output_file=f"steps/{item['n']}.out.txt", truncated=True)
+            if shot and shot_file.exists():
+                files['screenshot'] = f'steps/{number}.png'
+            result = dict(ok=bool(run.get('ok')), output=output[:INLINE_LIMIT], logs=run.get('logs') or [])
+            if len(output) > INLINE_LIMIT:
+                (store / f'{number}.out.txt').write_text(output, encoding='utf-8')
+                result.update(output_file=f'steps/{number}.out.txt', truncated=True)
+            if run.get('timed_out'):
+                result['timed_out'] = True
+            page = outcome.get('page') or {}
+            line = dict(n=number, at=started, identity=identity, command=['script', hide(script)], ok=result['ok'],
+                        duration_ms=run.get('ms', 0), url=page.get('url'), scenarios=scenarios, **files)
+            if not result['ok']:
+                line['error'] = hide(output)[:1000]
             with self.lock(('record', run_id)), (directory / RECORD).open('a', encoding='utf-8') as stream:
-                for item in results:
-                    line = dict(n=item['n'], at=item.pop('at'), identity=identity, command=[hide(part) for part in item['command']],
-                                ok=item['ok'], duration_ms=item['duration_ms'], url=page.get('url'), scenarios=scenarios)
-                    if not item['ok']:
-                        line['error'] = hide(item['output'])[:1000]
-                    if item['n'] == last:
-                        line.update(files)
-                    stream.write(json.dumps(line, ensure_ascii=False) + '\n')
-        result = dict(ok=True, run=run_id, identity=identity, space=outcome.get('space'), current=outcome.get('current'),
-                      tabs=outcome.get('tabs'), steps=results, failed=failed, skipped=len(steps) - len(results), page=page,
-                      snapshot=final, screenshot=files.get('screenshot'), in_progress=scenarios,
-                      warnings=runs.touch(context, run_id))
+                stream.write(json.dumps(line, ensure_ascii=False) + '\n')
+        response = dict(ok=True, run=run_id, identity=identity, n=number, space=outcome.get('space'),
+                        current=outcome.get('current'), tabs=outcome.get('tabs'), result=result, page=page, snapshot=final,
+                        screenshot=files.get('screenshot'), in_progress=scenarios, warnings=runs.touch(context, run_id))
         if outcome.get('user_control'):
-            result['user_control'] = self.user_control_text(identity, outcome['user_control'])
+            response['user_control'] = self.user_control_text(identity, outcome['user_control'])
         if outcome.get('screenshot_error'):
-            result['screenshot_error'] = outcome['screenshot_error']
-        return result
+            response['screenshot_error'] = outcome['screenshot_error']
+        return response
 
     @staticmethod
     def user_control_text(identity, reason):
         return (f'ego 把身份 {identity} 的任务空间交给了真人（{(reason or "").strip()[:300]}）。'
                 f'浏览器权限、人机验证或登录由人在 ego 窗口里处理，处理完运行 sop-board browser release --identity {identity} 交还，'
-                f'之后重做这一步；等人处理按待人处理登记')
+                f'之后重做被打断的操作；等人处理按待人处理登记')
 
 
 def attach(app):
@@ -169,22 +142,21 @@ def _register():
             reject(422, 'run-required', 'run', '请指定 --run 或载入运行目录的 run.env')
         timeout = request.json_field('timeout')
         if timeout is None:
-            timeout = STEP_TIMEOUT
+            timeout = TIMEOUT
         depth = request.json_field('depth')
-        if type(timeout) is not int or not 1 <= timeout <= MAX_STEP_TIMEOUT:
-            reject(422, 'invalid-arguments', 'timeout', f'每步超时须为 1～{MAX_STEP_TIMEOUT} 的整数秒')
+        if type(timeout) is not int or not 1 <= timeout <= MAX_TIMEOUT:
+            reject(422, 'invalid-arguments', 'timeout', f'脚本超时须为 1～{MAX_TIMEOUT} 的整数秒')
         if depth is not None and (type(depth) is not int or depth < 1):
             reject(422, 'invalid-arguments', 'depth', '页面结构的层数须为正整数')
         region = request.json_field('region')
         if region is not None and (not isinstance(region, str) or not region or region.startswith('-')):
             reject(422, 'invalid-arguments', 'region', '区域须为页面结构里的引用')
-        steps = request.json_field('steps')
         context = Context(app.project, app.store, app.checkout())
         work = runs.load_work(context, run)
         if work['status'] != 'prepared' or not work['dir']:
             reject(409, 'run-not-prepared', 'run', f'运行 #{run} 尚未准备或已经结束')
         return json_response(app.driver.perform(
-            context, work, identity, steps, region=region, depth=depth,
+            context, work, identity, request.json_field('script'), region=region, depth=depth,
             shot=bool(request.json_field('shot')), snapshot=request.json_field('snapshot') is not False, timeout=timeout))
 
 

@@ -77,9 +77,9 @@ pass、fail 和 skip 沿用原字段。疑似缺陷只在 blocked 行标记，�
 
 ## 凭据
 
-入口 credential_env 只列变量名，取值在本会话环境中。声明的测试账号声明即授权：未登录时用这些变量直接登录、申请并从声明的测试邮箱读取验证码，不另向使用者要授权。取值只用于声明它的入口；不打印、不写入脚本、截图、结果或日志；证据先脱敏。缺少入口声明的凭据变量时，涉及该入口的场景写 not-executed、cause: environment，finding 只写变量名（“缺少凭据变量 <变量名>”）。
+入口 credential_env 只列变量名，取值在本会话环境中。声明的测试账号声明即授权：未登录时用这些变量直接登录、申请并从声明的测试邮箱读取验证码，不另向使用者要授权。取值只用于声明它的入口；不打印、不写入脚本文件、截图、结果或日志；证据先脱敏。缺少入口声明的凭据变量时，涉及该入口的场景写 not-executed、cause: environment，finding 只写变量名（“缺少凭据变量 <变量名>”）。
 
-用 Web 身份登录或请求验证码之前，先运行 `sop-board identity record --identity <身份> --kind login|code`；返回 `identity-limit` 时不登录，该场景写 not-executed、cause: human。登录用的口令经 `fill` 填写后，不对含口令的页面加 `--shot`。
+用 Web 身份登录或请求验证码之前，先运行 `sop-board identity record --identity <身份> --kind login|code`；返回 `identity-limit` 时不登录，该场景写 not-executed、cause: human。口令只经 `--script -` 的标准输入传给 `page.fill`：heredoc 不加引号、由 shell 展开凭据变量（`"$$<变量名>"`），不写进脚本文件；看板记录脚本时遮蔽取值。不对含口令的页面加 `--shot`。
 
 ## Web 场景
 
@@ -87,14 +87,22 @@ pass、fail 和 skip 沿用原字段。疑似缺陷只在 blocked 行标记，�
 
 遇到 iframe、弹窗、新标签页、未知遮挡、要只读探测界面，或入口是 Shopify 后台时，读 sop-board 技能的 references/web.md。
 
-- **一次带多步**：把看完一次页面就能确定的动作放进同一次调用，`--steps -` 从标准输入读 JSON 数组，每步是子命令与参数，例 `[["goto","<地址>"],["fill","@12","<文字>"],["click","@15"]]`；只有一步时写 `-- <子命令> [参数…]`。子命令：`goto`、`reload`、`go-back`、`go-forward`、`click`、`dblclick`、`hover`、`fill`（先清空再填，`--submit` 再按 Enter）、`type`（向当前焦点输入）、`press`（只带键名，例 `["press","Enter"]`，作用于当前焦点）、`select`、`upload`、`drag`、`wait-for`、`wait`、`eval`、`run-code`、`snapshot`、`screenshot`、`tab-list`、`tab-new`、`tab-select`、`tab-close`、`dialog-accept`、`dialog-dismiss`。各步按顺序执行，某一步失败就停在那里，`failed` 给出步号，那一步的 `output` 是错误原文。
-- **等它返回**：一次调用通常要 1～10 秒。在前台运行并等到它返回，不放到后台再轮询；命令工具有等待时长设置时，设到 20 秒以上。
-- **看返回的页面结构**：`snapshot.text` 是最后一步之后 ego 格式的页面结构，元素后的 `[ref=N]` 写成 `@N` 用作 `click`、`fill` 的目标，下一步据此决定；也可以用 `text=<文字>`、`loc=role:button[name='<名称>']` 或 CSS 选择器。iframe 里的内容也在页面结构里，按其中的引用操作；只看某个区域（包括某个 iframe）用 `--region @N`，或 `--depth <层数>`。页面变了之后用新的页面结构里的引用。只要某个值时用 `eval` 返回它，并加 `--no-snapshot`。
-- **等待**：等某个结果出现用 `wait-for`，例 `["wait-for","text=<文字>"]`、`["wait-for","@12","--state=hidden"]`。每步上限 `--timeout <秒>`（缺省 30，最多 300）；一次调用超过 600 秒会被中止并返回 `browser-step-timeout`，分成几次调用。更久的业务等待按「分组走一趟」第 6 步安排。
-- **run-code**：`async (page, task) => { … }` 里的 `page`、`task` 是 ego 的 Page 与 TaskSpace，不是 Playwright（没有 `getByRole`、`locator`、`frames`、`context()`）。用之前运行 `ego-browser skill` 读 API 说明；在 run-code 里 `help("page.click")` 打印某个方法的签名。
-- **标签页**：返回里的 `tabs` 列出任务空间的标签页，`current` 是当前操作的那个。先 `tab-select` 到已登录的标签页再操作；点击打开的新标签页，该步输出会写明它的标签；自己用 `tab-new` 打开的标签页用完即 `tab-close`。页面弹出原生对话框时，该步输出写明，用 `dialog-accept` 或 `dialog-dismiss` 处理。
-- **交给了真人**：命令返回 `browser-user-control`，或输出带 `user_control`，表示 ego 把任务空间交给了使用者（浏览器权限请求，例如页面要访问本地网络；人机验证；或使用者正在窗口里操作）。浏览器权限与人机验证只能由人在 ego 窗口里处理，脚本处理不了。用 `sop-board attention add --kind <权限放行|人机验证> --run $run --scenario <场景键> --text <身份、哪一页、要人做什么>` 登记，告诉使用者处理完运行 `sop-board browser release --identity <身份>`；等不到时该场景写 not-executed、cause: human，转向别的组；交还后从被打断的那一步重做。
-- **留证**：要核对的内容出现在页面上时加 `--shot`。每次调用的页面结构保存为 `steps/<n>.txt`，截图为 `steps/<n>.png`，n 是这次调用最后一步的 `n`；结果行的 evidence 直接写这些路径，同一个文件可以写进多条场景。只读查询、接口响应等自己保存的证据放在 `evidence/<场景键，# 换成 __>/`。
+- **一次调用一段脚本**：`browser do --identity <身份> --script -` 从标准输入读一段 ego 脚本（用带引号的 heredoc，`<<'JS'`），短脚本也可以写在 `--` 之后。脚本是异步函数体：`page` 是本身份的当前标签页（ego 的 Page），`task` 是本身份的任务空间（ego 的 TaskSpace），另有 `board` 与 `console`；`return` 的值就是 `result.output`，`console.log` 的内容在 `result.logs`。API 是 ego 原生的，不是 Playwright（没有 `getByRole`、`locator`、`expect`、`context()`）：第一次写之前运行 `ego-browser skill` 读说明，在脚本里 `help("page.click")` 打印某个方法的签名。例：
+
+      sop-board browser do --identity merchant --script - <<'JS'
+      await page.fill("@12", "<文字>");
+      await page.click("@15");
+      await page.waitForSelector("text=<保存成功的提示>");
+      return await page.evaluate(() => document.querySelector("h1")?.textContent);
+      JS
+
+- **一次做完能确定的动作**：看完一次页面就能确定的几个动作写进同一段脚本，并在脚本里等到可观察的结果（`waitForURL`、`waitForSelector`、`waitForFunction`），不用固定的 `waitForTimeout`。要核对的值用 `return` 带回。一次调用只操作一个身份。
+- **等它返回**：一次调用通常要 1～10 秒。在前台运行并等到它返回，不放到后台再轮询；命令工具有等待时长设置时，设到 20 秒以上。脚本整体上限 `--timeout <秒>`（缺省 60，最多 540）；超过 ego 的上限返回 `browser-script-timeout`，分成几次调用。更久的业务等待按「分组走一趟」第 6 步安排。
+- **看返回**：`result.ok` 为 false 表示脚本抛出了错误，`result.output` 是错误原文，页面停在出错那一刻，按返回的页面结构决定下一步。`snapshot.text` 是脚本结束后当前标签页的页面结构（ego 格式），元素后的 `[ref=N]` 在下一段脚本里写成 `"@N"` 作为目标；也可以用 `"text=<文字>"`、`"loc=role:button[name='<名称>']"` 或 CSS 选择器。页面变了之后用新的页面结构里的引用。iframe 里的内容也在页面结构里；只看某个区域（包括某个 iframe）加 `--region @N`，或 `--depth <层数>`。只要 `return` 的值时加 `--no-snapshot`。
+- **标签页**：返回里的 `tabs` 列出任务空间的标签页，`current` 是当前标签页，也是下一次调用的 `page`。换标签页用 `board.use("<标签>")`（或传 ego 的 Page），它返回那个标签页，并把之后的页面结构、截图和下一次的 `page` 换过去；`board.current()` 给出当前标签。点击打开的新标签页在 `await task.tabs()` 里，没有标签的先 `await task.adopt(...)`。自己 `task.newPage()` 开的标签页用完 `close()`；当前标签页被关掉时看板回落到活动的或第一个标签页。原生对话框写在返回的 `page.dialog`，用 `page.acceptDialog()` 或 `page.dismissDialog()` 处理。
+- **看板管的事**：任务空间的结束、交出与释放（`task.finish/handOff/release`）、`task.cdp`、取用别的任务空间与资料（`taskSpace`、`claimTaskSpace`、`takeOverTaskSpace`、`listTaskSpaces`、`profiles`），以及清掉整份资料的 `Network.clearBrowserCookies`、`Network.clearBrowserCache`、`Storage.clearCookies`，在脚本里会抛出“由看板管理，脚本里不能调用”。只清一个站点的数据用 `page.cdp("Storage.clearDataForOrigin", …)`。
+- **交给了真人**：命令返回 `browser-user-control`，或输出带 `user_control`，表示 ego 把任务空间交给了使用者（浏览器权限请求，例如页面要访问本地网络；人机验证；或使用者正在窗口里操作）。浏览器权限与人机验证只能由人在 ego 窗口里处理，脚本处理不了。用 `sop-board attention add --kind <权限放行|人机验证> --run $run --scenario <场景键> --text <身份、哪一页、要人做什么>` 登记，告诉使用者处理完运行 `sop-board browser release --identity <身份>`；等不到时该场景写 not-executed、cause: human，转向别的组；交还后重做被打断的那次调用。
+- **留证**：要核对的内容出现在页面上时加 `--shot`（脚本结束后当前标签页的截图）。每次调用的页面结构保存为 `steps/<n>.txt`，截图为 `steps/<n>.png`，n 是返回里的 `n`；结果行的 evidence 直接写这些路径，同一个文件可以写进多条场景。只读查询、接口响应等自己保存的证据放在 `evidence/<场景键，# 换成 __>/`。
 - **多身份**：每个身份各有任务空间，切换身份就是换 `--identity`。多个身份须同时动作或卡时间的断言，按顺序对各身份调用 `browser do`，在结果行的 actual 里写明各步的时刻；做不到场景要求的精度时写 blocked、cause: capability。
 
 ## 完成

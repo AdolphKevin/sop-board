@@ -17,7 +17,7 @@ from .config import strict_yaml
 from .scenarios import GUARD_INDEX, split_key
 from .store import now
 
-LAYERS = ('unit', 'api', 'component', 'browser')
+LAYERS = ('unit', 'api', 'component')
 COMMAND_ID = re.compile(r'[a-z0-9][a-z0-9_-]*\Z')
 SHA256 = re.compile(r'[0-9a-f]{64}\Z')
 
@@ -350,7 +350,6 @@ def execute(project, checkout, name, command, out, extra_env):
     env = {k: v for k, v in os.environ.items() if not k.startswith('SOP_')}
     env.update(command.get('env', {}))
     env.update(extra_env)
-    env['PLAYWRIGHT_JUNIT_OUTPUT_NAME'] = str(junit)
     # 测试运行不应改变产品快照；不让 Python 往仓库里写字节码缓存。
     env.setdefault('PYTHONDONTWRITEBYTECODE', '1')
     timed_out = False
@@ -384,7 +383,7 @@ def run_guards(app, checkout, index, keys, *, holder):
     before = _gitops.snapshot(checkout.paths, project.exclusions(test_exclusions_for(project, checkout)))['product_digest']
     notes = circumstances(app, checkout)
     results = {}
-    # 浏览器层守护用产品仓库自己的测试工具启动浏览器，不用看板的身份浏览器（已定决策 32）。
+    # 守护命令只有单元、接口、组件三层，不用看板的身份浏览器（已定决策 32）。
     for name, command in commands.items():
         extra = dict(app.envs.status(checkout).get('address_env', {}))
         if command.get('environment'):
@@ -588,18 +587,6 @@ def distill_prepare(context, scope, *, session):
                 report=str(directory / 'guard.json'), scenarios=keys, acceptance={k: v['result'] for k, v in acceptance.items()})
 
 
-def browser_fidelity(store, db, checkout, test, acceptance, ledger, scenario):
-    """浏览器层 spec 的保真检查：基线为 git HEAD 中的同一 spec 及其本地导入。HEAD 还没有时不设基线：
-    验收经 ego 操作、不再产出 Playwright spec（已定决策 32），只核对 spec 本身。"""
-    from . import specs
-    repo = checkout.paths[test['repo']]
-    if specs.in_head(repo, test['path']):
-        return specs.check_file(repo, test['path'], ledger=ledger)
-    report = specs.check(repo / test['path'], repo, ledger=ledger)
-    report['no_baseline_reason'] = '首次沉淀：HEAD 里还没有这份 spec，验收不产出 Playwright spec'
-    return report
-
-
 def distill_submit(app, checkout, report_path, *, operator, work_id=None):
     with app.activity.track(checkout, 'distill'):
         return _distill_submit(app, checkout, report_path, operator=operator, work_id=work_id)
@@ -610,7 +597,6 @@ def _distill_submit(app, checkout, report_path, *, operator, work_id=None):
     import yaml
     from .cli import Context, scene_board
     from .errors import reject
-    from . import specs
     context = Context(app.project, app.store, checkout)
     work = None
     if work_id:
@@ -635,7 +621,7 @@ def _distill_submit(app, checkout, report_path, *, operator, work_id=None):
         if name in commands and commands[name] != command:
             reject(422, 'report-invalid', f'commands.{name}', '与 regression.yaml 中同名命令不同；换一个命令编号')
         commands[name] = command
-    problems, entries, fidelity = [], {}, {}
+    problems, entries = [], {}
     product = app.store.product
     with app.store.records() as db:
         for key, guard in report['guards'].items():
@@ -697,14 +683,6 @@ def _distill_submit(app, checkout, report_path, *, operator, work_id=None):
                 with app.store.records_tx() as tx:
                     sha = app.store.save_evidence(tx, evidence_file.read_bytes(), evidence_file.name)
                 entry['detection'] = dict(method=detection['method'], assertion=detection['assertion'], evidence=sha)
-            for test in tests:
-                if test['layer'] == 'browser':
-                    try:
-                        checked = browser_fidelity(app.store, db, checkout, test, row, entry['ledger'], key)
-                        specs.qualified(checked)
-                        fidelity.setdefault(key, []).append(dict(path=test['path'], **checked))
-                    except ValueError as error:
-                        problems.append(f"{key}：{error}")
             entries[key] = entry
     if problems:
         reject(422, 'distill-invalid', 'report', '；'.join(problems))
@@ -740,7 +718,7 @@ def _distill_submit(app, checkout, report_path, *, operator, work_id=None):
         with app.store.local_tx() as db:
             db.execute("UPDATE local_work SET status='submitted', ended_at=?, result=?, record=? WHERE id=? AND kind='distill'",
                        (now(), dumps(dict(guards=sorted(entries))), record, work_id))
-    return dict(ok=True, checkout=checkout.name, index=str(path), guards=sorted(entries), fidelity=fidelity,
+    return dict(ok=True, checkout=checkout.name, index=str(path), guards=sorted(entries),
                 runs={k: '实际运行通过' for k in verdicts}, next='测试文件与 regression.yaml 为未提交改动，请审核后提交')
 
 

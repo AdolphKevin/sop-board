@@ -33,14 +33,14 @@ GROUPS = {
              'restart': '换一个看板守护进程，浏览器、会话与进行中的运行不受影响',
              'status': '查看场景状态与待处理事项', 'database': '升级业务记录库'},
     '检出': {'checkout': '列出、查看、建立或移除 main 与 worktree 检出'},
-    '执行': {'activity': '查看本机项目是否有活动', 'env': '按检出启停产品环境，查看各服务状态，运行中停启单个服务', 'browser': '安装与管理 Chrome for Testing',
+    '执行': {'activity': '查看本机项目是否有活动', 'env': '按检出启停产品环境，查看各服务状态，运行中停启单个服务', 'browser': '管理 ego 身份浏览器，经看板操作页面',
              'run': '准备、提交、启动执行会话', 'retest': '运行守护测试发现代码回归', 'mark': '登记人工复测结论',
              'launch': '查看或停止本机无头会话', 'disposition': '设置、撤销或查看本分支的场景处置',
              'scenario': '按场景查询当前状态与取证历史'},
     '修复与沉淀': {'fix': '修复、独立复验与关闭', 'distill': '把独立通过的场景沉淀为守护测试'},
     '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'merge': '合并用例到场景文件', 'ask': '向测试同学提问',
              'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '查看草稿、处理批注、同意与确认'},
-    '其他': {'atlas': '交互地图', 'specs': 'Web spec 保真检查', 'fixtures': '前置数据配方', 'identity': '身份使用计数',
+    '其他': {'atlas': '交互地图', 'fixtures': '前置数据配方', 'identity': '身份使用计数',
              'attention': '待人处理', 'note': '产品备注', 'change': '运行中的临时改动', 'report': '导出报告与证据'},
 }
 
@@ -722,8 +722,8 @@ def cmd_mark(args):
 
 def cmd_browser(args):
     from . import browsers, daemon
-    if args.action != 'do' and (args.step or args.steps):
-        return fail('invalid-arguments', [dict(field='steps', problem='只有 browser do 接受步骤')], 2)
+    if args.action != 'do' and (args.step or args.script):
+        return fail('invalid-arguments', [dict(field='script', problem='只有 browser do 接受脚本')], 2)
     if args.action == 'do':
         # 每次操作都要走这条命令：只取守护进程的地址，不校验整份配置、不打开数据库、不识别检出。
         return browser_do(config.Project(config.resolve_data(project_name(args), getattr(args, 'data', None)), database_only=True), args)
@@ -743,23 +743,23 @@ def cmd_browser(args):
 
 
 def browser_do(project, args):
-    """经看板操作身份浏览器：一步写在 `--` 之后，多步用 --steps 给 JSON 数组（每步是子命令与参数的字符串数组）。"""
+    """经看板操作身份浏览器：一段 ego 原生脚本（异步函数体，可用 page、task、board、console），
+    写在 `--` 之后，或用 --script <文件|-> 给出。"""
     from . import daemon, progress
-    step = args.step[1:] if args.step[:1] == ['--'] else args.step
-    if bool(step) == bool(args.steps):
-        return fail('invalid-arguments', [dict(field='steps', problem='用 `-- <子命令> [参数…]` 给一步，或用 --steps <文件|-> 给多步，二者取一')], 2)
-    steps = [step]
-    if args.steps:
+    inline = args.step[1:] if args.step[:1] == ['--'] else args.step
+    if bool(inline) == bool(args.script):
+        return fail('invalid-arguments', [dict(field='script', problem='用 --script <文件|-> 给出 ego 脚本，或把短脚本写在 `--` 之后，二者取一')], 2)
+    if args.script:
         try:
-            raw = sys.stdin.read() if args.steps == '-' else Path(args.steps).read_text(encoding='utf-8')
-            steps = json.loads(raw)
-        except (OSError, ValueError) as error:
-            return fail('invalid-arguments', [dict(field='steps', problem=f'步骤须为 JSON 数组：{error}')], 2)
-    timeout = args.timeout or 30
-    body = dict(run=progress.run_number(args.run), identity=args.identity or 'default', steps=steps, region=args.region,
+            script = sys.stdin.read() if args.script == '-' else Path(args.script).read_text(encoding='utf-8')
+        except OSError as error:
+            return fail('invalid-arguments', [dict(field='script', problem=f'读不到脚本：{error}')], 2)
+    else:
+        script = ' '.join(inline)
+    timeout = args.timeout or 60
+    body = dict(run=progress.run_number(args.run), identity=args.identity or 'default', script=script, region=args.region,
                 depth=args.depth, shot=args.shot, snapshot=not args.no_snapshot, timeout=timeout)
-    count = len(steps) if isinstance(steps, list) else 1
-    emit(daemon.call(project, 'POST', '/local/browser/do', body, timeout=timeout * (count + 3) + 60))
+    emit(daemon.call(project, 'POST', '/local/browser/do', body, timeout=timeout + 120))
     return 0
 
 
@@ -812,18 +812,6 @@ def cmd_fix(args):
         return fail('fix-not-found', [dict(field='fix', problem='这个检出没有可以操作的修复；用 --fix 指定编号')])
     emit({'submit': fixes.submit, 'close': fixes.close, 'abandon': fixes.abandon}[args.action](context, fix_id))
     return 0
-
-
-def cmd_specs(args):
-    from . import specs
-    context = load(args)
-    repo = context.checkout.paths.get(args.repo)
-    if repo is None:
-        return fail('repo-invalid', [dict(field='repo', problem=f'检出中没有仓库 {args.repo}')], 2)
-    ledger = json.loads(Path(args.ledger).read_text(encoding='utf-8')) if args.ledger else []
-    report = specs.check_file(repo, args.path, ledger=ledger)
-    emit(dict(ok=not report['violation'], **report))
-    return 0 if not report['violation'] else 1
 
 
 def signer(args):
@@ -1181,18 +1169,19 @@ def parser():
     p = common(sub.add_parser('browser'))
     p.add_argument('action', choices=('status', 'open', 'release', 'close', 'do'),
                    help='身份浏览器是 ego 的任务空间。open：找回或建立并打开地址；release：真人完成后由看板取回控制，'
-                        '标签页保持打开、之后的运行直接沿用；close：结束任务空间；do：在本轮持有的身份浏览器上执行步骤，返回页面结构')
+                        '标签页保持打开、之后的运行直接沿用；close：结束任务空间；do：在本轮持有的身份浏览器上运行一段 ego 脚本，返回结果与页面结构')
     p.add_argument('--identity', help='身份编号（open/release/close 缺省 default；status 缺省列出全部）')
     p.add_argument('--headed', action='store_true', help='open：把任务空间交给真人并持有真人租约（真人登录、人机验证、二次验证）')
     p.add_argument('--url', help='open：打开的地址（缺省为该检出的 Web 入口地址）')
     p.add_argument('--run', type=int, help='do：运行编号（缺省取 SOP_BOARD_RUN）')
-    p.add_argument('--steps', help='do：多步，JSON 数组的文件，- 表示标准输入；例 [["goto","https://…"],["click","@12"]]')
+    p.add_argument('--script', help='do：ego 脚本文件，- 表示标准输入。脚本是异步函数体，可用 page（当前标签页）、task（任务空间）、'
+                        'board（board.use(标签或 Page) 换当前标签页）与 console；return 的值作为结果返回。ego API 见 ego-browser skill')
     p.add_argument('--region', help='do：只返回这个区域的页面结构（页面结构里的引用，例如 @12）')
     p.add_argument('--depth', type=int, help='do：页面结构只展开这么多层')
-    p.add_argument('--shot', action='store_true', help='do：最后一步之后保存截图，供结果行引用')
+    p.add_argument('--shot', action='store_true', help='do：脚本运行后保存当前标签页的截图，供结果行引用')
     p.add_argument('--no-snapshot', action='store_true', help='do：不返回页面结构')
-    p.add_argument('--timeout', type=int, help='do：每一步的超时秒数（缺省 30，最多 300；一次调用最长 600 秒）')
-    p.add_argument('step', nargs='*', help='do：`--` 之后写一步的子命令与参数')
+    p.add_argument('--timeout', type=int, help='do：脚本的超时秒数（缺省 60，最多 540）')
+    p.add_argument('step', nargs='*', help='do：`--` 之后写一段短脚本（与 --script 二者取一）')
     p.set_defaults(handler=cmd_browser)
 
     p = common(sub.add_parser('report'))
@@ -1220,13 +1209,6 @@ def parser():
     p.add_argument('--session', help='prepare：修复会话编号')
     p.add_argument('--fix', type=int)
     p.set_defaults(handler=cmd_fix)
-
-    p = common(sub.add_parser('specs'))
-    p.add_argument('action', choices=('check',))
-    p.add_argument('--repo', required=True, help='spec 所在仓库别名')
-    p.add_argument('path', help='仓内相对路径')
-    p.add_argument('--ledger', help='账本 JSON 数组（改写或撤销断言的理由）')
-    p.set_defaults(handler=cmd_specs)
 
     p = common(sub.add_parser('inbox'))
     p.add_argument('action', choices=('add', 'list', 'show', 'done', 'reject'))

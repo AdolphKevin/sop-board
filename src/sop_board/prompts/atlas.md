@@ -35,7 +35,7 @@
 | `role` | button、link、menuitem、tab、textbox、combobox、checkbox、radio、switch 等 |
 | `name` | 各语言可访问名称 |
 | `i18n` | 多语言键 |
-| `locator` | 推荐的定位写法，按 `sop-board browser do` 的目标格式：优先 `data-testid` 的 CSS 选择器（`[data-testid='…']`），其次角色加名称（`loc=role:button[name='…']`），再次文字（`text=…`） |
+| `locator` | 推荐的定位写法，按 ego Page 方法（`page.click` 等）接受的目标写法：优先 `data-testid` 的 CSS 选择器（`[data-testid='…']`），其次角色加名称（`loc=role:button[name='…']`），再次文字（`text=…`） |
 | `testid` | `data-testid` 的值 |
 | `opens` | 打开的对象：`page:<页面编号>`、`dialog:<弹窗编号>`、`menu`，或 null |
 | `requests` | 点击后发出的请求（方法与路径），作为等待依据 |
@@ -64,7 +64,7 @@
 
 ## 输出
 
-把结果写成符合 $schema 的 JSON 文件：$target（目录不存在就建立）。
+把结果写成符合 $schema 的 JSON 文件：$target（入口 `atlas.path` 声明的目录；不存在就建立）。
 
 | 字段 | 内容 |
 | --- | --- |

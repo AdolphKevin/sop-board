@@ -79,7 +79,7 @@ entries:
     isolation: "按同手册第 4 节准备隔离数据、留证后清理"
 ```
 
-字段类型以[入口校验器](../src/sop_board/entries.py)为准：`surface`、`operate`、`isolation` 为非空文字，`observe`、`evidence` 为非空文字数组；可选 `address_env` 为环境变量名，`credential_env` 为不重复的环境变量名数组；Web 可选身份 `identities`（各身份的 ego 资料 `profile`）、规范库 `spec_library` 与交互地图 `atlas`，见[参考手册](reference.md)。引用手册也须填齐这些字段；账号的取得方式写成产品备注。
+字段类型以[入口校验器](../src/sop_board/entries.py)为准：`surface`、`operate`、`isolation` 为非空文字，`observe`、`evidence` 为非空文字数组；可选 `address_env` 为环境变量名，`credential_env` 为不重复的环境变量名数组；Web 可选身份 `identities`（各身份的 ego 资料 `profile`）与交互地图 `atlas`（地图目录 `path`），见[参考手册](reference.md)。引用手册也须填齐这些字段；账号的取得方式写成产品备注。
 
 ## 4. 按真实入口选择核对方式
 

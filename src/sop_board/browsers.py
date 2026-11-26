@@ -142,7 +142,7 @@ class Manager:
         self.project, self.store = project, store
         self.guard = threading.RLock()
         self.locks = {}
-        self.current = {}   # 身份 → 当前操作的页面标签（browser do 的 tab-select 等改变它）
+        self.current = {}   # 身份 → 当前操作的页面标签（browser do 脚本里 board.use() 改变它）
 
     def lock(self, identity):
         with self.guard:

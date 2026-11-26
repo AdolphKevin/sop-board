@@ -1,6 +1,6 @@
 ---
 name: regression-distill
-description: 把经独立真实入口通过的 SOP 场景沉淀为产品仓库的守护测试（单元、接口、组件或浏览器层），登记进 regression.yaml；之后 sop-board retest 直接运行这些测试发现代码回归。用户说“沉淀”“待沉淀”“写成回归测试 / 低成本测试 / 守护测试”时使用；场景执行与缺陷修复会话不写测试。
+description: 把经独立真实入口通过的 SOP 场景沉淀为产品仓库的守护测试（单元、接口或组件层），登记进 regression.yaml；之后 sop-board retest 直接运行这些测试发现代码回归。用户说“沉淀”“待沉淀”“写成回归测试 / 低成本测试 / 守护测试”时使用；场景执行与缺陷修复会话不写测试。
 ---
 
 # 回归沉淀
@@ -15,7 +15,7 @@ description: 把经独立真实入口通过的 SOP 场景沉淀为产品仓库�
 sop-board distill prepare [<文件>#<场景编号> ...]
 ```
 
-不写场景时，准备当前检出全部“待沉淀”的场景。只有当前状态为通过、同一指纹上有独立真实入口通过、且没有有效守护的场景才能沉淀，prepare 会拒绝其他场景。prepare 与 submit 在状态不是通过时返回 `distill-not-passing` 并写明当前状态，回到通过后再准备或登记。按输出给出的 prompt.md 工作。材料都在工作目录：scenarios.yaml（场景原文）、acceptance.json（独立通过的结果编号与运行目录；Web 场景的运行目录里有 steps.jsonl 与 steps/ 下的页面结构和截图）、repos.json（本检出的仓库目录）。
+不写场景时，准备当前检出全部“待沉淀”的场景。只有当前状态为通过、同一指纹上有独立真实入口通过、且没有有效守护的场景才能沉淀，prepare 会拒绝其他场景。prepare 与 submit 在状态不是通过时返回 `distill-not-passing` 并写明当前状态，回到通过后再准备或登记。按输出给出的 prompt.md 工作。材料都在工作目录：scenarios.yaml（场景原文）、acceptance.json（独立通过的结果编号与运行目录；Web 场景的运行目录里有 steps.jsonl（每次 `browser do` 调用运行的 ego 脚本）与 steps/ 下的页面结构和截图）、repos.json（本检出的仓库目录）。
 
 ## 2. 调查并选层
 
@@ -29,7 +29,7 @@ sop-board distill prepare [<文件>#<场景编号> ...]
 
 守护命令必须输出 junit（运行器把 `{junit}` 替换为输出路径）。实际运行，逐个核对声明的测试名都出现在执行清单中且通过；零用例、被跳过或缺环境都不算通过。测试与预期不符时停下，报告现象与依据，交调用方决定是否修改产品。
 
-浏览器层用产品仓库自己的 Playwright 启动自己的浏览器，看板的身份浏览器（ego）只用于验收。断言按场景原文写；独立通过时运行目录里的 steps.jsonl 与页面结构说明了当时怎样走到页面，可作操作参考。spec 放进仓库受版本管理的目录（如 `acceptance/guards/`），只从同目录的 `./fixtures.mjs`、`./library.mjs` 导入；登录用入口声明的测试账号凭据变量，只有真人能登录的账号写不了这一层。命令声明 `environment: true`；布置与命令见 [guard.json 契约](references/report.md#commands)。
+Web 场景的页面预期写在组件层：独立通过时运行目录里的 steps.jsonl 与页面结构说明了当时的操作与页面，可作组件测试的操作参考。看板的身份浏览器（ego）只用于验收，守护不经它运行。
 
 ## 4. 核对检出能力（必需）
 
@@ -43,10 +43,8 @@ sop-board distill prepare [<文件>#<场景编号> ...]
 sop-board distill submit
 ```
 
-看板守护进程会核对 acceptance、逐条覆盖、测试文件与检出能力证据，浏览器层还要做断言保真检查，再按 retest 的规则实际运行一次命令。全部合格后才合并进 `<场景目录>/regression.yaml`。被拒时按输出修正后再提交。
-
-浏览器层的保真检查拿守护 spec 与基线比断言：spec 已在 git HEAD 时基线是 HEAD 中的它，改写断言须写 ledger；HEAD 里还没有时不设基线（验收不产出 spec），输出 `no_baseline` 及原因，只做静态检查。
+看板守护进程会核对 acceptance、逐条覆盖、测试文件与检出能力证据，再按 retest 的规则实际运行一次命令。全部合格后才合并进 `<场景目录>/regression.yaml`。被拒时按输出修正后再提交。
 
 ## 6. 交回改动
 
-测试文件与 regression.yaml 留作未提交改动，由开发者审核后提交；不要自行提交或推送。交回：改动清单、每条预期的覆盖、实际运行与检出能力结果、submit 输出（浏览器层含 `fidelity`：用的哪份基线，或 `no_baseline` 及原因），以及没有沉淀的场景与原因（例如故障场景写不出不停服的测试、只有真人能登录的账号）。
+测试文件与 regression.yaml 留作未提交改动，由开发者审核后提交；不要自行提交或推送。交回：改动清单、每条预期的覆盖、实际运行与检出能力结果、submit 输出，以及没有沉淀的场景与原因（例如故障场景写不出不停服的测试、预期只能在真实浏览器与服务里观察）。

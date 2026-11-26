@@ -133,8 +133,7 @@ sop-board check
 | `probe_timeout` | 可选，须同时声明 `probe`；1～3600 的整数秒，缺省 10 |
 | `identities` | 仅 Web，身份数组：`id`（小写编号，不能是 `default`）、`label`（对应场景 actor）、`profile?`（ego 资料的名称或编号，可与别的身份共用）、`account_env?`、`code?`（`mailbox/backend/manual`，缺省 manual）、`limits?`（`logins_per_day`、`codes_per_hour`、`codes_per_day` 正整数）、`real?`（真实账号，只由人登录）。未声明时只有 `default` |
 | `profile` | 仅用于没有声明 `identities` 的 Web 入口：`default` 身份的 ego 资料（名称或编号）。同一个身份在不同入口声明了不同资料时配置不合格；没有声明资料的身份不能取得浏览器（`browser-profile-missing`） |
-| `spec_library` | 仅 Web，`<别名>:<仓内目录>`，不能是仓库根或符号链接；交互地图放在其下 `atlas/` |
-| `atlas` | 仅 Web，`{repos: [别名…], languages?: [..]}`：地图可引用的前端仓库 |
+| `atlas` | 仅 Web，`{repos: [别名…], languages?: [..], path: <别名>:<仓内目录>}`：`repos` 是地图可引用的前端仓库；`path` 必填，是地图文件所在目录，别名须已登记，须为仓库内普通目录，不能是仓库根、越界或符号链接 |
 
 ### adapter 契约
 
@@ -261,7 +260,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 | | `browser open [--identity] [--headed] [--url]` | 缺省身份 `default`；找回或建立任务空间并打开地址，`--headed` 交给真人并持有真人租约；见 §6 |
 | | `browser release [--identity]` | 真人完成后由看板取回控制：标签页与登录保留，真人租约解除，之后的运行沿用；见 §6 |
 | | `browser close [--identity]` | 结束任务空间并释放真人租约；资料里的 cookie 保留 |
-| | `browser do --identity <身份> [--steps <文件\|->] [--region R] [--depth N] [--shot] [--no-snapshot] [--timeout 秒] [-- <子命令> …]` | 在运行持有的身份浏览器上执行步骤，返回页面结构并留记录；见 §6 |
+| | `browser do --identity <身份> (--script <文件\|-> \| -- <脚本>) [--region R] [--depth N] [--shot] [--no-snapshot] [--timeout 秒]` | 在运行持有的身份浏览器上运行一段 ego 原生脚本，返回结果与页面结构并留记录；见 §6 |
 | 执行 | `run prepare [--scope pending\|all\|键…] [--fix N] [--session S] [--identity I…] [--wait 秒] [--allow-open-fix]` | 见 §5；`--fix` 不能与 `--scope` 同用 |
 | | `run begin <键>… [--run N]` / `run verdict <键> [--run N] [--implementer X \| --implemented-by 操作者]` | 开始一组场景的计时 / 逐条裁决；见 §5 |
 | | `run submit --run N [--implementer X \| --implemented-by 操作者]` | 见 §5 |
@@ -283,7 +282,6 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 | | `sop prepare --source 文件...`、`sop submit --file <md> [--work] [--as]` | |
 | | `draft annotations [文件] [--all]`、`draft resolve <批注编号> [--reject] [--note]`、`draft approve <文件> [场景编号…]`、`draft confirm <文件>` | 见 §9“草稿”；`draft approve` 和 `draft confirm` 没有 `--as` |
 | 其他 | `atlas prepare --entry E [--mode full\|stale]`、`atlas submit --entry E [--work]`、`atlas stale [--entry]` | |
-| | `specs check --repo 别名 <路径> [--ledger 账本.json]` | spec 断言保真检查，违规退出 1；基线是 git HEAD 中的同一 spec 连同它的本地导入（`./fixtures.mjs`、`./library.mjs` 及其导入）与任务资产 |
 | | `fixtures run <配方> [--param 名=值]... [--run N] [--scenario]`、`fixtures exec --reason … [--run] -- <命令>` | |
 | | `identity status`、`identity record --identity I --kind login\|code [--run N]` | |
 | | `attention list`、`attention add --kind K --text … [--scenario]... [--run]`、`attention resolve <编号> [--note]` | |
@@ -456,19 +454,15 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 - **真人登录与交还**：`browser open --identity X --headed` 找回或建立任务空间、打开地址（缺省为该检出第一个 Web 入口的地址），把任务空间交给使用者（ego 的 handOff）并持有 `human` 租约；任务空间已在真人手里时只取得租约。不带 `--url` 时先确保有环境提供这个地址：该检出的环境没在运行就先拉起并等就绪（同 `env up`）；各检出共用端口（`port_step` 为 0）而环境正由别的检出运行时直接用它的地址、不切换，记在那个检出名下；共用端口、没有环境在运行、别的检出有 prepared 运行时返回 `env-busy`。先核对身份，被运行持有时 `browser-busy` 在拉起环境之前返回；拉起失败返回环境的错误，不打开。输出另有 `url`（打开的地址）与 `environment`（`checkout`、`started` 是否刚拉起）；带 `--url`、不带 `--headed`，或项目没有 `adapter.env` 或带地址变量的 Web 入口时不碰环境，`environment` 为 null。不带 `--headed` 的 `browser open` 只找回或建立任务空间并打开地址，不交给真人、不取得租约。用户在 ego 窗口里登录、完成人机验证或二次验证、允许浏览器权限后，`browser release --identity X` 由看板取回控制（ego 的 takeOver 或 claim）：标签页与登录保留，真人租约解除，下一次取得租约的运行直接沿用。ego 在运行中途自己把任务空间交给使用者时（浏览器权限请求、人机验证），处理后同样 `browser release`；身份被运行持有时运行的租约不变，运行接着用。`browser close` 结束任务空间：看板打开的标签页关闭，资料里的 cookie 保留，只存在标签页里的登录随之结束；被运行持有时返回 `browser-busy`；任务空间里还有使用者自己的标签页时 ego 不关闭它，输出 `note` 写明。出现 “browser may not be secure” 时停止，该身份的场景记受阻；不回退到日常 Chrome，不改 UA 或参数绕过。
 - **浏览器权限**：脚本不能预先授予浏览器权限。页面请求本地网络访问（例如 Shopify 后台的内嵌应用加载 `https://localhost` 上的前端）等权限时，ego 把任务空间交给使用者；人在 ego 窗口里允许一次，权限按资料 × 来源保留，之后 `browser release`。
 - **看板停止与重启**：任务空间在 ego 里，看板停止与重启都不关闭它，之后按名字找回；启动时清空租约，`restart` 交接下来的租约照旧有效（已定决策 28）。
-- **不可用**：`browser do` 时 ego 没有应答或脚本失败，返回 `browser-unavailable`，在 `crashes` 记一条（持有者为该运行）并登记待人处理“浏览器不可用”；提交时该身份的 Web 场景记受阻（§5）。`browser open`、`release`、`close` 遇到同样情况也返回 `browser-unavailable`。
-- **经看板操作**（已定决策 31 第二段）：`browser do --identity <身份> [--run N] [--steps <文件|->] [--region <引用>] [--depth N] [--shot] [--no-snapshot] [--timeout 秒] [-- <子命令> [参数…]]` 在运行持有的身份浏览器上执行步骤。运行编号取 `--run`，其次 `SOP_BOARD_RUN`；运行须为 prepared 且持有该身份的租约，否则返回 `browser-not-held`（HTTP 409）。
-  - 步骤：一步写在 `--` 之后；多步用 `--steps` 给 JSON 数组（每步是字符串数组，至多 50 步），二者取一。子命令只认下面这些，其余返回 `step-not-allowed`（任务空间的生命周期与清空存储由看板管理）：
-    - 导航：`goto <地址>`、`reload`、`go-back`、`go-forward`；
-    - 操作：`click <目标> [--button=right|middle]`、`dblclick <目标>`、`hover <目标>`、`fill <目标> <文字> [--submit]`（先清空再填，`--submit` 再按 Enter）、`type <文字> [--submit]`（向当前焦点输入）、`press <按键>`、`select <目标> <值或文字>…`、`upload <文件输入> <文件>…`（相对路径按运行目录的 `steps/` 解析）、`drag <起点> <终点>`；
-    - 等待：`wait-for <目标或 text=…> [--state=visible|hidden|attached|detached]`、`wait <毫秒>`（不超过每步超时）；
-    - 读取：`eval <表达式或函数>`（在页面里求值，返回 JSON）、`run-code <async (page, task) => { … }>`、`snapshot [引用] [--depth=N] [--viewport]`、`screenshot [--filename=…] [--full-page]`；
-    - 标签页与对话框：`tab-list`、`tab-new [地址]`、`tab-select <序号或标签>`、`tab-close [序号或标签]`、`dialog-accept [文字]`、`dialog-dismiss`。
-  - 目标：页面结构里的引用 `[ref=N]` 写作 `@N`（也接受 `ref=N`、`eN` 或 `N`），或 `text=…`、`loc=role:…`、CSS 选择器。`run-code` 的 `page` 与 `task` 是 ego 的 Page 与 TaskSpace，不是 Playwright（没有 `getByRole`、`locator`、`frames`、`context()`）；API 说明用 `ego-browser skill` 查看，在脚本里用 `help("page.click")` 打印签名。点击打开新标签页或出现对话框时，该步输出写明新标签页的标签与对话框内容。
-  - 超时：每步 `--timeout` 缺省 30、上限 300 秒；一次调用整体最长 600 秒，超过时 ego 中止脚本，返回 `browser-step-timeout`（HTTP 504），页面状态以下一次取到的页面结构为准。各步按顺序执行，某步失败即停，其后不执行。
-  - 真人控制：调用开始时任务空间在真人手里，返回 `browser-user-control`（HTTP 409），提示由人在 ego 窗口里处理、`browser release` 交还后重做这一步，等人期间按待人处理登记。调用中途 ego 把任务空间交给了真人时，已执行的步骤照常返回，输出另有 `user_control` 写明同样的处理。
-  - 输出：`{ok, run, identity, space, current, tabs, steps, failed, skipped, page, snapshot, screenshot, in_progress, warnings}`，按情况另有 `user_control`、`screenshot_error`。`steps` 每项 `{n, command, ok, duration_ms, output}`，`n` 在本运行内从 1 递增；`output` 是该步的结果或错误原文，超过 20000 字符时截断并另存 `output_file`。`failed` 为失败的步号或 null，`skipped` 为没执行的步数。`current` 是当前操作的标签页标签，`tabs` 列出任务空间里的标签页（序号、标签、标题、地址；没有标签的是看板还没接管的页面，`tab-select` 时接管）。最后一步之后取页面结构：`snapshot` 为 `{text, file, truncated}`（ego 的文本格式），可用 `--region`（页面结构里的引用）、`--depth` 裁剪，`--no-snapshot` 时为 null；`page` 含 `url`、`title`，有未处理的对话框时含 `dialog`。`--shot` 另存截图。`in_progress` 是调用时进行中的场景，`warnings` 同 §5 的停滞提醒。
-  - 记录：每一步追加到运行目录 `steps.jsonl`：`{n, at, identity, command, ok, duration_ms, url, scenarios}`，失败时带 `error`；这次调用的页面结构与截图存为 `steps/<n>.txt`、`steps/<n>.png`（n 为最后一步），并记在该步的 `snapshot`、`screenshot`。命令与错误文字中的凭据取值先遮蔽。
+- **不可用**：`browser do` 时 ego 没有应答或看板的驱动脚本失败（执行者脚本自己抛出的错误不算，见下文 `result.ok`），返回 `browser-unavailable`，在 `crashes` 记一条（持有者为该运行）并登记待人处理“浏览器不可用”；提交时该身份的 Web 场景记受阻（§5）。`browser open`、`release`、`close` 遇到同样情况也返回 `browser-unavailable`。
+- **经看板操作**（已定决策 31 第二段、32）：`browser do --identity <身份> [--run N] (--script <文件|-> | -- <脚本>) [--region <引用>] [--depth N] [--shot] [--no-snapshot] [--timeout 秒]` 在运行持有的身份浏览器上运行一段 ego 原生脚本。运行编号取 `--run`，其次 `SOP_BOARD_RUN`；运行须为 prepared 且持有该身份的租约，否则返回 `browser-not-held`（HTTP 409）。看板只做 ego 没有的部分：身份租约与独占、身份到资料与任务空间的对应、留记录并遮蔽凭据、不可用与真人控制的处理；不另包一套步骤。
+  - 脚本：`--script` 给文件，`-` 读标准输入；或把短脚本写在 `--` 之后（各参数以空格连接），二者取一，否则 `invalid-arguments`；至多 200000 字符。脚本是异步函数体，可用 `page`（本身份的当前标签页，ego 的 Page）、`task`（本身份的任务空间，ego 的 TaskSpace）、`board` 与 `console`；`return` 的值是结果。API 是 ego 原生的（`ego-browser skill` 输出说明，脚本里 `help("page.click")` 打印签名），不是 Playwright。目标写法按 ego：页面结构里的引用 `@N`、`text=…`、`loc=role:…`、CSS 选择器。
+  - `board.use(<标签或 Page>)` 把当前标签页换成它并返回它：脚本结束后的页面结构、截图，以及下一次调用的 `page` 都用它；`board.current()` 返回当前标签。当前标签页被关掉时，看板回落到活动的或第一个标签页。
+  - 由看板管理、脚本里调用即抛出“由看板管理，脚本里不能调用”：`task.finish`、`handOff`、`release`、`task.cdp`，全局的 `taskSpace`、`claimTaskSpace`、`takeOverTaskSpace`、`listTaskSpaces`、`profiles`，以及 `page.cdp` 的整份资料清理 `Network.clearBrowserCookies`、`Network.clearBrowserCache`、`Storage.clearCookies`（只清一个站点用 `Storage.clearDataForOrigin`）。这些拦截是约定上的提醒，不是沙箱。
+  - 超时：`--timeout` 是整段脚本的秒数，缺省 60、上限 540；到时 `result.timed_out` 为真（页面上的动作可能还在进行）。超过 ego 一次 600 秒的上限时 ego 中止脚本，返回 `browser-script-timeout`（HTTP 504），页面状态以下一次取到的页面结构为准。
+  - 真人控制：调用开始时任务空间在真人手里，返回 `browser-user-control`（HTTP 409），提示由人在 ego 窗口里处理、`browser release` 交还后重做这次调用，等人期间按待人处理登记。脚本运行中或结束后取页面时 ego 把任务空间交给了真人，调用照常返回（脚本出错时 `result.ok` 为假），输出另有 `user_control` 写明同样的处理。
+  - 输出：`{ok, run, identity, n, space, current, tabs, result, page, snapshot, screenshot, in_progress, warnings}`，按情况另有 `user_control`、`screenshot_error`。`n` 是本次调用的编号，在本运行内从 1 递增。`result` 为 `{ok, output, logs}`，按情况另有 `timed_out`、`output_file`、`truncated`：HTTP 成功而 `result.ok` 为假表示脚本抛出了错误，`output` 是错误原文；成功时 `output` 是 `return` 的值（文字原样，其他转成 JSON），超过 20000 字符时截断并另存 `steps/<n>.out.txt`；`logs` 是脚本里 `console` 输出的行（至多 200 行）。`current` 是当前标签页的标签，`tabs` 列出任务空间里的标签页（序号、标签、标题、地址；没有标签的是还没接管的页面，用 `task.adopt` 接管）。脚本结束后取当前标签页的页面结构：`snapshot` 为 `{text, file, truncated}`（ego 的文本格式，整页），可用 `--region`（页面结构里的引用）、`--depth` 裁剪，`--no-snapshot` 时为 null；`page` 含 `url`、`title`，有未处理的对话框时含 `dialog`。`--shot` 另存当前标签页的截图。`in_progress` 是调用时进行中的场景，`warnings` 同 §5 的停滞提醒。
+  - 记录：每次调用在运行目录 `steps.jsonl` 追加一行：`{n, at, identity, command: ["script", <脚本原文>], ok, duration_ms, url, scenarios, snapshot, screenshot}`，失败时带 `error`；页面结构与截图存为 `steps/<n>.txt`、`steps/<n>.png`，结果行的 evidence 引用这两个路径。脚本与错误文字中的凭据取值先遮蔽。
   - 运行阶段不生成 spec，不录屏、不录 trace；证据是截图、页面结构、操作记录与自己保存的只读查询。
 - **身份计数**：真实登录或请求验证码前，执行者运行 `identity record --identity X --kind login|code`；没有声明身份的 Web 入口用 `default` 身份，可以登记、没有上限；达到 `limits` 上限时拒绝（`identity-limit`）并登记待人处理。
 
@@ -482,7 +476,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 version: 1
 commands:
   unit: {repo: app, cwd: ., argv: [uv, run, --group, dev, pytest, -q, "--junitxml={junit}"], timeout: 900}
-  web:  {repo: app, cwd: acceptance/guards, argv: [npx, playwright, test, --reporter=junit], timeout: 1800, environment: true}
+  api:  {repo: app, cwd: ., argv: [uv, run, --group, dev, pytest, -q, tests/api, "--junitxml={junit}"], timeout: 1800, environment: true}
 guards:
   "orders#SOP-12-P01":
     fingerprint: <场景指纹>
@@ -495,8 +489,8 @@ guards:
     ledger: []
 ```
 
-- `commands.<编号>`：`repo`、`cwd`（仓内相对，缺省 `.`）、`argv`（不经 shell）、`timeout`（1～7200，缺省 900）、`environment?`（布尔，为真时运行前确保本检出的环境在运行并注入入口地址变量）、`env?`（大写变量名，不能 `SOP_` 开头）。`{junit}` 替换为 junit 输出路径。浏览器层守护用产品仓库自己的 Playwright（或其他测试工具）启动自己的浏览器，不用看板的身份浏览器。
-- `tests[].layer`：`unit`、`api`、`component`、`browser`；`detection.method`：`mutation` 或 `known-defect`。
+- `commands.<编号>`：`repo`、`cwd`（仓内相对，缺省 `.`）、`argv`（不经 shell）、`timeout`（1～7200，缺省 900）、`environment?`（布尔，为真时运行前确保本检出的环境在运行并注入入口地址变量）、`env?`（大写变量名，不能 `SOP_` 开头）。`{junit}` 替换为 junit 输出路径。守护不经看板的身份浏览器运行。
+- `tests[].layer`：`unit`、`api`、`component`（浏览器层已随已定决策 32 删除，见 design.md）；`ledger` 保留为可选数组，不再参与核对；`detection.method`：`mutation` 或 `known-defect`。
 
 **守护有效**，缺一不可：
 
@@ -525,7 +519,7 @@ guards:
 ### 沉淀
 
 - `distill prepare [键…]`：缺省为全部待沉淀场景；指名状态不是通过的场景时返回 `distill-not-passing`，写明当前状态；其余指定的场景须为待沉淀（`not-distillable`）。同一检出只能有一个进行中的沉淀（`distill-prepared`）。工作目录 `<数据目录>/distills/<编号>/` 含 `prompt.md`、`scenarios.yaml`、`acceptance.json`（独立通过的结果编号、执行者、运行目录）、`repos.json`。会话按随包 regression-distill 技能在当前检出写测试（不提交），写出 `guard.json`。
-- `distill submit`：给出 `--work` 时须是进行中的沉淀（`work-state-invalid`）；缺省读进行中沉淀目录里的 `guard.json`（YAML 或 JSON，结构同 regression.yaml 的 `commands` 与 `guards`；`detection.evidence` 写证据文件路径，相对 guard.json 目录）。守护进程先核对当前状态为通过，否则返回 `distill-not-passing` 并写明当前状态；运行守护后、登记前再次核对状态。逐条核对：acceptance 为同指纹独立通过、测试文件存在并重新计算 sha256、逐条覆盖、detection 完整、漏检后的条件；同名命令与已有定义不同则 `report-invalid`；`layer: browser` 的测试另做 spec 保真检查：基线为 `git show HEAD:<路径>` 连同它的本地导入；HEAD 还没有该文件时不设基线（验收经 ego 操作、不产出 Playwright spec），只做静态检查，fidelity 写 no_baseline=true 及 no_baseline_reason。spec 只经 `./fixtures.mjs`、`./library.mjs` 导入；语法解析器取产品仓库自己安装的 `@playwright/test`（或 `PW_NODE_ROOT` 指向的目录）。不合格返回 `distill-invalid`；成功输出的 `fidelity` 按场景列出脚本、基线及 same/new/review/violation/no_baseline，供核对实际比较依据。全部合格后按 retest 规则实际运行一次，未通过返回 `distill-tests-failed`；通过后合并写入 regression.yaml、记录守护运行，测试与索引留作未提交改动供开发者审核。
+- `distill submit`：给出 `--work` 时须是进行中的沉淀（`work-state-invalid`）；缺省读进行中沉淀目录里的 `guard.json`（YAML 或 JSON，结构同 regression.yaml 的 `commands` 与 `guards`；`detection.evidence` 写证据文件路径，相对 guard.json 目录）。守护进程先核对当前状态为通过，否则返回 `distill-not-passing` 并写明当前状态；运行守护后、登记前再次核对状态。逐条核对：acceptance 为同指纹独立通过、测试文件存在并重新计算 sha256、逐条覆盖、detection 完整、漏检后的条件；同名命令与已有定义不同则 `report-invalid`。不合格返回 `distill-invalid`。全部合格后按 retest 规则实际运行一次，未通过返回 `distill-tests-failed`；通过后合并写入 regression.yaml、记录守护运行，测试与索引留作未提交改动供开发者审核。
 - 工作台“沉淀”按钮仅本机可用，作用是启动一个无头沉淀会话。
 
 ## 8. 修复
@@ -601,7 +595,7 @@ sops:
 
 ### 交互地图
 
-Web 入口须声明 `atlas` 与 `spec_library`。地图在 `<spec_library>/atlas/<入口>.json`（结构见随包 `prompts/atlas.schema.json`），只描述页面、控件、文案与定位方式，不提供预期。源码位置写成 `<别名>:<路径>[:<行>]`，别名限于 `atlas.repos`，文件须存在。`atlas prepare --entry E [--mode stale]` 写提示词（stale 模式只更新过期页面）；`atlas submit` 校验后写 `<入口>.digests.json` 记录引用源码的 sha256；`atlas stale` 列出源码摘要变化的页面，地图不存在时为 null。
+Web 入口须声明 `atlas`（含 `path`）。地图在 `<atlas.path>/<入口>.json`（结构见随包 `prompts/atlas.schema.json`），只描述页面、控件、文案与定位方式，不提供预期。源码位置写成 `<别名>:<路径>[:<行>]`，别名限于 `atlas.repos`，文件须存在。`atlas prepare --entry E [--mode stale]` 写提示词（stale 模式只更新过期页面）；`atlas submit` 校验后写 `<入口>.digests.json` 记录引用源码的 sha256；`atlas stale` 列出源码摘要变化的页面，地图不存在时为 null。
 
 ### 前置数据
 
@@ -674,7 +668,7 @@ fixtures:
 | --- | --- | --- |
 | `GET /` | lan | 跳转到 `/p/<项目>` |
 | `GET /p/<项目>/settings` | local | 七节设置、每节问题数与字段旁的问题、凭据声明来源及是否已设置、共享库测试与产品选择；逐节保存，无需重启。顶栏“设置”只在本机显示，内网直访返回 403 local-only，不带配置内容。接口见 §13 |
-| `GET /p/<项目>?checkout=<名称>#<场景键>` | lan | 场景工作台：左侧检出切换、搜索、状态筛选（含待沉淀、待人工复核与计数；待复测、失败、待人工复核、未执行、通过在计数为 0 时也显示）与 文件→节点→场景 树；不带 `#场景键` 时右栏是概况，显示各状态与徽标计数、Agent 独立通过的人工确认率与复核覆盖；右侧标题与徽标、状态与原因、四要素（附守护覆盖）、最新结果与证据（截图、视频、trace、文本）、复测标注、本机按钮、历史。草稿场景的详情与 `#review:<文件>`（文件面板）、`#review:<文件>#<节点>`（节点面板）见 §9“草稿” |
+| `GET /p/<项目>?checkout=<名称>#<场景键>` | lan | 场景工作台：左侧检出切换、搜索、状态筛选（含待沉淀、待人工复核与计数；待复测、失败、待人工复核、未执行、通过在计数为 0 时也显示）与 文件→节点→场景 树；不带 `#场景键` 时右栏是概况，显示各状态与徽标计数、Agent 独立通过的人工确认率与复核覆盖；右侧标题与徽标、状态与原因、四要素（附守护覆盖）、最新结果与证据（截图、视频、文本，压缩包只提供下载）、复测标注、本机按钮、历史。草稿场景的详情与 `#review:<文件>`（文件面板）、`#review:<文件>#<节点>`（节点面板）见 §9“草稿” |
 | （左栏，工作台与业务 SOP 页共用） | | 「全部展开 / 全部收起」切换与手动展开收起一样按项目与页面记在浏览器 localStorage；「隐藏左栏」后右栏占满，左侧窄栏里的「显示左栏」恢复，隐藏状态两页共用。左栏右边缘的手柄拖拽调宽，范围 240px 到窗口宽度的 60%，双击恢复 360px；宽度记在 localStorage（`sop-board-sidebar-width`），两页共用、不分项目，刷新、轮询、隐藏再显示后保持，窗口变窄时按新边界显示。文件、节点与场景标题悬停显示全文。这些都只改本浏览器，不向看板写入 |
 | `GET /p/<项目>/runs` | lan | 启动记录与运行记录 |
 | `GET /p/<项目>/report[?file=&download=1]` | lan | 报告预览与 Markdown 下载 |
@@ -683,7 +677,7 @@ fixtures:
 | `GET /p/<项目>/sop` | lan | 场景目录下的 SOP 原文渲染 |
 | `GET /p/<项目>/atlas` | lan | 交互地图与过期页面 |
 | `GET /api/board`、`/api/scenario?key=`、`/api/runs`、`/api/annotations` | lan | 工作台数据；`/api/board` 的每个场景带 `distill`、`review` 徽标，`counts` 含 `distill`、`review`，`stats` 含 `agent_confirm_rate`、`agent_review_coverage`（numerator、denominator、value）；只在本机响应中另有 `environment`（环境状态与各服务的名称、业务说明、状态、可停；`holder` 为环境当前属于的检出及在用的运行与身份，`waiting` 为排队的等待者：检出、运行、会话与已等秒数，已定决策 28），概况页据此显示“本检出的服务”和环境的占用与排队。`/api/scenario` 另有 `not_executed`（当前指纹上最近一次未执行：`run`、`by`、`at`、`finding`，没有为 null），历史中的 Agent 结果带 `stopped_services`（`[{name, about, text: "执行时 stock（库存查询与扣减）已停止"}]`），内网同样返回，变量名照常遮蔽。`/api/runs` 的运行只在本机带 `service_events` |
-| `GET /evidence/<sha256>/<文件名>` | lan | 证据下载；视频支持 Range；trace zip 允许 trace.playwright.dev 跨域读取 |
+| `GET /evidence/<sha256>/<文件名>` | lan | 证据下载；视频支持 Range；压缩包（含早先的 trace）在工作台只给下载链接 |
 | `POST /api/mark` | lan | 复测标注：`verdict` 取 pass/fail/blocked/changed，`defect`、`note`、`by` 都可不填（本机缺省为操作者，内网不填记为未署名） |
 | `POST /api/disposition/set`、`/api/disposition/clear` | local | 本机设置（`{keys: [场景键…], kind, reason}`）、撤销（`{keys: [场景键…]}`）。检出用现有 `checkout` 查询参数。署名取操作者，请求无 `by`。校验与成功响应同 CLI；键不存在为 404，草稿禁止设置、分支未检出为 409，种类及原因不合格为 422；内网请求为 403 `local-only` |
 | `POST /api/inbox`、`/api/answer`、`/api/annotate` | lan | 上传、答复、批注；须有姓名（顶栏署名填一次，浏览器 localStorage 记住，各页面共用；批注在本机不填时为操作者） |
@@ -734,9 +728,8 @@ fixtures:
 | `browser-unavailable` | ego 没有应答、脚本失败，或资料不存在、任务空间建在别的资料上；`browser do` 时另在本机记录并登记待人处理“浏览器不可用”，提交时相关场景记受阻（HTTP 409） |
 | `session-required` | 取不到执行者会话编号；加 `--session` |
 | `browser-not-held` | `browser do` 的运行没有持有该身份的浏览器租约（HTTP 409） |
-| `browser-user-control` | `browser do` 时任务空间的控制在真人那里（ego 交给了使用者：权限请求、人机验证或 `browser open --headed`）：人在 ego 窗口里处理，`browser release` 交还后重做这一步；等人期间登记待人处理（HTTP 409） |
-| `browser-step-timeout` | `browser do` 一次调用超过 600 秒，ego 已中止脚本；分成几次调用（HTTP 504） |
-| `step-not-allowed` | `browser do` 的步骤用了看板不认得的子命令（HTTP 422） |
+| `browser-user-control` | `browser do` 时任务空间的控制在真人那里（ego 交给了使用者：权限请求、人机验证或 `browser open --headed`）：人在 ego 窗口里处理，`browser release` 交还后重做这次调用；等人期间登记待人处理（HTTP 409） |
+| `browser-script-timeout` | `browser do` 一次调用超过 ego 的 600 秒上限，ego 已中止脚本；分成几次调用（HTTP 504）。取代 `browser-step-timeout` |
 | `change-not-found` | 运行里没有这个编号的临时改动 |
 | `note-not-found` | 备注编号不存在或已删除 |
 | `entry-not-found` | 备注要挂的入口没有声明 |
@@ -772,7 +765,7 @@ fixtures:
 | `distill-not-passing` | 场景当前状态不是通过，prepare 与 submit 拒绝并写明当前状态 |
 | `not-distillable` / `nothing-to-distill` / `distill-prepared` | 场景不是待沉淀 / 没有待沉淀 / 已有进行中的沉淀 |
 | `report-invalid` | guard.json 无法读取、缺 guards 或命令定义冲突 |
-| `distill-invalid` | 沉淀核对未通过（独立通过、覆盖、检出能力、漏检、保真检查） |
+| `distill-invalid` | 沉淀核对未通过（独立通过、覆盖、检出能力、漏检） |
 | `distill-tests-failed` | 守护命令实际运行未通过 |
 | `fix-open` / `fix-already-owned` / `fix-scenario-invalid` / `nothing-to-fix` | 修复认领冲突或范围不对 |
 | `fix-answer-invalid` / `fix-no-changes` | fix.json 不合格 / 产品问题但无改动 |
@@ -792,7 +785,7 @@ fixtures:
 | `draft-changed` / `draft-node-not-found` / `approval-invalid` | 同意请求带的指纹与当前内容不符（刷新后重新审阅）/ 节点不存在 / 请求缺场景或节点 |
 | `signer-required` | 内网同意或撤销没有署名（先在顶栏填写姓名） |
 | `approval-not-found` / `approval-not-own` / `approval-revoked` | 没有可撤销的同意 / 只能撤销自己的同意 / 这条同意已撤销 |
-| `atlas-not-declared` / `atlas-invalid` | 入口未声明 atlas/spec_library / 地图不合格 |
+| `atlas-not-declared` / `atlas-invalid` | 入口未声明 atlas 或 atlas.path / 地图不合格 |
 | `fixtures-not-declared` / `recipe-not-found` / `adhoc-not-allowed` / `fixture-failed` | 前置数据问题 |
 | `identity-not-found` / `identity-limit` | 身份未声明 / 计数达上限（已登记待人处理） |
 | `local-only` / `token-required` / `cross-origin` / `json-required` | 访问级别或请求格式不符 |

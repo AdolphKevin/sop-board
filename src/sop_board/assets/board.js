@@ -91,8 +91,7 @@
     credential_env: linesField('凭据环境变量名'),
     identities: listField('浏览器身份', identityField),
     profile: textField('ego 资料（没有声明身份时，default 身份用它）'),
-    atlas: objectField('交互地图', {repos: linesField('仓库别名', {required: true}), languages: linesField('语言')}, {optional: true}),
-    spec_library: textField('浏览器场景脚本目录（仓库别名:仓内目录）'),
+    atlas: objectField('交互地图', {repos: linesField('仓库别名', {required: true}), languages: linesField('语言'), path: textField('地图目录（仓库别名:仓内目录）', {required: true})}, {optional: true}),
   });
   const settingsSchemas = {
     verification: objectField('验证入口', {entries: {...mapField('入口列表', entryField, '入口名称'), required: true}}),
@@ -835,13 +834,8 @@
     if (item.available === false) return el('p', {class: 'evidence-elsewhere muted'}, item.where || `证据在 ${item.machine} 的机器上`);
     if (item.type.startsWith('image/')) return el('a', {href: item.url, target: '_blank', class: 'thumb'}, el('img', {src: item.url, alt: item.name, loading: 'lazy'}));
     if (item.type.startsWith('video/')) return el('video', {src: item.url, controls: true, preload: 'metadata'});
-    if (item.name.endsWith('.zip') && item.name.includes('trace')) {
-      const absolute = new URL(item.url, location.href).href;
-      return el('div', {class: 'file-evidence'}, el('a', {href: item.url, download: item.name}, '下载 trace'),
-        config.local ? el('div', {}, el('a', {href: 'https://trace.playwright.dev/?trace=' + encodeURIComponent(absolute), target: '_blank'}, '在 Trace Viewer 中打开'),
-          el('p', {class: 'muted small'}, '首次打开时，浏览器若询问是否允许访问本地网络，请选择允许。')) : null,
-        el('p', {class: 'muted small'}, '下载后打开 ', el('a', {href: 'https://trace.playwright.dev/', target: '_blank'}, 'Trace Viewer'), '，选择或拖入这个文件。'));
-    }
+    // 压缩包（含早先 Chrome for Testing 时期留下的 trace）只提供下载，不当文本显示。
+    if (item.name.endsWith('.zip')) return el('div', {class: 'file-evidence'}, el('a', {href: item.url, download: item.name}, '下载 ' + item.name));
     const pre = el('pre', {class: 'text-evidence'}, '…');
     fetch(item.url).then(r => r.text()).then(text => { pre.textContent = text.length > 6000 ? text.slice(0, 6000) + '\n…（已截断，下载查看全文）' : text; });
     return el('div', {class: 'file-evidence'}, el('a', {href: item.url, target: '_blank'}, '打开原文'), pre);

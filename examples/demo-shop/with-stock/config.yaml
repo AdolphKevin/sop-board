@@ -23,8 +23,7 @@ entries:
     credential_env: [DEMO_MERCHANT_PASSWORD, DEMO_MERCHANT2_PASSWORD]
     identities: [{id: merchant, label: 商家, profile: sop-demo-merchant, limits: {logins_per_day: 2, codes_per_day: 2}},
                  {id: merchant2, label: 第二个商家账号, profile: sop-demo-merchant2, limits: {logins_per_day: 2, codes_per_day: 2}}]
-    spec_library: app:acceptance
-    atlas: {repos: [app], languages: [zh]}
+    atlas: {repos: [app], languages: [zh], path: app:atlas}
 adapter:
   env: [python3, env.py]
   ports: [28080, 28090]                   # 商城、库存服务
@@ -36,7 +35,7 @@ adapter:
   worktree: [python3, worktree.py, create]
   cleanup: [python3, worktree.py, cleanup]
   ready_timeout: 60
-snapshot_exclude: {app: [docs/, tests/, acceptance/]}
+snapshot_exclude: {app: [docs/, tests/, atlas/]}
 agents: {default: {runner: claude}}
 fixtures:
   environment: 演示 SQLite（每个检出一份，位于数据目录 env/<检出>/shop.sqlite3）
