@@ -5,7 +5,7 @@
 按 regression-distill 技能执行：$skill。材料：
 
 - scenarios.yaml：要沉淀的场景原文。测试断言只取自这里的 expected 与 forbidden_effects。
-- acceptance.json：每个场景独立真实入口通过的结果编号与运行目录。Web 场景的通过 spec 就在其运行目录的 scenarios/ 下。
+- acceptance.json：每个场景独立真实入口通过的结果编号与运行目录。Web 场景的运行目录里有经看板操作的记录：steps.jsonl（每一步的命令、地址与所属场景）与 steps/ 下的页面结构（.txt）和截图，可作为写浏览器层测试时的操作参考。
 - repos.json：本检出各仓库的目录。测试写在这些仓库里，留作未提交改动，由开发者审核提交。
 - 守护索引：$index（只读，submit 负责合并）。
 
@@ -30,7 +30,7 @@
 }
 ```
 
-- 命令只用 argv，不经 shell；`{junit}` 由运行器替换为 junit 输出路径，`{playwright}` 替换为看板运行时的 Playwright CLI。命令必须输出 junit。命令（`cwd`、`argv`、`env`）与测试文件随仓库提交，路径都写仓库内相对路径，不写本机绝对路径。
-- 浏览器层测试的命令写 `"browser": "<身份>"`，由看板提供 PW_CDP_ENDPOINT；测试不自己启动浏览器。以运行目录里那份独立通过的 spec 为起点，连同 library.mjs 及其导入放进仓库 spec 库的任意子目录，spec 可改名；另配连接 PW_CDP_ENDPOINT 的守护 fixtures.mjs 与配置，不依赖原运行的 scope.json 等材料（见技能 references/report.md 的 commands）。原 spec 是首次保真基线，比较时排除运行适配接口、保留业务断言与项目辅助代码；改写已有 spec 的断言时，在该守护的 ledger 里逐条写 `{"assertion_id", "kind": "rewrite", "reason"}`。
+- 命令只用 argv，不经 shell；`{junit}` 由运行器替换为 junit 输出路径。命令必须输出 junit。命令（`cwd`、`argv`、`env`）与测试文件随仓库提交，路径都写仓库内相对路径，不写本机绝对路径。
+- 浏览器层测试用产品仓库自己的 Playwright（或已有的浏览器测试工具）启动自己的浏览器，不用看板的身份浏览器；命令写 `"environment": true`，运行前看板确保本检出的环境在运行并注入入口地址变量。登录用入口声明的测试账号凭据变量，由测试自己完成；只有真人才能登录的账号，这一层写不了守护。spec 放在仓库 spec 库的子目录，只经同目录的 `./fixtures.mjs`、`./library.mjs` 导入；验收不产出 spec，首次沉淀没有保真基线，按场景原文写断言。改写已在 git HEAD 中的 spec 的断言时，在该守护的 ledger 里逐条写 `{"assertion_id", "kind": "rewrite", "reason"}`（见技能 references/report.md 的 commands）。
 
-5. 运行 `sop-board distill submit`。当前状态须为通过；状态不是通过时返回 `distill-not-passing` 并写明当前状态，回到通过后再登记。它会核对 acceptance、覆盖与检出能力证据，实际运行一次命令，全部合格后才写进守护索引。被拒时按输出修正后再提交；输出指出问题在保真基线（独立通过的那份 spec）时停下，按技能第 5 步交回。不要提交 git。
+5. 运行 `sop-board distill submit`。当前状态须为通过；状态不是通过时返回 `distill-not-passing` 并写明当前状态，回到通过后再登记。它会核对 acceptance、覆盖与检出能力证据，实际运行一次命令，全部合格后才写进守护索引。被拒时按输出修正后再提交。不要提交 git。

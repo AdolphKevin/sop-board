@@ -20,7 +20,7 @@ import yaml
 
 from . import config, daemon, dispositions, gitops, guards, ledger, probes, progress, scenarios, status, works
 from .defect_links import normalize as normalize_defect
-from .entries import identities as entry_identities, web_evidence
+from .entries import identities as entry_identities
 from .errors import APIError, reject
 from .store import dumps, loads, now
 
@@ -109,11 +109,7 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures_d
     lines = [f'# 运行 #{work_id} 速查卡', '', '先读本卡与 prompt.md；参考文档只在遇到对应情况时再读。', '', '## 本轮范围', '',
              f"- {len(scope)} 个场景：" + '，'.join(f"{REASONS[k]} {v}" for k, v in sorted(counts.items())) + '（明细见 pending.json）。']
     for name, entry in sorted(entries.items()):
-        extra = ''
-        if isinstance(entry, dict) and entry.get('surface') == 'web':
-            policy = web_evidence(entry)
-            extra = f"，录屏{'开' if policy['video'] else '关'}、trace {'开' if policy['trace'] else '关'}"
-        lines.append(f"- 入口 {name}（{entry.get('surface')}）：证据 {'、'.join(entry.get('evidence', []))}{extra}")
+        lines.append(f"- 入口 {name}（{entry.get('surface')}）：证据 {'、'.join(entry.get('evidence', []))}")
     if invalid_files:
         lines += ['', '## 未纳入的不合格文件', '', '在报告中转述以下未纳入范围的文件及问题：', '']
         lines += [f"- {p['file']}：{p['field']}（行 {p.get('line')}）：{p['problem']}" for p in invalid_files]
@@ -350,7 +346,7 @@ def prepare(context, requested, *, session=None, fix_id=None, launch=None, ident
         held = selected_holds(derived, keys)
         resolved = [(key, cause, item) for key in sorted(keys)
                     for cause, item in derived['book'].resolved_holds(key, scenes[key]['fingerprint']).items()]
-        browsers = {k: v['endpoint'] for k, v in leased.items() if 'endpoint' in v}
+        browsers = {k: v for k, v in leased.items() if 'space' in v}
         browser_problems = {k: v['problem'] for k, v in leased.items() if 'problem' in v}
         materialize(context, directory, work_id, scope, scenes, entries, environment, snapshot, browsers, browser_problems,
                     fix, invalid_files(found), selected_dispositions=selected_dispositions, held=held, resolved=resolved,
@@ -480,39 +476,31 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
         ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     web = [scene for scene in selected if web_entry(entries[scene['verify']])]
     env_lines = {**addresses}
-    runtime = None
     leased = set(browsers) | set(browser_problems)
     # 本轮没有 Web 场景、但点名另外取得了身份时（--with-identity），同样写出身份材料。
     if web or leased:
-        from . import browsers as broker
-        from .playwright import write_scope
-        runtime = broker.runtime_info()
-        write_scope(directory / 'scope.json', project.name, checkout.name, web, entries, directory / 'scenarios.yaml')
-        identities = {name: [dict(item, endpoint=browsers.get(item['id'])) for item in entry.get('identities', []) if item['id'] in leased]
-                      or ([dict(id='default', label='default', endpoint=browsers.get('default'))] if not entry.get('identities') else [])
+        # 身份 → ego 资料与任务空间；执行者只经 sop-board browser do --identity <身份> 操作（已定决策 32）。
+        def described(identity, label):
+            got = browsers.get(identity) or {}
+            return dict(id=identity, label=label, profile=got.get('profile'), space=got.get('space'),
+                        problem=browser_problems.get(identity))
+        identities = {name: [dict(item, **described(item['id'], item['label'])) for item in entry.get('identities', [])
+                             if item['id'] in leased]
+                      or ([described('default', 'default')] if not entry.get('identities') else [])
                       for name, entry in entries.items() if web_entry(entry)}
         (directory / 'identities.json').write_text(dumps(dict(entries=identities)), encoding='utf-8')
+        env_lines['SOP_BOARD_IDENTITIES'] = str(directory / 'identities.json')
         maps = atlas_excerpt(context, entries)
         if maps:
             (directory / 'atlas.json').write_text(dumps(dict(entries=maps)), encoding='utf-8')
-            env_lines['PW_ATLAS'] = str(directory / 'atlas.json')
-            if len(maps) == 1:
-                env_lines['PW_ATLAS_ENTRY'] = maps[0]['entry']
-        endpoint = browsers.get('default') or next(iter(browsers.values()), None)
-        if endpoint:
-            env_lines['PW_CDP_ENDPOINT'] = endpoint
-        env_lines.update(PW_IDENTITIES=str(directory / 'identities.json'), PW_SCOPE=str(directory / 'scope.json'),
-                         PW_SCENARIO_FILE=str(directory / 'scenarios.yaml'), PW_OUT=str(directory / 'playwright'))
-        if runtime:
-            env_lines.update(PLAYWRIGHT_BROWSERS_PATH=runtime['browsers'], PW_NODE_ROOT=str(Path(runtime['node_modules']).parent))
-            (directory / 'node_modules').symlink_to(runtime['node_modules'], target_is_directory=True)
+            env_lines['SOP_BOARD_ATLAS'] = str(directory / 'atlas.json')
     env_lines.update(SOP_BOARD_RUN=str(work_id), SOP_BOARD_CHECKOUT=checkout.name)
     (directory / 'run.env').write_text(''.join(f"{name}={value}\n" for name, value in sorted(env_lines.items())), encoding='utf-8')
     write_brief(directory, work_id, scope, entries, browser_problems, project.fixtures is not None, environment, invalid_files,
                 selected_dispositions, held, resolved, skipped, project.scenario_timeout)
     if (directory / 'atlas.json').exists():
         with (directory / 'brief.md').open('a', encoding='utf-8') as brief:
-            brief.write('\n## 交互地图\n\n- atlas.json 是仓库中的交互地图（PW_ATLAS）：用模板 atlas.mjs 按页面与控件操作；'
+            brief.write('\n## 交互地图\n\n- atlas.json 是仓库中的交互地图（SOP_BOARD_ATLAS）：按其中的页面、控件与定位方式经 browser do 操作；'
                         'stale 列出的页面已过期，以实际页面为准。地图不提供预期。找不到时只读探测，并在结果 note 写明地图缺口。\n')
     from . import definitions, notes
     try:
@@ -1303,7 +1291,7 @@ def finish_services(context, work, *, reason, operator, crashes=False):
 
 
 def crash_findings(context, work, prepared):
-    """租约期间浏览器异常退出：受影响身份的 Web 场景 → 受阻说明。"""
+    """租约期间浏览器不可用（ego 没有应答、任务空间消失）：受影响身份的 Web 场景 → 受阻说明。"""
     project = context.project
     holder = f"run:{work['id']}"
     with context.store.local() as db:
@@ -1312,15 +1300,8 @@ def crash_findings(context, work, prepared):
     for row in rows:
         for crash in json.loads(row['crashes']):
             if crash.get('holder') == holder and crash['at'] >= work['created_at']:
-                from .browsers import exit_description
-                text = exit_description(crash['at'], crash.get('code'), crash.get('signal'), crash['log'])
-                report = crash.get('report')
-                if not report:
-                    from .browsers import crash_report
-                    report = crash_report(datetime.fromisoformat(crash['at']).timestamp() - 30)
-                if report:
-                    text += f"，崩溃报告 {report}"
-                crashed[row['identity']] = text
+                moment = datetime.fromisoformat(crash['at']).astimezone().strftime('%Y-%m-%d %H:%M:%S')
+                crashed[row['identity']] = f"ego 浏览器 {moment} 不可用：{crash.get('text') or '没有记录原因'}"
     result = {}
     for key, scene in prepared.items():
         entry = project.entries.get(scene['verify'], {})

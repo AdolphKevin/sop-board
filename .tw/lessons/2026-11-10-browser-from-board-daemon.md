@@ -1,12 +1,15 @@
 ---
 title: "Web 验收只用看板守护进程启动的 Chrome for Testing，缺省无头"
-scope: ["self:src/sop_board/browsers.py", "self:src/sop_board/skills/playwright-acceptance/**"]
+scope: ["self:src/sop_board/browsers.py"]
 source: ["self:docs/design.md"]
 guards: ["self:docs/sop/browser.yaml#BRW-04-P01", "self:docs/sop/browser.yaml#BRW-05-N01", "self:docs/sop/browser.yaml#BRW-02-P01", "self:docs/sop/browser.yaml#BRW-03-P01"]
-verified: {"self": {"commit": "77908996bb22317ddde77d9f0cf3cc50d978fb94", "date": "2026-11-11"}}
+related: ["decisions/2026-11-26-ego-identity-browser.md"]
+verified: {"self": {"commit": "3234991a6f9850199fc69c631636146aee8f4cae", "date": "2026-11-26"}}
 tags: ["浏览器", "Chrome for Testing", "Playwright quit unexpectedly", "崩溃", "无头", "CDP"]
 ---
 # Web 验收只用看板守护进程启动的 Chrome for Testing，缺省无头
+
+> 已被取代（2026-11-26，已定决策 32）：身份浏览器改为 ego 的任务空间，看板不再安装、启动或监视浏览器进程；`PW_CDP_ENDPOINT`、`--reset-crash` 与崩溃报告都已取消。仍然成立的部分：执行者不自己启动浏览器（现在只经 `sop-board browser do`），浏览器不可用时相关场景如实记受阻并登记待人处理。现行做法见 decisions/2026-11-26-ego-identity-browser.md。
 
 现象：2026-11-10 的验收被用户叫停（“一直报错 Playwright quit unexpectedly”）。崩溃报告显示，崩溃的是另一个项目 Playwright 1.62.1 的 WebKit `Playwright.app`：它由 agent 进程树（Paseo）启动，约 50ms 后在 NSApplication 注册时中止。11-05 还有一次 Chrome for Testing 渲染进程中止。当时 sop-board 只能接管用户已打开的 Chrome，其 1.64.1 运行时需要的 CfT 修订 1248 也没有安装；多个项目共用同一份 ms-playwright 缓存。
 

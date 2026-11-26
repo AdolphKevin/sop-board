@@ -76,7 +76,8 @@
   });
   const identityField = objectField('身份', {
     id: textField('身份编号', {required: true}), label: textField('身份说明', {required: true}),
-    account_env: textField('账号环境变量名'), real: boolField('真实账号（由人在窗口登录）'),
+    profile: textField('ego 资料（名称或编号，可与别的身份共用）'),
+    account_env: textField('账号环境变量名'), real: boolField('真实账号（由人在 ego 窗口登录）'),
     code: {label: '验证码来源', type: 'choice', choices: [['mailbox', '测试邮箱'], ['backend', '测试后台'], ['manual', '由人处理']]},
     limits: objectField('使用次数上限', {logins_per_day: numberField('每日登录次数'), codes_per_hour: numberField('每小时验证码次数'), codes_per_day: numberField('每日验证码次数')}, {optional: true}),
   });
@@ -89,7 +90,7 @@
     probe: {...commandField('探测命令'), omitEmpty: true}, probe_timeout: numberField('探测超时（秒，缺省 10）'),
     credential_env: linesField('凭据环境变量名'),
     identities: listField('浏览器身份', identityField),
-    web_evidence: objectField('网页录制开关', {video: boolField('录屏'), trace: boolField('操作追踪（trace）')}, {optional: true}),
+    profile: textField('ego 资料（没有声明身份时，default 身份用它）'),
     atlas: objectField('交互地图', {repos: linesField('仓库别名', {required: true}), languages: linesField('语言')}, {optional: true}),
     spec_library: textField('浏览器场景脚本目录（仓库别名:仓内目录）'),
   });
@@ -216,7 +217,7 @@
 
   function occupantText(item) {
     if (item.kind === 'environment') return `检出 ${item.checkout} 的环境正在运行`;
-    if (item.kind === 'browser') return `检出 ${item.checkout} 的身份 ${item.identity} 的浏览器正在运行`;
+    if (item.kind === 'browser') return `检出 ${item.checkout} 的身份 ${item.identity} 的浏览器正在使用`;
     const label = {work: '工作', launch: '启动', fix: '修复'}[item.kind] || item.kind;
     return `${label} #${item.id}（检出 ${item.checkout}）`;
   }
@@ -372,8 +373,8 @@
       editor = settingsEditor(objectField('', {operator: textField('操作者姓名', {required: true}), machine: textField('机器显示名', {required: true})}),
         {operator: content.operator, machine: content.machine}, () => '', form.fields);
       form.host.append(editor.host, el('p', {class: 'muted'}, '操作者来源：' + content.operator_source),
-        el('p', {}, '浏览器运行时：' + (content.runtime ? '已安装' : '未安装')),
-        el('p', {class: 'mono'}, '安装命令：' + content.install_command), el('p', {}, '本机地址：' + content.local_address),
+        el('p', {}, 'ego 浏览器：' + (content.ego ? `ego-browser ${content.ego.version || ''}`.trim() : '没有找到 ego-browser 命令（安装 ego lite）')),
+        el('p', {}, '本机地址：' + content.local_address),
         el('p', {}, '内网地址：' + (content.lan_addresses.join('、') || '未启用内网访问')), el('p', {}, '数据目录：' + content.data));
     } else if (key === 'repositories') { editor = repositoriesEditor(form, section.content); form.host.append(editor.host); }
     else if (key === 'shared') { editor = sharedEditor(form, section); form.host.append(editor.host); }

@@ -13,11 +13,11 @@ $verify_note
 - scenarios.yaml：本轮场景原文（key 为 `<文件>#<编号>`，reason 为本轮原因）。
 - pending.json：范围与原因；entries.json：入口声明与本检出的入口地址；repos.json：本检出各仓库的目录。
 - services.json：项目声明了服务时，准备时各服务的状态（运行中、已停止、本机未搭建、异常退出、未上报）与业务说明；brief.md 的“服务”一节是它的摘要。
-- run.env：入口地址变量，以及 Web 场景要用的 PW_CDP_ENDPOINT、PW_IDENTITIES、PLAYWRIGHT_BROWSERS_PATH。执行命令前 `set -a; . ./run.env; set +a`。
+- run.env：入口地址变量、SOP_BOARD_RUN，有 Web 场景时另有 SOP_BOARD_IDENTITIES（指向 identities.json：各入口本轮持有的身份、ego 资料、任务空间与 problem）。执行命令前 `set -a; . ./run.env; set +a`。
 
 环境由看板守护进程按本检出启动，adapter 输出就绪即可执行，不一定每个服务都在运行。环境只经 sop-board 命令改变：场景起点要求某个依赖不可用时，用 `sop-board env stop <服务>` 停、`sop-board env start <服务>` 启（只对声明为可停的服务，停启记进本轮运行，提交时还停着的自动恢复）；进程、配置、adapter 脚本与仓库文件保持原样。场景起点用业务语言写依赖，按服务的业务说明对应到服务名。
 
-看板可能在执行中途经 `sop-board restart` 换守护进程：浏览器、租约与本轮运行都保留，环境中断几十秒后重新就绪，运行摘要会记下这段中断。入口暂时不应答时运行 `sop-board env status`，等环境就绪后从头重做受影响的场景，按重做的结果写结果。
+看板可能在执行中途经 `sop-board restart` 换守护进程：身份浏览器、租约与本轮运行都保留，环境中断几十秒后重新就绪，运行摘要会记下这段中断。入口暂时不应答时运行 `sop-board env status`，等环境就绪后从头重做受影响的场景，按重做的结果写结果。
 
 本轮每条场景都经真实入口实际执行，并保存新证据。
 
@@ -46,8 +46,8 @@ $verify_note
 
 执行不了的场景按性质写，不看发生在开始前还是执行中：
 
-- **not-executed**（未执行：本机暂时不具备，补齐或换一台机器就能执行）：场景用到的服务本机未搭建或被人停着；缺少入口声明的凭据变量；等人处理的事，即真实账号或未声明账号的登录、人机验证、只发到使用者本人设备的验证码、身份使用次数到上限。写 scenario、status、cause、finding，不附证据。未执行不登记结果、不改变场景状态；是否自动入选取决于有无处置或卡住。
-- **blocked**（受阻：意外故障，或全队都不具备的能力）：服务或浏览器异常退出（finding 附日志末尾）；前置数据准备失败；证据丢失；出现 browser may not be secure；入口或观察能力还没建设；需要停外部共享中间件或不可停服务的故障场景。finding 写明原因。
+- **not-executed**（未执行：本机暂时不具备，补齐或换一台机器就能执行）：场景用到的服务本机未搭建或被人停着；缺少入口声明的凭据变量；等人处理的事，即真实账号或未声明账号的登录、人机验证、浏览器权限请求、只发到使用者本人设备的验证码、身份使用次数到上限。写 scenario、status、cause、finding，不附证据。未执行不登记结果、不改变场景状态；是否自动入选取决于有无处置或卡住。
+- **blocked**（受阻：意外故障，或全队都不具备的能力）：服务异常退出（finding 附日志末尾）；浏览器不可用（`browser-unavailable`，finding 照抄原因）；前置数据准备失败；证据丢失；出现 browser may not be secure；入口或观察能力还没建设；需要停外部共享中间件或不可停服务的故障场景。finding 写明原因。
 - **入口整体不可用**：同一个入口看起来对任何操作都失败时，先运行 `sop-board env probe <入口>`，结合真实操作及日志判断。连续挡住 2 条场景时，中止这个入口的其余场景。这 2 条写 blocked、cause: environment，finding 附现象与日志末尾。其余写 not-executed、同类别，finding 写“入口 <名称> 不可用，本轮中止”。用 `sop-board attention add --kind 环境问题 --run $run --text <入口与现象>` 登记一条。别的入口的场景照常执行，最后照常提交。修复复验不接受 not-executed：保留已裁决项，有条件的场景完成裁决，欠条件的场景留作未裁决。没有完整复验时回报现象。
 - 中途停止本轮时，因以上阻点未做的场景写 not-executed，cause 与 finding 按实际阻点填写。
 
@@ -55,7 +55,7 @@ blocked 与 not-executed 必填 `cause`，以实际阻点选用：
 
 | 类别 | 何时使用 |
 | --- | --- |
-| `environment` | 本机缺服务、服务被人为停着或缺凭据变量记未执行。服务或浏览器异常退出、证据丢失或 browser may not be secure 记受阻 |
+| `environment` | 本机缺服务、服务被人为停着或缺凭据变量记未执行。服务异常退出、浏览器不可用、证据丢失或 browser may not be secure 记受阻 |
 | `precondition` | 前置数据准备失败，记受阻。拿不准是前置造不出还是产品缺陷时，给受阻行加 `"suspect_defect": true`，finding 写已核对到的现象 |
 | `dependency` | 外部依赖在执行中意外故障记受阻，本机暂缺该依赖记未执行 |
 | `scenario` | 场景起点、操作或预期有疑义，无法裁决，记受阻 |
@@ -83,15 +83,19 @@ pass、fail 和 skip 沿用原字段。疑似缺陷只在 blocked 行标记，�
 
 ## Web 场景
 
-用 `sop-board browser do --identity <身份>` 操作本轮持有的身份浏览器（identities.json 列出身份）。连接、标签页与登录态由看板保管：不自己连接浏览器，不启动浏览器。
+用 `sop-board browser do --identity <身份>` 操作本轮持有的身份浏览器。每个身份是 ego 浏览器里的一个任务空间，会话、标签页与登录态由看板保管，所有浏览器操作都经这条命令。identities.json 里带 `problem` 的身份用不了：它的场景写 blocked、cause: environment，finding 照抄 problem。
 
-- **一次带多步**：把看完一次页面就能确定的动作放进同一次调用，`--steps -` 从标准输入读 JSON 数组，每步是 playwright-cli 的子命令与参数，例 `[["goto","<地址>"],["fill","e12","<文字>"],["click","e15"]]`；只有一步时写 `-- <子命令> [参数…]`。常用子命令：`goto`、`click`、`fill`、`select`、`check`、`press`、`upload`、`find`、`requests`、`request`、`tab-list`、`tab-select`、`tab-new`、`tab-close`、`run-code`。`press` 只带键名（例 `["press","Enter"]`），先 `click` 让目标获得焦点。各步按顺序执行，某一步失败就停在那里，`failed` 给出步号，那一步的 `output` 是错误原文。
+遇到 iframe、弹窗、新标签页、未知遮挡、要只读探测界面，或入口是 Shopify 后台时，读 sop-board 技能的 references/web.md。
+
+- **一次带多步**：把看完一次页面就能确定的动作放进同一次调用，`--steps -` 从标准输入读 JSON 数组，每步是子命令与参数，例 `[["goto","<地址>"],["fill","@12","<文字>"],["click","@15"]]`；只有一步时写 `-- <子命令> [参数…]`。子命令：`goto`、`reload`、`go-back`、`go-forward`、`click`、`dblclick`、`hover`、`fill`（先清空再填，`--submit` 再按 Enter）、`type`（向当前焦点输入）、`press`（只带键名，例 `["press","Enter"]`，作用于当前焦点）、`select`、`upload`、`drag`、`wait-for`、`wait`、`eval`、`run-code`、`snapshot`、`screenshot`、`tab-list`、`tab-new`、`tab-select`、`tab-close`、`dialog-accept`、`dialog-dismiss`。各步按顺序执行，某一步失败就停在那里，`failed` 给出步号，那一步的 `output` 是错误原文。
 - **等它返回**：一次调用通常要 1～10 秒。在前台运行并等到它返回，不放到后台再轮询；命令工具有等待时长设置时，设到 20 秒以上。
-- **看返回的页面结构**：`snapshot.text` 是最后一步之后的页面结构，元素后的 `[ref=…]` 直接用作 `click`、`fill` 的目标，下一步据此决定。页面大时用 `--region <选择器或引用>` 只取要看的区域，或 `--depth <层数>`；只要某个值时用 `run-code` 返回它，并加 `--no-snapshot`。
-- **等待**：等某个结果出现用 `run-code`，例 `async page => page.getByText('<文字>').waitFor({timeout: 15000})`。每步上限 `--timeout <秒>`（缺省 30）；更久的业务等待按「分组走一趟」第 6 步安排。
-- **标签页**：一个身份在本轮首次使用时返回 `tabs`。先 `tab-select` 到已登录的标签页再操作；自己用 `tab-new` 打开的标签页用完即 `tab-close`。
-- **留证**：要核对的内容出现在页面上时加 `--shot`。每次调用的页面结构保存为 `steps/<n>.yml`，截图为 `steps/<n>.png`，n 是这次调用最后一步的 `n`；结果行的 evidence 直接写这些路径，同一个文件可以写进多条场景。只读查询、接口响应等自己保存的证据放在 `evidence/<场景键，# 换成 __>/`。
-- **脚本**：只有多个身份须同时动作、卡时间或统计请求次数的断言才写脚本，经 identities.json 里各身份的 endpoint 连接；脚本带超时，运行完即退出。
+- **看返回的页面结构**：`snapshot.text` 是最后一步之后 ego 格式的页面结构，元素后的 `[ref=N]` 写成 `@N` 用作 `click`、`fill` 的目标，下一步据此决定；也可以用 `text=<文字>`、`loc=role:button[name='<名称>']` 或 CSS 选择器。iframe 里的内容也在页面结构里，按其中的引用操作；只看某个区域（包括某个 iframe）用 `--region @N`，或 `--depth <层数>`。页面变了之后用新的页面结构里的引用。只要某个值时用 `eval` 返回它，并加 `--no-snapshot`。
+- **等待**：等某个结果出现用 `wait-for`，例 `["wait-for","text=<文字>"]`、`["wait-for","@12","--state=hidden"]`。每步上限 `--timeout <秒>`（缺省 30，最多 300）；一次调用超过 600 秒会被中止并返回 `browser-step-timeout`，分成几次调用。更久的业务等待按「分组走一趟」第 6 步安排。
+- **run-code**：`async (page, task) => { … }` 里的 `page`、`task` 是 ego 的 Page 与 TaskSpace，不是 Playwright（没有 `getByRole`、`locator`、`frames`、`context()`）。用之前运行 `ego-browser skill` 读 API 说明；在 run-code 里 `help("page.click")` 打印某个方法的签名。
+- **标签页**：返回里的 `tabs` 列出任务空间的标签页，`current` 是当前操作的那个。先 `tab-select` 到已登录的标签页再操作；点击打开的新标签页，该步输出会写明它的标签；自己用 `tab-new` 打开的标签页用完即 `tab-close`。页面弹出原生对话框时，该步输出写明，用 `dialog-accept` 或 `dialog-dismiss` 处理。
+- **交给了真人**：命令返回 `browser-user-control`，或输出带 `user_control`，表示 ego 把任务空间交给了使用者（浏览器权限请求，例如页面要访问本地网络；人机验证；或使用者正在窗口里操作）。浏览器权限与人机验证只能由人在 ego 窗口里处理，脚本处理不了。用 `sop-board attention add --kind <权限放行|人机验证> --run $run --scenario <场景键> --text <身份、哪一页、要人做什么>` 登记，告诉使用者处理完运行 `sop-board browser release --identity <身份>`；等不到时该场景写 not-executed、cause: human，转向别的组；交还后从被打断的那一步重做。
+- **留证**：要核对的内容出现在页面上时加 `--shot`。每次调用的页面结构保存为 `steps/<n>.txt`，截图为 `steps/<n>.png`，n 是这次调用最后一步的 `n`；结果行的 evidence 直接写这些路径，同一个文件可以写进多条场景。只读查询、接口响应等自己保存的证据放在 `evidence/<场景键，# 换成 __>/`。
+- **多身份**：每个身份各有任务空间，切换身份就是换 `--identity`。多个身份须同时动作或卡时间的断言，按顺序对各身份调用 `browser do`，在结果行的 actual 里写明各步的时刻；做不到场景要求的精度时写 blocked、cause: capability。
 
 ## 完成
 

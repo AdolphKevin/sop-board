@@ -16,16 +16,13 @@ import tempfile
 
 from . import gitops
 
-SCRIPT = Path(__file__).parent / 'skills' / 'playwright-acceptance' / 'scripts' / 'spec-ast.mjs'
+SCRIPT = Path(__file__).parent / 'scripts' / 'spec-ast.mjs'
 
 
 def analyze(spec, root, *, head=None, promotion=False):
     """分析 spec 的断言。head 为仓库目录时，root 是该仓库 HEAD 的临时副本：分析器按需从 HEAD 取出 spec 的本地导入与任务资产。"""
-    from .browsers import runtime_info
+    # Playwright 语法解析器取自产品仓库（或 PW_NODE_ROOT 指向的目录）自己安装的 @playwright/test；看板不再自带运行时。
     env = {k: v for k, v in os.environ.items() if k != 'SOP_SPEC_BASELINE_REPO'}
-    info = runtime_info()
-    if info and not env.get('PW_NODE_ROOT'):
-        env['PW_NODE_ROOT'] = str(Path(info['node_modules']).parent)
     if head is not None:
         env['SOP_SPEC_BASELINE_REPO'] = str(head)
     args = ['node', str(SCRIPT), 'analyze', str(spec), str(root)]

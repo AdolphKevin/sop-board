@@ -55,7 +55,7 @@ def validate_index(value):
         if not COMMAND_ID.fullmatch(str(name)) or not isinstance(command, dict):
             problem(field, '命令编号须为小写编号，声明须为对象')
             continue
-        for extra in command.keys() - {'repo', 'cwd', 'argv', 'timeout', 'browser', 'env'}:
+        for extra in command.keys() - {'repo', 'cwd', 'argv', 'timeout', 'environment', 'env'}:
             problem(f'{field}.{extra}', '格式外字段')
         if not isinstance(command.get('repo'), str):
             problem(field + '.repo', '须为仓库别名')
@@ -66,8 +66,8 @@ def validate_index(value):
             problem(field + '.argv', '须为非空参数数组，不经过 shell')
         if type(command.get('timeout', 900)) is not int or not 1 <= command.get('timeout', 900) <= 7200:
             problem(field + '.timeout', '须为 1～7200 秒')
-        if 'browser' in command and not isinstance(command['browser'], str):
-            problem(field + '.browser', '须为身份编号')
+        if 'environment' in command and type(command['environment']) is not bool:
+            problem(field + '.environment', '须为布尔值：true 表示运行前确保本检出的环境在运行')
         if 'env' in command and (not isinstance(command['env'], dict) or not all(
                 re.fullmatch('[A-Z_][A-Z0-9_]*', k) and not k.startswith('SOP_') and isinstance(v, str)
                 for k, v in command['env'].items())):
@@ -336,12 +336,6 @@ def find_case(cases, declared):
     return None
 
 
-def playwright_cli():
-    from .browsers import runtime_info
-    info = runtime_info()
-    return str(Path(info['node_modules']) / '@playwright' / 'test' / 'cli.js') if info else 'playwright'
-
-
 def execute(project, checkout, name, command, out, extra_env):
     """运行一条守护命令；返回 dict(code, log, junit, timed_out)。只用 argv，不经 shell，超时结束进程组。"""
     repo = checkout.paths.get(command['repo'])
@@ -352,7 +346,7 @@ def execute(project, checkout, name, command, out, extra_env):
         raise ValueError(f'命令 {name} 的工作目录不在仓库内')
     junit = out / f'{name}.junit.xml'
     log = out / f'{name}.log'
-    argv = [part.replace('{junit}', str(junit)).replace('{playwright}', playwright_cli()) for part in command['argv']]
+    argv = [part.replace('{junit}', str(junit)) for part in command['argv']]
     env = {k: v for k, v in os.environ.items() if not k.startswith('SOP_')}
     env.update(command.get('env', {}))
     env.update(extra_env)
@@ -390,23 +384,12 @@ def run_guards(app, checkout, index, keys, *, holder):
     before = _gitops.snapshot(checkout.paths, project.exclusions(test_exclusions_for(project, checkout)))['product_digest']
     notes = circumstances(app, checkout)
     results = {}
-    try:
-        for name, command in commands.items():
-            extra = dict(app.envs.status(checkout).get('address_env', {}))
-            if command.get('browser'):
-                environment = app.envs.up(checkout)
-                extra.update(environment.get('address_env', {}))
-                leased = app.browsers.lease(checkout, [command['browser']], holder)[command['browser']]
-                if 'endpoint' not in leased:
-                    results[name] = dict(code=None, problem=leased['problem'])
-                    continue
-                from .browsers import runtime_info
-                info = runtime_info()
-                extra.update(PW_CDP_ENDPOINT=leased['endpoint'], PLAYWRIGHT_BROWSERS_PATH=info['browsers'],
-                             PW_NODE_ROOT=str(Path(info['node_modules']).parent))
-            results[name] = execute(project, checkout, name, command, out, extra)
-    finally:
-        app.browsers.release(holder)
+    # 浏览器层守护用产品仓库自己的测试工具启动浏览器，不用看板的身份浏览器（已定决策 32）。
+    for name, command in commands.items():
+        extra = dict(app.envs.status(checkout).get('address_env', {}))
+        if command.get('environment'):
+            extra.update(app.envs.up(checkout).get('address_env', {}))
+        results[name] = execute(project, checkout, name, command, out, extra)
     after = _gitops.snapshot(checkout.paths, project.exclusions(test_exclusions_for(project, checkout)))['product_digest']
     outputs = {}
     # 原始输出存为证据：文件进本机证据目录，证据索引进业务记录库。
@@ -422,9 +405,6 @@ def run_guards(app, checkout, index, keys, *, holder):
         problems = []
         for test in index['guards'][key]['tests']:
             result = results[test['command']]
-            if result.get('problem'):
-                problems.append(f"命令 {test['command']} 的浏览器不可用：{result['problem']}")
-                continue
             if result['timed_out']:
                 problems.append(f"命令 {test['command']} 超时")
                 continue
@@ -609,45 +589,15 @@ def distill_prepare(context, scope, *, session):
 
 
 def browser_fidelity(store, db, checkout, test, acceptance, ledger, scenario):
-    """浏览器层 spec 的保真检查：基线为 git HEAD 中的同一 spec 及其本地导入；HEAD 还没有时，以产生独立通过的那份 spec 为基线
-    （本机没有那份运行目录时不设基线，不按产出机器判断）。"""
-    from . import specs, works
+    """浏览器层 spec 的保真检查：基线为 git HEAD 中的同一 spec 及其本地导入。HEAD 还没有时不设基线：
+    验收经 ego 操作、不再产出 Playwright spec（已定决策 32），只核对 spec 本身。"""
+    from . import specs
     repo = checkout.paths[test['repo']]
     if specs.in_head(repo, test['path']):
         return specs.check_file(repo, test['path'], ledger=ledger)
-    directory = works.local_dir(store, db, acceptance['work'])
-    if not directory or not Path(directory).is_dir():
-        report = specs.check(repo / test['path'], repo, ledger=ledger)
-        report['no_baseline_reason'] = '运行目录不在本机'
-        return report
-    directory = Path(directory)
-    report_file = directory / 'playwright' / 'report.json'
-    if not report_file.is_file():
-        report_file = directory / 'playwright' / 'report.partial.json'
-    candidates = set()
-    try:
-        report = json.loads(report_file.read_text(encoding='utf-8'))
-        def visit(suite):
-            for spec in suite.get('specs', []):
-                title = (spec.get('title') or '').split()
-                tags = [tag for test in spec.get('tests', []) for tag in test.get('tags', [])]
-                if (title and title[0] == scenario) or '@' + scenario in tags or '@' + scenario in spec.get('tags', []):
-                    name = spec.get('file') or suite.get('file')
-                    if name:
-                        path = Path(name)
-                        if not path.is_absolute():
-                            path = Path(report.get('config', {}).get('rootDir') or directory) / path
-                        candidates.add(path.resolve())
-            for child in suite.get('suites', []):
-                visit(child)
-        for suite in report.get('suites', []):
-            visit(suite)
-    except (OSError, ValueError) as error:
-        raise ValueError(f"基线运行目录 {directory} 的报告不可读：{error}；找到的文件：[]") from error
-    paths = sorted(candidates)
-    if len(paths) != 1 or not paths[0].is_file() or not paths[0].is_relative_to(directory.resolve()):
-        raise ValueError(f"基线运行目录 {directory} 中覆盖 {scenario} 的 spec 须恰有一份；找到的文件：{[str(p) for p in paths]}")
-    return specs.check(repo / test['path'], repo, baseline=paths[0], baseline_root=directory, ledger=ledger, promotion=True)
+    report = specs.check(repo / test['path'], repo, ledger=ledger)
+    report['no_baseline_reason'] = '首次沉淀：HEAD 里还没有这份 spec，验收不产出 Playwright spec'
+    return report
 
 
 def distill_submit(app, checkout, report_path, *, operator, work_id=None):

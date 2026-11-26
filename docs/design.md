@@ -21,8 +21,8 @@
 | 2 看板布局，测试同学难按场景复测 | 页面以批次、轮次、任务为中心（`pages.py:324` 批次页 11 列轮次表），场景详情须经 `/w/<ws>/b/<batch>/s/<id>` 进入；标注表单排在步骤与证据之前（`pages.py:541`）；测试同学没有重跑入口，满屏是 沿用、待同步、独立性未声明 这类内部术语 | 三栏**场景工作台**：左侧是 文件→节点→场景 树、状态筛选、搜索、检出切换；右侧是四要素、最新证据（截图、录像、trace）、复测标注、本机“AI 重跑”和历史。内网只看到业务字段 |
 | 3 不支持多 worktree | 工作区由数据目录里 `repos:` 的绝对路径确定；`locate_workspace` 只做路径精确匹配（`workspace.py:254-276`），在 worktree 里直接失败；场景文件、产品快照、`batches.product_digest`、环境和端口锁都只有一份（`repositories.py:224`、`statistics.py:33-55`、`adapters.py:343-398`）；cw2 只好另登记 `cw2-live-chat-strands`，与主工作区混用仓库路径 | 新增**检出（checkout）**概念：一个项目可以有 main 与多个 worktree 检出，按 git common dir 自动识别；场景文件、快照、环境和端口都按检出隔离，结果按分支归属、本分支优先（已定决策 21）；端口 = 基础端口 + 槽位×`port_step`（为 0 时各检出共用端口，按租约轮流使用，冲突时说清楚是谁占用） |
 | 4 通过后没有沉淀低成本测试 | 沉淀需要另行授权、只能手动发起，关联“不改变结论”；复测路径从不运行关联测试（`plans.py:43`、`prompts/execute.md:34`），产品一变就整条重跑 | 闭环：**独立通过 → 待沉淀 → 写测试 → 守护**。`sop-board retest` 直接运行守护测试（不需要 AI）发现代码回归，未通过的场景转待复测、交 AI 走真实入口（已定决策 18） |
-| 5 只能接管已打开的 Chrome | 技能与模板只做 CDP 接管（`playwright-acceptance/SKILL.md:13`、`templates/connection.mjs:128`），身份就是用户手动开好的 CDP 地址（`identities.py:42`），看板只有一个浏览器名额（`kernel.py:29` WAIT_BROWSER）；Chrome for Testing 未安装（1.64.1 需要 1248，缓存里只有 1234） | 新增 sop-board 自有的**浏览器代理**：看板守护进程用自带的 Playwright 运行时安装、启动 Google Chrome for Testing，按 检出×身份 使用独立持久 profile 和调试端口；执行者仍通过 CDP 连接；不再碰用户日常 Chrome。真实账号由用户在这个有界面的 CfT 窗口登录一次，profile 持久保存 |
-| 6 Playwright quit unexpectedly | 崩溃报告显示崩的是 WebKit 的 `Playwright.app`（webkit-2336，属于 `chan-product` 的 Playwright 1.62.1 的 iphone-webkit 项目）。它在 Paseo 下启动后约 50ms 就在 `_RegisterApplication` 中止，11-09 没有验收时也崩过；11-05 还有一次 CfT 渲染进程中止。规律是：从 agent 进程树里启动的 GUI 浏览器会崩，而且多个项目共用同一份 ms-playwright 缓存 | sop-board 的浏览器只由看板守护进程启动，缺省无头运行（不需要窗口），只在真人登录时开有界面窗口；使用独立的 `PLAYWRIGHT_BROWSERS_PATH`，只用 CfT、不用 WebKit；监测浏览器退出信号，崩溃时把场景记为受阻并写明原因，下次请求时重启。chan-product 的 WebKit 崩溃不在本仓范围，会单独告知用户 |
+| 5 只能接管已打开的 Chrome | 技能与模板只做 CDP 接管（`playwright-acceptance/SKILL.md:13`、`templates/connection.mjs:128`），身份就是用户手动开好的 CDP 地址（`identities.py:42`），看板只有一个浏览器名额（`kernel.py:29` WAIT_BROWSER）；Chrome for Testing 未安装（1.64.1 需要 1248，缓存里只有 1234） | 新增 sop-board 自有的**浏览器代理**：看板守护进程用自带的 Playwright 运行时安装、启动 Google Chrome for Testing，按 检出×身份 使用独立持久 profile 和调试端口；执行者仍通过 CDP 连接；不再碰用户日常 Chrome。真实账号由用户在这个有界面的 CfT 窗口登录一次，profile 持久保存。已定决策 32 起改用 ego 浏览器的资料与任务空间 |
+| 6 Playwright quit unexpectedly | 崩溃报告显示崩的是 WebKit 的 `Playwright.app`（webkit-2336，属于 `chan-product` 的 Playwright 1.62.1 的 iphone-webkit 项目）。它在 Paseo 下启动后约 50ms 就在 `_RegisterApplication` 中止，11-09 没有验收时也崩过；11-05 还有一次 CfT 渲染进程中止。规律是：从 agent 进程树里启动的 GUI 浏览器会崩，而且多个项目共用同一份 ms-playwright 缓存 | sop-board 的浏览器只由看板守护进程启动，缺省无头运行（不需要窗口），只在真人登录时开有界面窗口；使用独立的 `PLAYWRIGHT_BROWSERS_PATH`，只用 CfT、不用 WebKit；监测浏览器退出信号，崩溃时把场景记为受阻并写明原因，下次请求时重启。chan-product 的 WebKit 崩溃不在本仓范围，会单独告知用户。已定决策 32 起身份浏览器是 ego，不再启动、不再监视浏览器进程 |
 | 7 反复确认“确认人” | 每个登记命令都要人名（`--by/--author/--confirmed-by/--uploaded-by`），姓名只在一次请求内有效（`skills/sop-board/SKILL.md:24`）；询问后必须结束本轮（`SKILL.md:8`）；默认确认人要用户另行同意才设置，两个 cw2 工作区都没设；`plans/atlas decide/specs promote` 甚至不接受默认值 | **操作者身份按机器设一次**（默认取 `git config user.name`，可用 `sop-board operator set` 修改），所有 CLI 登记自动署名；只有别人确认时才用 `--as <姓名>`。技能里删除所有询问姓名的规则；内网表单的姓名存在浏览器 localStorage |
 
 ## 已定决策（2026-11-10 用户答复）
@@ -38,11 +38,11 @@
 9. 本仓开发期间不写测试，先验收再沉淀成 pytest。
 10. 内网不能发起 AI 重跑，只能人工复测标注、答复问题、批注草稿、上传用例。
 11. 一并删除：问题台账与决定记录、旧方案与设计文档、执行计划与连续运行、只读巡检 patrol；Jira 联动删除。
-12. 场景集确认时的补充（2026-11-10）：守护进程、服务与浏览器可以按验收需要在 agent 会话中启动；会话可用 `inbox add` 上传用例或 SOP；运行时与操作者文件始终在 `~/.sop-board`；specs 只保留 check；错误码 `run-prepared`、`launch-running`、`draft-not-runnable`、`project-format`、`browser-crashed`、`env-busy`、`browser-busy`；`fix close` 须独立复验通过且修复文件已提交并与复验时一致；漏检后重新沉淀须有新的独立通过。
+12. 场景集确认时的补充（2026-11-10）：守护进程、服务与浏览器可以按验收需要在 agent 会话中启动；会话可用 `inbox add` 上传用例或 SOP；运行时与操作者文件始终在 `~/.sop-board`；specs 只保留 check；错误码 `run-prepared`、`launch-running`、`draft-not-runnable`、`project-format`、`browser-crashed`、`env-busy`、`browser-busy`；`fix close` 须独立复验通过且修复文件已提交并与复验时一致；漏检后重新沉淀须有新的独立通过。已定决策 32 起 `browser-crashed` 取消，浏览器不可用返回 `browser-unavailable`。
 13. 补回人工复核（2026-11-10）：重写时把“Agent 通过、等待人工复核”的队列和误判统计一并去掉了，与标准中“所需人工复核已完成”的交付条件不符。改为“待人工复核”徽标与筛选；统计 Agent 独立通过的人工确认率、复核覆盖与误判明细。人工标注不通过仍直接使场景显示为失败。
 14. 导入的 v9 结果（2026-11-10，特例已由决策 18 取代）：cw2 从 v9 看板迁到 v10 时，旧看板的执行结果与证据由一次性脚本直接写库，`product_digest` 为空。决策 18 之后所有通过都不随代码改动失效，这类结果只是没有记录代码版本，没有单独的状态规则。本仓不提供导入命令，也不读取旧格式数据。
 15. 左栏一键展开收起与隐藏（2026-11-11 使用者需求）：工作台的左栏树缺省展开（文件都展开，场景不超过 40 条的文件连节点一起展开），原来只能逐个折叠，也不能隐藏左栏。工作台与业务 SOP 的左栏各加一个“全部展开 / 全部收起”切换按钮：树中所有分组都已展开时显示“全部收起”，点击后收起全部分组；否则显示“全部展开”，点击后展开全部。两页的缺省展开状态不变（业务 SOP 页仍只展开当前打开的文档）。结果与手动展开收起一样记在浏览器 localStorage（按项目与页面分别记），刷新与 15 秒轮询后保持；有筛选或搜索时只作用于当前显示的结果，不改记住的状态，清除筛选或搜索后树按记住的状态显示。左栏另有“隐藏左栏”按钮，隐藏后右栏占满宽度，左侧留一条窄栏，其中的“显示左栏”按钮恢复左栏；隐藏状态记在浏览器 localStorage，工作台与业务 SOP 共用，内网同样可用。
-16. 真人完成后交还浏览器，不关窗口（2026-11-11 使用者需求）：原流程要求真人登录后运行 `browser close`，它会结束浏览器进程，之后的运行再拉起一个无头浏览器；有界面窗口里通过的人机验证、浏览器权限与证书例外因此作废，使用者要重复登录、验证。cw2 的会话只好直接调用本机接口解除占用。改为：真人在 `browser open --headed` 的窗口里完成登录、人机验证或二次验证后，运行 `browser release` 交还，只解除真人占用，窗口与页面保持打开；之后的运行直接沿用这个浏览器进程，不重启。没有加 `--headed` 的 `browser open` 遇到正在运行的有界面窗口时直接沿用，不取得租约，也不再把它重启成无头。`browser close` 只在要结束浏览器时使用。
+16. 真人完成后交还浏览器，不关窗口（2026-11-11 使用者需求）：原流程要求真人登录后运行 `browser close`，它会结束浏览器进程，之后的运行再拉起一个无头浏览器；有界面窗口里通过的人机验证、浏览器权限与证书例外因此作废，使用者要重复登录、验证。cw2 的会话只好直接调用本机接口解除占用。改为：真人在 `browser open --headed` 的窗口里完成登录、人机验证或二次验证后，运行 `browser release` 交还，只解除真人占用，窗口与页面保持打开；之后的运行直接沿用这个浏览器进程，不重启。没有加 `--headed` 的 `browser open` 遇到正在运行的有界面窗口时直接沿用，不取得租约，也不再把它重启成无头。`browser close` 只在要结束浏览器时使用。已定决策 32 起身份浏览器是 ego 的任务空间：`browser open --headed` 把任务空间交给使用者，`browser release` 由看板取回控制，标签页与登录保留；`browser close` 结束任务空间，资料里的 cookie 保留。
 17. 声明的测试账号即授权（2026-11-11 使用者确认）：原标准要求“账号声明本身不是授权”，每个任务开始时另取授权并写授权记录，导致会话反复询问、拒绝登录项目给它的测试邮箱、把浏览器权限提示也交给人。改为：项目验证手册或配置里声明的测试账号（包括为验收注册的第三方账号与测试邮箱），声明即授权，AI 在声明的测试环境与用途内直接登录、申请并读取测试邮箱中的验证码，受身份使用次数限制；不再逐任务取得授权、不写授权记录。测试环境自身在看板浏览器中触发的提示（本地网络访问、localhost 自签名证书警告等）由 AI 处理。仍由人完成的只有：真实或生产账号与未声明账号的登录、人机验证、只发到使用者本人设备（手机、身份验证器）的验证码，以及遇到 `browser may not be secure` 时停止。
 
 18. 验收范围由业务变化决定（2026-11-11 使用者决定）：原规则是产品快照一变，所有通过都转待复测，再靠守护通过或执行会话事后写 `impact.json` 保留通过。开发活跃时几乎所有场景一直是待复测，待人工复核随代码变化消失，cw2 迁移还为此开了决策 14 的特例。使用者指出：哪些场景需要验收是业务问题，业务变化体现在 SOP 和场景文件上；很多代码改动（例如某个小工具的性能优化）不改变业务，不需要场景测试。改为：
@@ -104,6 +104,7 @@
     - 实际端口记在浏览器实例里，`browser status` 显示它；`run.env` 的 `PW_CDP_ENDPOINT` 与 `PW_IDENTITIES` 指向实际端口。执行者本来就只经这些变量连接，不需要知道公式。
     - 浏览器运行期间端口不变；下一次启动时重新从缺省端口找起。守护命令声明了 `browser:` 时同样适用。
     - 不结束、不干扰占用缺省端口的进程。
+    - 已定决策 32 起身份浏览器是 ego 的任务空间，没有调试端口，本条不再适用。
 25. 待沉淀只在状态为通过时显示（2026-11-12 使用者决定）：原规则是同一指纹上已有独立真实入口通过、又没有有效守护就显示“待沉淀”，不看场景当前的状态。于是场景独立通过之后被测试同学标为不通过、阻塞或需求变更，仍然带着“待沉淀”，等于提示把一条已经被人判为不通过的通过沉淀成守护。统一验收中两个验收代理都指出了这一点。改为：
     - “待沉淀”徽标、“待沉淀”筛选及其计数、`status --json` 的 `distill` 与 `distill_queue`、报告里单列的待沉淀场景，都只包含同时满足三条的场景：状态为通过；同一指纹上已有经真实入口的 Agent 独立通过；没有有效守护。
     - 状态不是通过时（失败、受阻、待复测、需求变更、跳过）不显示“待沉淀”，也不显示“已由 <沉淀人> 沉淀，本机未同步”。场景回到通过后照常显示。
@@ -117,6 +118,7 @@
     - **不依赖本机数据库里的记录**：认回只看 profile 目录和进程本身。看板被强杀、本机数据库重建之后，仍在运行的有界面窗口照样认回。环境的孤儿进程清理仍靠数据库里的记录：看板被强杀并且本机数据库又被重建时，遗留的环境进程要使用者自己结束。
     - **崩溃监视**：认回的浏览器不是守护进程的子进程，用查看进程是否还在的办法发现它退出，之后按崩溃规则处理；取不到退出信号时写明“进程已退出”，日志与崩溃报告照常引用。
     - **要关掉窗口**：`sop-board browser close --identity <身份>` 结束浏览器，认回的也一样；看板停着时，使用者直接关窗口即可。
+    - 已定决策 32 起任务空间在 ego 里，看板停止与重启都不关闭它，之后按名字找回；本条的认回、未认回与崩溃监视不再适用。
 
 27. 看板设置页（2026-11-13 使用者决定）：新同事上手要手写约 40 行嵌套的 config.yaml，接入共享库还要手写 `~/.pgpass` 再跑 `init`；密码不能经会话，所以会话引导到一半只能停下来等人。改为在看板上提供设置页，全部配置都能在页面上查看和修改；共享库密码改为可以写在本机的 config.yaml 里。
     - **入口与范围**：顶栏新增“设置”，页面是 `/p/<项目>/settings`，接口都在 `/api/settings` 之下。只有看板所在的本机能用（实际回环连接）：内网页面不显示这个入口，内网访问页面和接口都返回 `local-only`；写入照旧核对同源和 JSON 类型。
@@ -146,12 +148,13 @@
     - **命令行与会话**：`init <项目> [--join | --new]` 照旧可用，用于已经写好 `shared_database` 的项目。随包技能改为：项目还没有配共享库连接时，会话请使用者在看板设置页接入并给出页面地址，不引导手写配置和密码文件，会话不经手密码；已写连接而未绑定产品时，照旧列出产品、问使用者、再绑定。
     - **新项目的上手路径**：`init <项目> <仓库…>` 之后就能 `serve`。配置还不完整时，本机工作台显示“项目配置还没完成”和问题清单，并带去设置页的链接；内网页面照旧只显示问题类别。会话仍可按 `guide` 直接写 config.yaml。
     - **不做**：不在页面里编辑适配脚本、验证技能正文和场景文件；不在页面登记新项目（仍用 `init`）；不保存测试账号的凭据取值。
+    - 已定决策 32 起：本机一节显示 ego-browser 的版本，不再有运行时与安装命令；入口没有录制开关，身份多了 `profile`；任务空间在运行之间一直保留，身份只在被运行或真人持有时不能删除。
 
 28. 一台机器一套环境，多个 Agent 轮流和并行使用（2026-11-13 使用者决定）：同一台机器上几个 Agent 在不同 worktree 并行开发同一个产品，开发完各自验收时互相挡住。看板守护进程一停，就停掉全部环境、无头浏览器和它启动的会话；升级看板要手工结束进程、等它退出、在后台重新启动、再核对窗口是否认回，进行中的验收都被打断。`port_step: 0` 时只有一套环境，另一个检出的 `run prepare` 直接返回 `env-busy`，不排队，要有人去 `env down` 别人的环境。同一检出同时只能有一个 prepared 的运行，一次运行又会租下入口的全部身份，几个执行会话不能在同一套环境里分开身份同时跑。浏览器按 检出×身份 各一份 profile，换一个检出就要把真实账号重新人工登录一遍。结论按分支名归属，worktree 分支上验收过的场景合并回 main 后不算数。也考虑过每个检出各起一套环境（包括 Docker Compose 这类现成方案），按 cw2 的梳理（2026-11-13）：一套环境约 3.2 GB（两个前端开发服务器占 2.2 GB），另加 Kafka 1.2 GB，16 GB 的机器已经在大量使用 swap；主题名是代码常量、消费组写死，每套都要单独的 Kafka；定时任务的锁和雪花 ID 的节点号靠共享 Redis 协调，不能每套各用一个；前端访问后端和 Shopify Webhook 都经唯一的 ngrok 入口。使用者认定一台机器多开环境是伪需求：大多数电脑的内存撑不起多套环境；要更多并行就加机器、加人，多台机器共享验收记录已由已定决策 21 做到。真正要的是一套环境让多个 Agent 轮流用、并行用，互不打断。改为：
     - **停止与重启命令**：
-      - `sop-board stop [项目]`：让守护进程按现有规则正常停止（停掉环境、无头浏览器和启动的会话，保留有界面的窗口，已定决策 26），等它退出后输出保留了哪些窗口。守护进程没在运行时返回 `daemon-not-running`。
+      - `sop-board stop [项目]`：让守护进程按现有规则正常停止（停掉环境、无头浏览器和启动的会话，保留有界面的窗口，已定决策 26；已定决策 32 起 ego 的任务空间都保留），等它退出后输出保留了哪些窗口。守护进程没在运行时返回 `daemon-not-running`。
       - `sop-board restart [项目]`：换一个守护进程，进行中的工作不受影响。保留全部浏览器（有界面的和无头的）、浏览器租约、启动的会话和 prepared 的运行。环境不跨重启保留：旧进程照常停掉环境，新进程启动后重新拉起原来在运行的环境（cw2 在热缓存下 8～42 秒就绪）。新进程沿用原来的端口和 `--lan`，在后台运行，输出追加到 `<数据目录>/serve.log`；命令输出列出保留与认回的浏览器和会话，以及正在重新拉起的环境。守护进程没在运行时返回 `daemon-not-running`。在 Codex 沙箱里拒绝执行并提示在终端运行：沙箱里启动的看板起不了浏览器（见“进程与入口”）。
-      - **认回**：新进程按已定决策 26 的核对认回浏览器，租约照旧有效；无头浏览器只认回 `restart` 交接下来的，看板被强杀后遗留的照旧清理，强杀后的认回也照旧释放旧租约。启动的会话按进程号和命令行认回，用查看进程是否还在的办法监视；取不到退出码时按有没有产出运行判断（沿用 `no-work`）。为此会话输出不再经守护进程转写，改由随会话存活的转写进程遮蔽后写进启动日志，遮蔽范围不变（已定决策 27 保存的共享库密码）。
+      - **认回**：新进程按已定决策 26 的核对认回浏览器，租约照旧有效；无头浏览器只认回 `restart` 交接下来的，看板被强杀后遗留的照旧清理，强杀后的认回也照旧释放旧租约（已定决策 32 起任务空间在 ego 里，停止与重启都不碰它，`restart` 只交接租约）。启动的会话按进程号和命令行认回，用查看进程是否还在的办法监视；取不到退出码时按有没有产出运行判断（沿用 `no-work`）。为此会话输出不再经守护进程转写，改由随会话存活的转写进程遮蔽后写进启动日志，遮蔽范围不变（已定决策 27 保存的共享库密码）。
       - **重启窗口**：`daemon.json` 标明正在重启，这期间 CLI 等新进程就绪（最多 120 秒），不直接返回 `daemon-not-running`。环境重新就绪之前，prepared 的运行用不了环境：每个这样的运行记一条“环境随看板重启中断”（起止时间），运行摘要里列出；执行提示词写明，这段时间里失败的步骤等 `env status` 就绪后重做该场景，不记失败或受阻。
     - **一套环境在检出之间轮流用**（`port_step: 0`）：
       - 环境由当前检出的 prepared 运行占住；没有 prepared 运行时就是空闲，别的检出要用时由守护进程直接停掉它、为那个检出拉起，不用谁去 `env down`。只用 `env up` 拉起、没有运行在用的环境不算占用，随时可能被换走。
@@ -172,6 +175,7 @@
       - 每个身份一个浏览器，profile 放在 `<数据目录>/browsers/<身份>/profile`，不再按检出分开：真人每个身份只登录一次，哪个检出的运行拿到租约就用它。缺省调试端口改为 `9400 + 身份序号`，被占用时照旧顺延（已定决策 24）。
       - 交给与上一次不同的检出之前，经调试协议清空这个浏览器的 HTTP 缓存，cookie、本地存储和登录保留，避免上一个检出的前端资源被当成本检出的代码。
       - 升级到这一版时，原来按检出存放的 profile 不迁移，旧窗口不再认回：使用者关掉它们，在新窗口里把真实账号重新登录一次（v10 不写迁移和兼容旧数据的代码；使用者 2026-11-13 选择重新登录一次，不沿用 main 检出下的旧目录）。
+      - 已定决策 32 起：身份是 ego 资料上的任务空间，没有 profile 目录与调试端口；换检出时不清缓存，改为绕过缓存重新载入该身份已打开的页面。
     - **真人窗口先拉起环境**（使用者 2026-11-13；BRW-03 第一次真正执行时，窗口因环境没在运行而停在空白页）：`browser open --headed` 不带 `--url` 时，该检出的环境没在运行就先拉起它并等就绪（同 `env up`），再打开第一个 Web 入口的地址。各检出共用端口而环境正由别的检出运行时，入口地址相同，直接用它、不切换，窗口记在那个检出名下；共用端口、没有环境在运行、别的检出却有 prepared 运行时返回 `env-busy`，不为本检出拉起。拉起失败返回环境的错误，不开窗口；只要窗口时带 `--url`。项目没有 `adapter.env` 或带地址变量的 Web 入口时照旧打开空白页。
     - **结论随合并带回**（补充已定决策 21 的“本分支优先”）：
       - 本分支有结论时，别的分支上“已并入”、又比本分支最近一次结论更晚的结论也算本分支的（使用者 2026-11-13：只算合并进来的，从别的分支分出来时带着的旧结论不算）。“已并入”指：结论所在运行准备时的快照里各仓库都没有未提交的改动，执行期间产品也没有变化（`product_changed` 为空），并且快照里每个仓库的提交都已是本检出对应仓库 HEAD 的祖先。这样选出的结论里有当前指纹的，就只用它们；本分支一条结论都没有时，照旧用全部分支的结论并标出来源分支。
@@ -276,7 +280,7 @@
     - **原则**：场景只用业务语言写，执行会话像真实用户一样体验，看板不规定点击路线：进入一个页面时，可以一次核对多条场景的预期（cw2 的例子：在收件箱打开一条会话，同时核对聊天记录、右侧客户信息、备注与布局）。界面知识以实时页面为准：cw2 商家后台前端从 11-13 到 11-23 改了 650 个源码文件中的 377 个，按控件记录的地图几天内大半过期，过期的定位比没有更费时，还会让执行会话把旧界面当成正常。
     - **五段**：
       - 第一段，一趟体验验多条：`run begin` 一次开始多条，同时进行的条数不限；裁决、证据与登记仍逐条。执行会话通读本轮场景，按起点、身份与页面分组，只看不改的排前、会改状态的排后，到达页面时把组内相关预期一起核对；需要等业务时间的场景先触发，等待时做别的组。单场景超时改为停滞提醒：有场景在进行而持续一段时间没有新的裁决。协调会话按功能区域成批启动，分组交给执行会话。
-      - 第二段，操作经看板（取代决策 30 的 C，按这次数据修订两处）：连接、标签页与登录态由守护进程持有，执行会话不再自己接入和切换标签页；一条命令可以带多步，顺着执行会话用一次往返做多件事的习惯；返回当前页面结构，可以按区域裁剪，不保存定位。每次调用由看板留操作记录与截图，归到当时进行中的场景，往返次数与找路占比由此可以直接量出。删除运行阶段先写 spec、整条运行、再转换报告的流程（spec 只在沉淀时写）。
+      - 第二段，操作经看板（取代决策 30 的 C，按这次数据修订两处）：连接、标签页与登录态由守护进程持有，执行会话不再自己接入和切换标签页；一条命令可以带多步，顺着执行会话用一次往返做多件事的习惯；返回当前页面结构，可以按区域裁剪，不保存定位。每次调用由看板留操作记录与截图，归到当时进行中的场景，往返次数与找路占比由此可以直接量出。删除运行阶段先写 spec、整条运行、再转换报告的流程（spec 只在沉淀时写）。已定决策 32 起步骤在 ego 的会话里由 `assets/ego-driver.js` 执行，步骤是看板自己的一组，`run-code` 用 ego 的 Page API。
       - 第三段，起点可核对：一组开始前先只读核对起点，建不出就当场记受阻并写明缺什么。执行会话经真实入口准备起点时，把临时改动逐项登记，看板在结束前提醒恢复，提交时列出没有恢复的；哪些测试对象可以临时改由团队写成产品备注（第五段），看板不理解对象是什么。看板按缺口归并前置数据受阻，团队按这份清单补数据配方。场景文件不加字段。
       - 第四段，判定带证据：结果行增加保留字段，记替代入口、部分核对与重试后才成；每条预期对应到第二段的操作记录；人工复核队列把带保留的排前，人工确认率按是否带保留分开统计。业务记录库升格式。
       - 第五段，产品级定义与备注随产品共享，去掉项目验证技能（使用者 2026-11-23：Flow Board 是独立的产品，不能依赖某个使用方或某个人定制的技能，多人协作时别的成员不会有它）。项目验证技能按安装指南只做三件事：指明读产品手册的哪几节、本机参数怎样取得、声明了哪些测试账号与凭据变量；这三件事在入口说明、`run.env`、身份与凭据变量里都已有位置，演示商城的技能只有 1.5KB，cw2 的长到 52KB 是因为它是唯一不限内容的地方。改为：
@@ -287,7 +291,7 @@
         - 不进契约：按使用方业务建模的测试对象结构、为某个平台定制的浏览器设置、使用方测试脚本的存放方式。使用方原有技能里仍有效的内容由它自己迁入备注与自己的仓库。
         - 随这一段上线，`docs/standard.md` 与使用者全局约定中“操作方法统一维护在产品仓库的真实验证手册”改为：执行所需的验收知识由 Flow Board 按产品持有，产品手册留给团队自己阅读。
     - **第一次实测后的修订**（2026-11-24，cw2 启动 313～328，16 次启动、56 次执行）：首次执行有结论 68% → 85%，没有结论的执行 33% → 18%，临时改动 53 项全部恢复，37 条通过里 14 条带保留；每小时得出结论 12.1 → 10.8，没有变快。原因与改动：
-      - `browser do` 一次调用中位 3.0 秒，32% 的调用超过执行客户端的等待时间，多出的“等结果”往返占全部往返的 24%。每一步、取页面结构、截图原来各起一个驱动进程，命令自身还要校验整份配置：改为一次调用在同一个驱动进程里完成，命令只读守护进程地址；提示词写明在前台等它返回。
+      - `browser do` 一次调用中位 3.0 秒，32% 的调用超过执行客户端的等待时间，多出的“等结果”往返占全部往返的 24%。每一步、取页面结构、截图原来各起一个驱动进程，命令自身还要校验整份配置：改为一次调用在同一个驱动进程里完成，命令只读守护进程地址；提示词写明在前台等它返回。已定决策 32 起一次调用是一次 `ego-browser nodejs` 脚本运行。
       - 42 次开始里只有一组 7 条、一组 6 条、三组 2 条：提示词改为同入口、同身份的场景缺省并成一组，先把分组写进运行目录的 groups.md 再整组开始。
       - 经买家入口发起、要商家身份核对的场景拿不到商家身份（启动 325 整轮未执行）：`run prepare` 与 `run launch` 增加 `--with-identity`，另外取得点名的身份并带上声明它的入口的材料；没有声明身份的入口可以用 `default` 登记身份使用。
     - **衡量**：每小时得出结论的场景数（基线 12.2）、每条通过场景的往返次数（25）、首次执行就有结论的比例（68%）、带保留与否分开的人工确认率（基线没有数：842 条通过里 527 条待人工复核）。
@@ -298,6 +302,25 @@
       - 停滞提醒取代单场景超时：有场景在进行，且从“本轮最近一次裁决”与“进行中场景最早的开始时刻”两者中较晚的那个起，超过 `scenario_timeout` 仍没有新的裁决时，相关命令输出 `scenario-timeout`，列出进行中的场景。裁决时提醒正在生效，这条记为超时。单条耗时仍从它的开始算到裁决，同一趟的耗时会重叠。
       - 进度：`progress.json` 的 `active` 改为按场景键索引的对象；输出中的 `current, started_at` 改为 `in_progress: [{scenario, started_at}]`；本轮结束时仍在进行的场景记在 `unfinished`。活动文件、`launch status`、`run wait`、`launch stats`、看板运行页与续跑提示一并改。
       - 提示词、brief 与协调指引按上面的“第一段”改写。业务记录库格式不变；本机进度文件结构变化，不写兼容旧进度的代码，安装前确认没有 prepared 的运行。
+32. 身份浏览器换成 ego（2026-11-26 使用者决定）：已定决策 5、6 之后，身份浏览器是看板守护进程用自带 Playwright 运行时启动的 Google Chrome for Testing：每个身份一份持久 profile、缺省无头，执行者经 CDP 连接（已定决策 31 起经 `browser do`），并为它建了调试端口顺延（24）、真人交还（16）、重启认回（26）、崩溃监视与 `--reset-crash`。使用者已把验收中的登录改到 ego 浏览器（ego lite）里做：ego 按资料（profile）保存登录态，真实站点在它里面比在 CfT 里顺利。改为：
+    - **完全替换，不留双轨**：身份浏览器只有 ego 一种。删除 Playwright 运行时与 `browser install`、`sop-board playwright`（guide、convert）、随包 playwright-acceptance 技能（模板、转换脚本与参考）、入口字段 `web_evidence`；`skills install` 移除它建立过的 playwright-acceptance 链接。spec 保真的分析脚本移到 `src/sop_board/scripts/`，语法解析器取产品仓库自己安装的 `@playwright/test`（或 `PW_NODE_ROOT` 指向的目录）。
+    - **身份是资料上的任务空间**：Web 身份声明 `profile`（ego 资料的名称或编号）；没有声明 `identities` 的 Web 入口在入口上写 `profile`，供 `default` 身份用。资料只能由人在 ego 窗口里建立：资料选择器的“添加”打开的是浏览器自己的对话框，脚本操作不了。多个身份可以共用一份资料（使用者 2026-11-26 选择）：cookie 与 HTTP 缓存随资料共享，任务空间各自独立。同一个身份在不同入口声明了不同资料时配置不合格；`check` 核对 ego-browser 在、ego 有应答、声明的资料都存在、每个 Web 身份都声明了资料。
+    - **驱动**：看板按名字为每个身份找回或建立一个任务空间 `sop-board <项目> <身份>`，经 `ego-browser nodejs --session <会话>`（每个身份一个 ego 会话）运行随包的 `assets/ego-driver.js` 操作它，结果是脚本最后一个表达式的 JSON。ego 不开放调试端口，执行者不再连接浏览器，只用 `sop-board browser do`；其中的 `run-code` 用 ego 的 Page API（`ego-browser skill` 输出说明），不是 Playwright。
+    - **交给真人与取回**：ego 窗口总是有界面，没有无头模式。`browser open --headed` 把任务空间交给使用者（ego 的 handOff）并持有真人租约；`browser release` 由看板取回控制（takeOver 或 claim），标签页与登录保留。ego 在运行中途自己把任务空间交给使用者时（浏览器权限请求、人机验证）同样由人在 ego 窗口里处理，再 `browser release` 取回，运行的租约不变。浏览器权限不能由脚本预先授予（2026-11-26 核实：任务空间的 `cdp` 不接受 `Browser.*` 方法，经页面会话发 `Browser.setPermission` 返回成功却不生效），所以本地网络访问这类提示由人在 ego 窗口里允许一次，之后按资料 × 来源保留。租约遇到任务空间在真人手里返回 `browser-busy`；`browser do` 返回 `browser-user-control`，提示由人处理、交还后重做这一步，等人期间按待人处理登记。
+    - **结束与看板启停**：`browser close` 结束任务空间：看板打开的标签页关闭，资料里的 cookie 保留，只存在标签页里的登录随之结束。看板停止与重启都不关闭任务空间，之后按名字找回；没有认回与未认回。
+    - **换检出**：交给与上一次不同的检出时，不再清空整份资料的 HTTP 缓存（会波及共用资料的其他身份与使用者自己的标签页），改为绕过缓存重新载入该身份已打开的 http(s) 页面。
+    - **不可用**：没有 ego-browser 命令返回 `ego-missing`；ego 没有应答或脚本失败返回 `browser-unavailable`。运行持有租约期间的不可用记进本机浏览器记录，并登记待人处理“浏览器不可用”；提交时受影响身份的 Web 场景记受阻、类别为环境。身份没有声明资料返回 `browser-profile-missing`；声明的资料在 ego 里不存在时，问题写进运行材料，请使用者在 ego 窗口里建立。`browser-crashed`、`browser-unrecovered`、`browser-runtime-missing`、`browser-attach-failed` 取消。
+    - **运行材料**：`run.env` 不再有 `PW_*` 与 `PLAYWRIGHT_BROWSERS_PATH`，运行目录没有 `scope.json` 与 `node_modules` 链接；`SOP_BOARD_IDENTITIES` 指向 `identities.json`（各入口的身份、资料、任务空间与问题），有交互地图时 `SOP_BOARD_ATLAS` 指向 `atlas.json`。页面结构按 ego 的文本格式存为 `steps/<n>.txt`。每步超时最多 300 秒，一次调用最长 600 秒。
+    - **守护**：浏览器层守护用产品仓库自己的 Playwright 启动自己的浏览器，不用看板的身份浏览器。命令字段 `browser` 改为布尔的 `environment`（为真时先确保本检出环境在运行、注入入口地址变量），`{playwright}` 占位符取消，`{junit}` 不变。验收不再产出 Playwright spec，保真检查只以 git HEAD 中的 spec 为基线，HEAD 里没有时不设基线。
+    - **数据库不变**：本机库不升格式（升格式要移走重建本机库）。`browser_instances` 沿用原表：`port` 记任务空间编号（0 表示还没有），`profile` 记 ego 资料编号，状态只有 ready 与 exited，`crashes` 记不可用。任务空间在运行之间一直保留，设置页只在身份被运行或真人持有时禁止删除它。
+    - **放弃的能力**：无头运行；录屏与 trace（新的运行证据只有截图、页面结构与操作记录）；经 Playwright 报告转换登记结果的路径；执行者经 CDP 直连浏览器；按身份的进程监视、崩溃报告与重置。
+    - **备选**：
+      - 保留 CfT 作为按项目可选的第二种后端：使用者拒绝，避免双轨。
+      - 每个身份一份资料：使用者选择允许共用；代价是共用资料的身份共享 cookie 与缓存，换检出时只能重新载入页面。
+      - 换检出时照旧清空整份资料的缓存：ego 的说明要求避免整份资料的清理，它会波及所有任务空间与使用者自己的标签页；改为绕过缓存重新载入页面。
+      - 用 `--remote-debugging-port` 启动 ego，让执行者照旧经 Playwright 连接：没有做。ego 不开放 CDP，加调试端口还会破坏它对自动化的隐藏，真实站点上的优势随之失去。
+      - 由脚本预先授予本地网络访问等浏览器权限（曾作为 `browser do` 的 `grant` 步骤）：ego 的脚本做不到（见上），删除，改由人在 ego 窗口里允许一次。
+    - **同步修改**：`docs/reference.md`、`docs/standard.md`、`docs/verification.md`、README、`guide.md`、提示词 `run.md` 与 `distill.md`、sop-board 与 regression-distill 技能、`.tw/`；删除 `docs/playwright-acceptance.md`。现行场景集 `docs/sop/browser.yaml`、`run.yaml`、`environment.yaml` 由审核方按仓库外报告修改。
 
 ## 目标架构
 
@@ -347,7 +370,7 @@
 
 ### 进程与入口
 
-- `sop-board serve [项目] [--lan] [--port]`：**看板守护进程**，可以在终端或 agent 会话中启动（使用者 2026-11-10：可以根据验收需要启动服务和浏览器）。在 Codex 沙箱里（环境有 `CODEX_SANDBOX`）启动的看板及其子进程仍受沙箱限制：浏览器启动即中止，启动的会话读不到客户端的登录凭据。serve 在这种环境下启动时先打印这条提示；技能要求会话在沙箱里不自行启动看板，请使用者在终端启动（2026-11-13 真实会话验收发现）。负责：网页、按检出管理 adapter 环境、浏览器代理、本机无头会话启动器。CLI 需要环境或浏览器时，通过回环 HTTP 调用守护进程（数据目录里的本机令牌文件鉴权）；守护进程没运行时直接报错并给出启动命令。配了共享库且带 `--lan` 启动时，把机器标识、显示名和内网地址登记到共享库，供别的看板读取本机的证据（已定决策 21）。停止与重启用 `sop-board stop|restart`：`restart` 保留浏览器、浏览器租约、启动的会话与 prepared 的运行，由新进程认回，并重新拉起原来在运行的环境（已定决策 28）。
+- `sop-board serve [项目] [--lan] [--port]`：**看板守护进程**，可以在终端或 agent 会话中启动（使用者 2026-11-10：可以根据验收需要启动服务和浏览器）。在 Codex 沙箱里（环境有 `CODEX_SANDBOX`）启动的看板及其子进程仍受沙箱限制：调用不了浏览器（已定决策 32 之前是浏览器启动即中止），启动的会话读不到客户端的登录凭据。serve 在这种环境下启动时先打印这条提示；技能要求会话在沙箱里不自行启动看板，请使用者在终端启动（2026-11-13 真实会话验收发现）。负责：网页、按检出管理 adapter 环境、浏览器代理、本机无头会话启动器。CLI 需要环境或浏览器时，通过回环 HTTP 调用守护进程（数据目录里的本机令牌文件鉴权）；守护进程没运行时直接报错并给出启动命令。配了共享库且带 `--lan` 启动时，把机器标识、显示名和内网地址登记到共享库，供别的看板读取本机的证据（已定决策 21）。停止与重启用 `sop-board stop|restart`：`restart` 保留浏览器租约、启动的会话与 prepared 的运行，由新进程认回（ego 的任务空间不随看板停止），并重新拉起原来在运行的环境（已定决策 28）。
 - **会话 CLI** 是 Agent 工作的唯一入口。看板上的“AI 重跑”“沉淀”按钮（仅本机）用同一份 `sop-board` 技能在检出目录启动 `codex exec` 或 `claude -p`（按 `agents` 配置），只记录进程号、日志和退出码；同一检出同时只运行一个。
 
 ### 检出与环境（问题 3）
@@ -358,29 +381,20 @@
   - 环境记录启动时的快照，快照变化后由 `run prepare` 重启；这套环境上还有别的 prepared 运行时，等它们结束（已定决策 28）。
   - 守护进程重启时，清理记录在案、但已成为孤儿的进程组；经 `restart` 重启时，新进程重新拉起原来在运行的环境（已定决策 28）。
 - **服务与部分就绪**（已定决策 22）：`adapter.services` 声明服务的名称、业务说明和是否可停。adapter 把各服务的状态写到 `SOP_ENV_LOG_DIR/services/<名称>.state`（运行中、已停止、本机未搭建、异常退出），守护进程用同目录的 `<名称>.request` 文件请求停止、删除它请求启动。adapter 输出就绪即环境可用，不要求所有服务都在运行；`env status`、本机看板和运行目录列出各服务的状态。`env stop|start <服务>` 只在本检出有 prepared 运行、且这套环境上只有这一个 prepared 运行时可用（已定决策 28），停启记进运行，`run submit` 或 `run abandon` 时自动恢复还停着的服务。没声明 `services` 的 adapter 照旧工作。
-- **check**：只做三件事：校验配置；在当前检出拉起环境并探测就绪；核对浏览器运行时。环境就绪以 adapter 输出就绪为准，没在运行的服务和缺失的入口地址只列出，不算失败。删除五步自检中的工作树建立与清理步骤，也不再把它当作执行门槛，因为 `run prepare` 拉起环境本身就是核对。
+- **check**：只做三件事：校验配置；在当前检出拉起环境并探测就绪；核对 ego 浏览器与身份声明的资料（已定决策 32）。环境就绪以 adapter 输出就绪为准，没在运行的服务和缺失的入口地址只列出，不算失败。删除五步自检中的工作树建立与清理步骤，也不再把它当作执行门槛，因为 `run prepare` 拉起环境本身就是核对。
 - **快照**：`gitops.product(checkout)` 沿用分批 git 读取，按 各仓 HEAD + `git status --porcelain` 输出缓存。快照只记录取证时的代码版本、决定环境是否重启，不参与状态判定（已定决策 18）。场景目录、`snapshot_exclude` 以及 `regression.yaml` 引用的测试文件不计入快照。
 
 为入口声明 `probe` 后，守护进程按检出的就绪环境运行它，退出码 0 为健康，其余记录原因。`run prepare` 在环境就绪后、租身份前排除不健康入口的场景并记未执行；无可执行场景时拒绝准备，修复复验有任何问题场景会被排除时也拒绝。环境已就绪时 `run launch` 先核对入口，准备时再探测。未声明的入口照常执行。`env probe` 即时复查，可按运行留痕。服务部分就绪与场景内停启规则继续适用。
 
-### 浏览器代理（问题 5、6）
+### 浏览器代理（问题 5、6；已定决策 32）
 
-- **运行时**：`src/sop_board/assets/runtime/` 带 `package.json`（固定 `@playwright/test` 1.64.1）和 lock 文件。`sop-board browser install` 在 `~/.sop-board/runtime/` 中 `npm ci`，再设置 `PLAYWRIGHT_BROWSERS_PATH=~/.sop-board/runtime/browsers`，执行 `playwright install --no-shell chromium ffmpeg`。可执行文件路径取自 `playwright-core` 的 `chromium.executablePath()`，与 CfT 版本一起写入 `runtime.json`。此后不再读 `~/.sop-board/node_modules` 和共享的 `~/Library/Caches/ms-playwright`。
-- **启动**：只有守护进程能启动浏览器，执行者不自己启动。守护进程可以在 agent 会话中运行；浏览器缺省无头，启动即崩溃时按下面的崩溃规则记受阻并写明信号与日志。
-  - 每个身份一个浏览器，各检出共用（已定决策 28）：`--user-data-dir=<数据目录>/browsers/<身份>/profile --remote-debugging-port=<端口> --no-first-run --no-default-browser-check --use-mock-keychain`。交给与上一次不同的检出之前清空 HTTP 缓存，cookie、本地存储与登录保留。
-  - 不加 `--enable-automation`。默认无头运行（`--headless=new`）；`browser open --headed` 和真人登录使用同一份 profile。
-  - 缺省端口 = `9400 + 身份序号`（已定决策 28 起不含槽位）；被别的进程占用时顺延到下一个空闲端口，实际端口记在浏览器实例里并经 `run.env` 交给执行者（已定决策 24）。
-  - `/json/version` 15 秒内有应答才算就绪。
-- **租约**：`run prepare` 为本轮 Web 场景用到的身份取得租约（带 `--identity` 时只取这些身份；身份租约整机独占，已定决策 28），确保对应浏览器已启动，并写出 `runs/<编号>/run.env`，其中有 `PW_CDP_ENDPOINT`、`PW_IDENTITIES`（每个身份带 endpoint）、`PLAYWRIGHT_BROWSERS_PATH`、`PW_NODE_ROOT`。身份被真人登录占用时，直接返回 `browser-busy`。删除 `WAIT_BROWSER`，也删除身份的 `cdp` 字段。
-- **真人登录与交还**：`browser open --identity X --headed` 在有界面的 CfT 窗口打开入口地址（环境没在运行时先拉起，已定决策 28），并持有 human 租约（窗口已开着时只取得租约，不重启）。用户自己输入密码、完成人机验证或 2FA，profile 保留登录态；之后用 `browser release` 交还：只解除 human 租约，窗口和页面保持打开，下一次取得租约的运行直接沿用这个进程（仍是有界面窗口），人在窗口里通过的验证、权限与证书例外都还在。没有 `--headed` 的 `browser open` 遇到运行中的有界面窗口时直接沿用，不取得租约，不重启成无头。`browser close` 结束浏览器并释放租约，只在要关掉它时使用。出现 `browser may not be secure` 时停止，该身份的场景记为受阻并写明原文。不回退到用户日常 Chrome，也不改 UA 或参数绕过。（已定决策 16）
-- **看板停止与重启**（已定决策 26）：守护进程正常停止时关闭无头浏览器，保留有界面的窗口；启动时按 profile 目录认回仍在运行、调试端口有应答的浏览器，遗留的无头浏览器照旧清理，核对不通过的有界面窗口不结束、登记为未认回。认回的浏览器用查看进程是否还在的办法监视。经 `restart` 重启时无头浏览器和租约也保留，由新进程认回（已定决策 28）。
-- **崩溃**：监视线程 `wait()` 浏览器进程。异常退出时，记录信号、`chrome.log` 末尾，以及启动之后写出的 `DiagnosticReports/Google Chrome for Testing*.ips`。相关场景在裁决时暂记受阻，类别为环境，finding 写成“浏览器进程 <时间> 因 <信号> 退出，日志 <路径>”；结果随提交登记。浏览器崩溃的运维待人处理照常登记。租约持有期间不自动重启，下一次取得租约时再启动。30 分钟内异常退出两次，状态记为 crashed，须由人运行 `browser open --reset-crash`。模板里补上 `page.on('crash')` 和 `/Target crashed/`，渲染进程崩溃也按受阻处理。
-- **playwright-acceptance 技能改动**：
-  - `templates/connection.mjs` 只读 `PW_CDP_ENDPOINT`，删掉 7-19 行（DevToolsActivePort、`PW_CHROME_USER_DATA`）和 39-114 行（`targetTransport`、`PW_CDP_MODE`），保留 `connectOverCDP :128`。
-  - `identity.mjs:25-28` 改用 `spec.endpoint`。
-  - `fixtures.mjs` 补上崩溃处理；`global-setup.mjs` 只检查 endpoint。
-  - `SKILL.md` 和 `references/{web,workflow,shopify,commands}.md` 改成“连接看板启动的 Chrome for Testing；执行者不启动浏览器，也不运行 playwright install”。
-  - 删除 `scripts/patrol.mjs`，`references/spec-library.md` 改名为 `spec-fidelity.md`。
+- **ego**：身份浏览器是 ego 浏览器（ego lite）里的任务空间，看板不安装、不启动浏览器。需要 `ego-browser` 命令在 PATH 上；`check` 核对它、ego 有应答、声明的资料都存在、每个 Web 身份都声明了资料。
+- **资料与任务空间**：每个 Web 身份声明一份 ego 资料（`profile`，名称或编号；没有声明 `identities` 的入口在入口上写，供 `default`）。资料只能由人在 ego 窗口里建立；多个身份可以共用一份资料，cookie 与 HTTP 缓存随资料共享。看板按名字 `sop-board <项目> <身份>` 为每个身份找回或建立一个任务空间，各检出共用（已定决策 28）。
+- **驱动**：看板经 `ego-browser nodejs --session <会话>` 运行随包的 `assets/ego-driver.js`（请求以 base64 JSON 填进脚本，结果是最后一个表达式的 JSON），每个身份一个 ego 会话，同一身份的操作串行。执行者只经 `sop-board browser do` 操作，不连接浏览器（已定决策 31 第二段）。
+- **租约**：`run prepare` 为本轮 Web 场景用到的身份取得租约（带 `--identity` 时只取这些身份；身份租约整机独占，已定决策 28），找回或建立任务空间，写出 `runs/<编号>/run.env`（`SOP_BOARD_IDENTITIES` 指向 `identities.json`，列出各身份的资料、任务空间与问题）。身份被真人持有，或任务空间的控制在真人那里时返回 `browser-busy`。交给与上一次不同的检出时，绕过缓存重新载入该身份已打开的 http(s) 页面，不清整份资料的缓存。ego 不可用、资料不存在时不拒绝准备，问题写进运行材料，相关场景记受阻。
+- **真人登录与交还**：`browser open --identity X --headed` 找回任务空间、打开入口地址（环境没在运行时先拉起，已定决策 28），把任务空间交给使用者并持有 human 租约。用户自己输入密码、完成人机验证、二次验证或允许浏览器权限，之后 `browser release` 由看板取回控制：真人租约解除，标签页与登录保留，之后的运行直接沿用。ego 在运行中途把任务空间交给使用者时（权限请求、人机验证），`browser do` 返回 `browser-user-control`；人处理后同样 `browser release`，运行的租约不变。`browser close` 结束任务空间，只在要关掉它时使用。出现 `browser may not be secure` 时停止，该身份的场景记为受阻并写明原文。不回退到用户日常 Chrome，也不改 UA 或参数绕过。（已定决策 16、32）
+- **看板停止与重启**：任务空间在 ego 里，看板停止与重启都不关闭它；启动时清空租约，`restart` 交接下来的租约照旧有效（已定决策 28）。
+- **不可用**：`browser do` 时 ego 没有应答或脚本失败，记进 `browser_instances.crashes`（持有者与时间）并登记待人处理“浏览器不可用”；提交时受影响身份的 Web 场景记受阻，类别为环境，finding 写“ego 浏览器 <时间> 不可用：<原因>”。
 
 ### 守护与沉淀（问题 4）
 
@@ -390,7 +404,7 @@
   version: 1
   commands:
     unit: {repo: app, cwd: ., argv: [uv, run, --group, dev, pytest, -q, "--junitxml={junit}"], timeout: 900}
-    web:  {repo: app, cwd: acceptance/specs, argv: [node, "{playwright}", test, --reporter=junit], timeout: 1800, browser: merchant}
+    web:  {repo: app, cwd: acceptance/guards, argv: [npx, playwright, test, --reporter=junit], timeout: 1800, environment: true}
   guards:
     "orders#SOP-12-P01":
       fingerprint: <场景指纹>
@@ -415,7 +429,7 @@
   - 守护引用的仓库在本机没有登记、命令跑不了时，`retest` 把它列为“本机无法运行”，不记作未通过。
 - **`sop-board retest`**：由守护进程执行，不需要 AI，用来发现代码改动带来的回归。
   1. 记录快照，列出守护有效的场景（缺省全部，可指定）。
-  2. 运行有效守护引用的命令：只用 argv，不经 shell；工作目录是检出对应仓库下的 `cwd`；超时后结束整个进程组；环境变量是该检出的 adapter 环境加上运行时变量；声明了 `browser:` 的命令先取得租约，再注入 CDP 变量。
+  2. 运行有效守护引用的命令：只用 argv，不经 shell；工作目录是检出对应仓库下的 `cwd`；超时后结束整个进程组；环境变量是该检出的 adapter 环境加上入口地址变量；声明 `environment: true` 的命令先确保本检出的环境在运行。浏览器层守护用产品仓库自己的 Playwright 启动自己的浏览器，不用看板的身份浏览器（已定决策 32）。
   3. 每条命令退出码为 0，声明的测试名都出现在 junit 里且结果为通过（跳过或缺失都不算），并且运行前后快照不变，才写入一条通过的 `guard_runs`，原始输出存为证据，场景状态不变。
   4. 其余情况写入一条未通过的 `guard_runs`，场景在本检出转为待复测并附上原因；`retest` 不判断失败原因，原因里写明当时本机没在运行的服务，以及工作区是否有未提交改动（已定决策 22）。之后经真实入口通过，或修好后在本检出重新运行守护通过，就回到通过。别的机器的状态不变，只在场景详情里看到这条记录（已定决策 21）。
 
@@ -424,8 +438,8 @@
 - **沉淀**：
   - 状态为通过、同一指纹上已有独立真实入口通过、但没有有效守护的场景，显示为“待沉淀”（已定决策 25）。
   - `distill prepare [F#ID…]` 在当前检出准备工作目录。会话在当前检出写测试（不提交），写出 `guard.json` 后运行 `distill submit`。
-  - submit 交给守护进程处理：按上面的有效条件核对；浏览器层测试另跑保真检查（沿用 `spec_library.ast/check_one/qualified :109-122,465-565`），基线是 `git show HEAD:<path>`，首次以产生独立通过的那份 spec 为准；然后按 retest 的规则实际运行一次；全部合格后合并进 `regression.yaml`，留给开发者审核提交。
-  - 首次沉淀的基线按场景认，不按文件名认：取那条独立通过所属运行目录里覆盖该场景的 spec，守护 spec 改了名字也以它为基线。运行目录在本机、却找不到或找到不止一份覆盖该场景的 spec 时，submit 拒绝并列出运行目录与找到的文件；只有独立通过出自别的机器（本机没有那份运行目录）时才不设基线。这次比较按各自 spec 所在目录认文件；spec 直接导入的 `./fixtures.mjs` 是可替换的运行适配接口（守护要在 retest 里独立运行，必须换一份），不计入断言比较，项目自写的 `library.mjs` 及其导入照常比较；替换后的夹具是否真的执行步骤、断言失败会不会传出来，由沉淀时的实际运行与检出能力证据核对。基线本身不合 spec 规则（规范脚本只经 `./fixtures.mjs`、`./library.mjs` 导入）时，submit 拒绝并写明出问题的是基线，要按规则写 spec 重新验收后再沉淀；执行会话写验收 spec 时就遵守这条规则（2026-11-13 真实会话验收发现）。
+  - submit 交给守护进程处理：按上面的有效条件核对；浏览器层测试另跑保真检查（沿用 `spec_library.ast/check_one/qualified :109-122,465-565`），基线是 `git show HEAD:<path>`，HEAD 里还没有时不设基线（已定决策 32 起验收不产出 spec）；然后按 retest 的规则实际运行一次；全部合格后合并进 `regression.yaml`，留给开发者审核提交。
+  - 已定决策 32 之前（验收还产出 spec 时）：首次沉淀的基线按场景认，不按文件名认：取那条独立通过所属运行目录里覆盖该场景的 spec，守护 spec 改了名字也以它为基线。运行目录在本机、却找不到或找到不止一份覆盖该场景的 spec 时，submit 拒绝并列出运行目录与找到的文件；只有独立通过出自别的机器（本机没有那份运行目录）时才不设基线。这次比较按各自 spec 所在目录认文件；spec 直接导入的 `./fixtures.mjs` 是可替换的运行适配接口（守护要在 retest 里独立运行，必须换一份），不计入断言比较，项目自写的 `library.mjs` 及其导入照常比较；替换后的夹具是否真的执行步骤、断言失败会不会传出来，由沉淀时的实际运行与检出能力证据核对。基线本身不合 spec 规则（规范脚本只经 `./fixtures.mjs`、`./library.mjs` 导入）时，submit 拒绝并写明出问题的是基线，要按规则写 spec 重新验收后再沉淀；执行会话写验收 spec 时就遵守这条规则（2026-11-13 真实会话验收发现）。
   - 看板上的“沉淀”按钮仅本机可用，作用是启动一个无头沉淀会话。
   - 需要某个依赖故障的场景，守护写在不需要真实停服的层（单元、接口或组件层，用替身模拟依赖不可用）；写不出这样的测试时不沉淀，沉淀报告里写明原因（已定决策 22）。
 - **spec 库并入守护的浏览器层**：`regression.yaml` 取代 `INDEX.json`，成为唯一索引。`seed()` 改为从 `regression.yaml` 预置：守护有效就预置，过期的只作参考。删除 `index/version_digest/promote/import_cw2`、`_history` 和 `baseline` 目录。
@@ -442,7 +456,7 @@
   1. 标题和徽标（P 级、入口、正反向）；
   2. 当前状态和原因（例如“守护测试未通过：…”）。结论来自其他分支时标出来源分支；另显示最近一次未执行（谁、什么时候、缺什么及类别）、卡住的缘由和疑似缺陷和“其他机器上的情况”（各机器最近一次的受阻、跳过、未执行和守护未通过，写明谁、哪台机器、什么时候、原因）；
   3. 起点、步骤、预期、禁止（预期和禁止逐条列出，附守护覆盖标记；别人已沉淀而本机未同步的，标“已由 <沉淀人> 沉淀，本机未同步”）；
-  4. 最新结果和证据画廊：截图、内联视频（沿用 Range 播放）、trace、请求响应。trace 在本机页面可直接在 Trace Viewer 中打开；内网页面提供下载，并说明下载后在 Trace Viewer 中选择该文件打开（浏览器不允许 https 的 Trace Viewer 读取 http 的内网地址，直接打开的链接在内网无法使用，不提供）。结果写明产出机器与分支；执行时有服务被停着的，显示“执行时 <服务> 已停止”。证据在别的机器上时，由本机看板从那台机器的看板取回并核对后显示，读不到就显示“证据在 <机器显示名> 的机器上”；
+  4. 最新结果和证据画廊：截图、内联视频（沿用 Range 播放）、trace、请求响应（已定决策 32 起新的运行不再录屏与 trace，只有截图、页面结构与操作记录；旧证据照常显示）。trace 在本机页面可直接在 Trace Viewer 中打开；内网页面提供下载，并说明下载后在 Trace Viewer 中选择该文件打开（浏览器不允许 https 的 Trace Viewer 读取 http 的内网地址，直接打开的链接在内网无法使用，不提供）。结果写明产出机器与分支；执行时有服务被停着的，显示“执行时 <服务> 已停止”。证据在别的机器上时，由本机看板从那台机器的看板取回并核对后显示，读不到就显示“证据在 <机器显示名> 的机器上”；
   5. 复测标注表单：通过、不通过、阻塞、需求变更；缺陷链接、说明与姓名都可不填，每个输入框独占一行；姓名在顶栏填一次，各页面与场景共用，使用者主动修改才变；
   6. “AI 重跑此场景”“运行守护”“沉淀”三个按钮，仅本机；
   7. 历史（折叠），每条写明产出机器与分支。历史列出参与本看板推导的记录：当前内容上按“场景状态”一节选出的记录；旧内容上的记录只列本分支的结论和本检出的非结论，别的分支上内容不同的结果不列入。
@@ -463,7 +477,7 @@
   - `sop prepare --source` 复制资料、给出提示词；会话在仓库里写 SOP Markdown，有问题在对话中问；`sop submit` 校验六个标题和规则编号（沿用 `sop_markdown`），并在文件头写入确认人。
   - 草稿就是带 `metadata.status: draft` 的场景文件，不进入执行。测试同学在工作台批注并逐条同意，批注与同意存业务记录库（配了共享库时各机器的看板都能看到）；会话按批注修订后 `draft resolve`。操作者可用 `draft approve <文件> [场景编号…]` 在当前内容上以本人名义登记同意。`draft confirm <文件>` 要求每条场景在当前指纹上已同意、且没有未处理的批注，才把状态改为 confirmed，确认人写已登记的同意人。
 - **交互地图**：地图文件放在产品仓库的 spec 库目录下，记录前端源码摘要，`atlas stale` 按摘要判断过期。沿用 `atlas.py` 的过期、校验和渲染逻辑，删除版本表、绑定、界面对照决定和看板任务。
-- **数据配方与身份**：配方在 config.yaml 中声明，`fixtures run/exec` 的留痕写进运行目录和 `fixture_runs`。身份对应浏览器代理的 profile，`identity status` 显示登录与验证码计数。“待人处理”沿用列表、新增、解决三个操作；自动卡住项随没有结论的裁决登记入库。
+- **数据配方与身份**：配方在 config.yaml 中声明，`fixtures run/exec` 的留痕写进运行目录和 `fixture_runs`。身份对应 ego 的一份资料与看板的一个任务空间（已定决策 32），`identity status` 显示登录与验证码计数。“待人处理”沿用列表、新增、解决三个操作；自动卡住项随没有结论的裁决登记入库。
 - **报告**：`report [--file F] [--zip]` 导出某个检出的 Markdown 报告（场景状态、每条结果取证时的代码版本、证据、独立性、标注、守护运行、Agent 独立通过的人工确认率与误判明细、待人工复核、未执行范围）和证据 zip。报告与看板使用同一套状态推导，逐条写明结果的产出机器与分支，结论来自其他分支的标出来源；未执行清单逐条列出谁、什么时候、缺什么及类别，受阻和卡住也显示类别与缘由。本分支有处置的场景单列，保留状态、原因与实际验收证据，排除在普通通过计数之外。别人机器上的证据按已定决策 21 处理：取得到就核对 sha256 后放入 zip，取不到就逐条写“证据在 <机器显示名> 的机器上，未包含”。
 
 ### 独立性（取代交接仪式）
@@ -481,7 +495,7 @@
 
 - **演示项目入仓**：新增 `examples/demo-shop/`，包含 app（stdlib HTTP 加 SQLite 的 Web 与 API，预埋一个缺陷）、lib 两个仓库的生成脚本，以及 adapter 的 `env.py` 和 `worktree.py`（支持 `SOP_PORT_OFFSET`）、`config.yaml` 样例和验证手册。验收前用一条命令在临时目录生成两个 Git 仓库并 `init`，不再每轮在仓外临时搭建。已定决策 22 加第三个仓库 stock（库存服务）：商城下单依赖它，库存服务不可用时商城按演示 SOP 显示明确的降级提示；演示 adapter 声明商城与库存两个服务，上报状态并响应停启。已定决策 21 的验收用同一份演示仓库的两个 clone、两个数据根目录和一个 docker 起的 PostgreSQL 模拟两台机器。
 - **现行场景集**：删除 `docs/sop/sop-board*.yaml`（22 个），新写 `docs/sop/` 能力文件，每条都对应 v10 的端到端业务流程，正反向都有，目标约 60 条：
-  `setup`（安装、登记、操作者、检出识别与创建、check、接入共享库与产品）· `environment`（按检出启停、端口偏移与租约冲突、服务状态与停启）· `browser`（CfT 安装与启动、身份 profile、真人登录、崩溃记受阻）· `workbench`（场景树、筛选、详情、证据、内网范围、复测标注、跨机器查看）· `run`（准备、提交、独立性、启动器、未执行与受阻、提交重试）· `guard`（待沉淀、沉淀登记、retest 守护运行与回落）· `fix`（修复、独立复验、关闭）· `cases`（上传、合并、问答）· `authoring`（SOP 编写、草稿批注与确认）· `atlas-specs`（地图过期、spec 保真）· `fixtures`（配方、待人处理）· `report`。
+  `setup`（安装、登记、操作者、检出识别与创建、check、接入共享库与产品）· `environment`（按检出启停、端口偏移与租约冲突、服务状态与停启）· `browser`（ego 任务空间与身份资料、真人登录与交还、浏览器不可用记受阻；已定决策 32 之前是 CfT 安装与启动、崩溃记受阻）· `workbench`（场景树、筛选、详情、证据、内网范围、复测标注、跨机器查看）· `run`（准备、提交、独立性、启动器、未执行与受阻、提交重试）· `guard`（待沉淀、沉淀登记、retest 守护运行与回落）· `fix`（修复、独立复验、关闭）· `cases`（上传、合并、问答）· `authoring`（SOP 编写、草稿批注与确认）· `atlas-specs`（地图过期、spec 保真）· `fixtures`（配方、待人处理）· `report`。
 - **验证手册**：`docs/verification.md` 重写为一页，内容是演示项目的搭建方法，以及四类入口（CLI、HTTP、浏览器、真实 Codex/Claude 会话）的执行与留证方法。删除按批次分章的写法。
 - **新需求流程**（写进 AGENTS.md）：直接修改现行能力文件中受影响的场景，并在版本说明里记来源；被取代的场景直接删除（历史在 Git）；不再每个需求新开一个 yaml。
 - **测试**：开发期间不写测试。现行场景集经独立真实入口验收通过后，按新的沉淀流程把 sop-board 自己的场景转成 `tests/`（pytest，`[dependency-groups] dev`），守护索引写在 `docs/sop/regression.yaml`。AGENTS.md 中“不恢复根 tests/”一句改为这条规则。
@@ -504,7 +518,7 @@
 | `fixes` | 修复的 prepare/submit/close/abandon | `session_fixes.py:16,20,141-156,418-489 land→close` |
 | `guards` | `regression.yaml`、`retest` 运行器、distill prepare/submit | `regressions.py:69-117,120,144-169,172-247,330` |
 | `envs` | 按检出运行 adapter.env、端口租约与偏移 | `adapters.py:25-47 stop_process,50-81 port_owners,84,257-291,300-335,343-373 _acquire_ports(+偏移),389-464` |
-| `browsers` | Chrome for Testing 代理（见下节） | 新写 |
+| `browsers` | ego 浏览器代理：任务空间的找回、租约、交给真人与取回、不可用记录（见“浏览器代理”；已定决策 32 之前是 Chrome for Testing） | 新写 |
 | `launcher` | 无头 codex/claude 会话，同一检出一次一个 | `kernel.py:462,937,942,979-990,1019-1039,1042-1066`；`claude_runner.py` 原样保留 |
 | `web` | 路由、本机与内网权限、视频 Range、遮蔽 | `http.py:22,42-60,151-191,463-474` |
 | `settings` | 设置页的读取、分节校验与保存、共享库的接入与断开（已定决策 27） | 新写 |
@@ -515,7 +529,7 @@
 | `ledger` | 待人处理、身份计数、数据配方 | `attention.py:13,19-50`；`identities.py:22,58-94`；`fixtures.py:29,49-103,126,230-328` |
 | `reports` | Markdown 报告与证据 zip | `reports.py:16-28,75-92`；`service.py:902-925` |
 | `support` | 遮蔽、凭据环境、启动进程、网络、错误、时间 | `credentials.py:16-345`；`defect_links/errors/time_format/network/evidence_types` 原样；`tasks.py:27-38` |
-| 保留模块 | `sop_markdown`、`playwright`（删掉 `_submit :101-180`）、`skill_install`、`claude_runner` | |
+| 保留模块 | `sop_markdown`、`playwright`（删掉 `_submit :101-180`；已定决策 32 起整体删除）、`skill_install`、`claude_runner` | |
 
 **整体删除**：`kernel`（只取上表列出的函数）、`task_types`、`tasks`、`session`、`service`、`task_visibility`、`result_files`、`scenario_edits`、`case_amend`、`case_export`、`drafts`、`generations`、`merge_conversation/delta/progress/state`、`fixes`、`fix_validation`、`repair_repositories`、`distill*`、`issues`、`jira`、`patrol`、`plans`、`validation`，以及旧 `repositories.Discovery` 后台扫描。
 
@@ -528,7 +542,7 @@
 - **业务记录**：配了 `shared_database` 时在共享的 PostgreSQL，否则在本机 `board.sqlite3`，两种库同一套表与 SQL。每条记录带产品；结果、标注、守护运行、修复关闭共用一串递增序号。
   `products`（ID、名称、创建人）· `machines`（机器标识、显示名、看板内网地址）· `work` 的业务部分（kind 为 run/fix/distill/merge/author/draft/atlas，机器标识 + 本机编号唯一，检出名与分支、会话、操作者、范围、快照、实现者、未执行清单及原因、服务停启记录）· `results`（同一运行、文件和场景只有一个结果；带原因类别和疑似缺陷；kind 区分 agent 与 manual）· `evidence` + `result_evidence`（证据索引，带产出机器）· `guard_runs`（带产出机器与检出名）· 沉淀登记 · `guard_misses` · `fixes` 的业务部分（问题场景、会话、操作者、状态、关闭时间、产出机器与检出名）· `inbox` · `questions` · `annotations` · 草稿场景的同意 · `attention`（带产出机器，自动卡住条目另记指纹与原因类别）。
 - **本机状态**：始终在本机 `board.sqlite3`，格式一变就拒绝读取。
-  `meta` · `checkouts`（name、slot 唯一，paths_json，kind main/worktree）· 运行与修复的本机部分（目录、prepared/submitted/abandoned 状态、修复的文件基线与复验摘要；同一检出的 distill 只能有一个 prepared，run 可以有多个、按身份分开，已定决策 28）· `launches`（同一检出只能有一个 running）· `leases`（端口、浏览器、human 租约）· `environments`（含各服务的状态）· `browser_instances`（身份、端口、pid、profile、最近一次交给的检出、退出信号、日志、状态）· `identity_events` · `fixture_runs`。
+  `meta` · `checkouts`（name、slot 唯一，paths_json，kind main/worktree）· 运行与修复的本机部分（目录、prepared/submitted/abandoned 状态、修复的文件基线与复验摘要；同一检出的 distill 只能有一个 prepared，run 可以有多个、按身份分开，已定决策 28）· `launches`（同一检出只能有一个 running）· `leases`（端口、浏览器、human 租约）· `environments`（含各服务的状态）· `browser_instances`（身份、端口、pid、profile、最近一次交给的检出、退出信号、日志、状态；已定决策 32 起 `port` 记 ego 任务空间编号、`profile` 记 ego 资料编号、`crashes` 记不可用，表结构不变）· `identity_events` · `fixture_runs`。
 
 格式 7 → 8 创建 `dispositions` 表，8 → 9 为 `results` 增加 `cause`、`suspect_defect`，为 `attention` 增加 `hold`。两种库都用三条 `ADD COLUMN` 并更新版本，保留原有约束和索引。SQLite 和 PostgreSQL 的业务记录格式均由 `meta.format` 记录；本机状态格式由 SQLite `user_version` 记录。已有业务记录库由维护者用 `database upgrade [--dry-run]` 显式升级，所有步骤在一个事务中完成。普通读写遇到业务库格式不符时报错。本机状态继续用格式 8，入口探测、计时、进度和启动尝试写在本机工作目录或启动目录。
 
@@ -540,13 +554,13 @@
 | --- | --- |
 | 搭建 | `init`（登记项目；对已登记的项目列出共享库里的产品，`--join <ID>` 或 `--new [--product 名称]` 绑定）、`guide`、`check`、`operator [show\|set]`、`skills install`、`serve [--lan] [--port]`、`stop`、`restart`、`status [--json]`、`database upgrade [--dry-run]` |
 | 检出 | `checkout list\|show\|create <名称> [--from ref]\|remove <名称>` |
-| 守护进程 | `env status\|up\|down\|restart\|stop <服务>\|start <服务>\|probe [入口…] [--run N]`；`browser install\|status\|open --identity I [--headed]\|release\|close` |
+| 守护进程 | `env status\|up\|down\|restart\|stop <服务>\|start <服务>\|probe [入口…] [--run N]`；`browser status\|open --identity I [--headed]\|release\|close\|do` |
 | 执行 | `run prepare [--scope pending\|all\|F#ID…] [--fix N] [--session S] [--identity I…] [--wait 秒]`、`run begin <键>… [--run N]`、`run verdict <键> [--run N]`、`run submit --run N [--implementer X \| --implemented-by 操作者]`、`run abandon`、`run launch [--scope …] [--runner codex\|claude [--model 模型] [--effort 强度]]`、`run wait`；`retest [--dry-run]`；`mark F#ID pass\|fail\|blocked\|changed [--defect URL] [--note 说明] [--as 姓名]` |
 | 场景 | `disposition set <键…> --kind human\|shelved --reason 原因`、`disposition clear <键…>`、`disposition list`；`scenario show <键>`、`scenario list [--status] [--file] [--since] [--ref] [--text]` |
 | 修复 | `fix prepare [F#ID…]`、`fix submit`、`fix close`、`fix abandon` |
 | 沉淀 | `distill prepare [F#ID…]`、`distill submit --report r.json` |
 | 编写 | `inbox add <文件> [--kind cases\|sop]\|list\|show\|done\|reject`、`merge prepare/submit`、`ask --about F#ID\|inbox:ID --text`、`answers`、`sop prepare/submit`、`draft annotations\|resolve\|confirm <文件>`、`draft approve <文件> [场景编号…]` |
-| 其他 | `atlas prepare/submit/stale`、`specs check`、`fixtures run\|exec`、`identity status`、`attention list\|add\|resolve`、`report [--zip]`、`launch status\|stop\|stats`、`activity [--json]`、`playwright guide\|convert` |
+| 其他 | `atlas prepare/submit/stale`、`specs check`、`fixtures run\|exec`、`identity status`、`attention list\|add\|resolve`、`report [--zip]`、`launch status\|stop\|stats`、`activity [--json]` |
 
 `status` 与 `activity` 可选择文字或 JSON。常规 JSON 命令成功退出 0，业务失败退出 1，参数错误退出 2；`run wait` 等待超时退出 3，`activity` 按空闲、忙碌和未知分别退出 0、1、2。
 
@@ -575,12 +589,12 @@
 - **端到端冒烟**（阶段 4、5 完成后）：
   1. 运行 `sop-board serve demo --lan`，从另一台设备通过实际的非回环地址打开工作台。
   2. `checkout create wt1`，验证 main 与 wt1 的环境：`port_step` 不为 0 时能同时运行；为 0 时返回 `env-busy` 并写明占用者与排队情况，带 `--wait` 的准备在 main 的运行都提交后自动换到 wt1（已定决策 28）。
-  3. `browser install`，确认安装的是 CfT 1248；`browser open --headed` 弹出有界面的 CfT 窗口，在其中登录；`browser release` 后的运行沿用同一窗口，登录态仍在。
+  3. `browser open --headed` 把该身份的 ego 任务空间交给使用者，在其中登录；`browser release` 后的运行沿用同一任务空间，登录态仍在（已定决策 32 之前是 `browser install` 安装 CfT 1248、有界面的 CfT 窗口）。
   4. 用 `run launch` 启动真实的 Codex 和 Claude 执行会话，结果在工作台出现，并显示独立性。
   5. 在内网标注一条不通过，填写缺陷链接，期间不被要求填姓名以外的身份。
   6. 沉淀一条场景，再修改产品：场景保持通过，`retest` 记一次守护运行通过；对预埋的缺陷做受控改错后，`retest` 把该场景转为待复测，并交给 AI 重跑。
   7. 走一遍修复流程：`fix prepare/submit`，由另一会话运行 `run prepare --fix`，然后 `fix close`。
-  8. 浏览器崩溃：用 `kill -ABRT` 结束 CfT 进程，相关场景记为受阻，并写明信号和日志位置。
+  8. 浏览器不可用：执行中让 ego 没有应答（例如退出 ego），`browser do` 返回 `browser-unavailable`，相关场景提交时记为受阻并写明时间与原因（已定决策 32 之前是 `kill -ABRT` 结束 CfT 进程）。
   9. 检查整个过程的会话记录：会话没有询问过“确认人是谁”。
   10. 环境按产品来（已定决策 22）：只搭商城、不搭库存服务时 `check` 与 `run prepare` 照常可用，依赖库存的场景记未执行；执行会话用 `env stop` 停掉库存服务验证降级提示，提交后服务自动恢复；执行中 kill 库存服务，场景记受阻并附日志。
   11. 多人共享（已定决策 21）：两个数据根目录各绑定同一个 PostgreSQL 产品，一边裁决为通过或失败后另一边即可查看，证据经产出机器的看板读取；断开 PostgreSQL 时返回 `database-unreachable`，恢复后重试只登记一次；内网设备经实际非回环地址查看。
@@ -592,7 +606,7 @@
 
 - **不兼容**：v10 不读旧数据目录。cw2 需要重新 `init` 新项目，旧结果和证据只能在旧目录与 Git 历史中查阅。cw2 有轮次在运行时不升级已安装的工具，到时把升级命令交给用户执行。
 - **Paseo 下的崩溃对话框**：chan-product 的 WebKit 崩溃不在本仓范围，完成后单独告知用户（例如在 agent 场景下停用它的 `iphone-webkit` project）。
-- **守护进程可以在 agent 会话中启动**：浏览器缺省无头以避开窗口注册失败，启动崩溃会如实记受阻；`status` 会显示守护进程是否在运行，并给出启动命令。
+- **守护进程可以在 agent 会话中启动**：浏览器由使用者自己运行的 ego 提供，看板不启动浏览器进程；`status` 会显示守护进程是否在运行，并给出启动命令。
 - **工作量**：约 9k 行新代码、技能与文档全部重写，按阶段推进；每个阶段结束先自检，再进入下一阶段。
 - **共享库是唯一一份业务记录**（已定决策 21）：连不上时不能读写业务记录，也没有本地缓存；备份由部署共享库的人按文档示例自己做。各机器的 sop-board 版本须与共享库的表结构版本一致。
 - **两种库的验收**：现行场景缺省在 SQLite 上验收；已定决策 21 的场景和各能力文件的 P0 场景在 PostgreSQL 上再验收一遍；沉淀出的守护测试对两种库各跑一遍。
@@ -601,3 +615,4 @@
 - **Codex 沙箱提示只认 `CODEX_SANDBOX`**：这个变量可能只在 macOS 的 Codex 沙箱里设置，Linux 上 serve 的提示与技能里的判断可能都不触发。未核实，先记下不处理（使用者 2026-11-13）。
 - **一台机器一套环境**（已定决策 28）：并行的上限是这套环境里的身份数；检出之间切换要重新拉起环境（cw2 在热缓存下 8～42 秒），各检出交替排队时会反复切换。要更多并行就加机器。升级到这一版时，按检出存放的旧 profile 不迁移，真实账号要在新窗口里重新登录一次。
 - **守护拿不到本机才有的值**：retest 只给守护注入入口地址变量，守护需要本机路径（例如演示库的 SQLite 文件）时没有可移植的来源，只能写进命令或测试。以后处理（使用者 2026-11-13）。
+- **依赖 ego**（已定决策 32）：ego 不开放 CDP，驱动只能用它的脚本接口；接口变化时只改 `assets/ego-driver.js`。运行中途 ego 把任务空间交给真人，是按它报错的文字识别的，说法变了会被当成普通的步骤失败。窗口总是有界面，执行时会被自动操作，使用者不要在被运行持有的任务空间里点它。资料只能由人建立，新身份要先请使用者在 ego 窗口里建好资料。共用资料的身份共享 cookie：一个身份登出或换账号会影响共用它的身份。

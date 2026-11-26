@@ -25,6 +25,63 @@ from .errors import APIError
 from .redaction import business_text, redact
 from .store import dumps, now
 
+
+# 认回会话时用：只查看指定进程，启动时间与命令行一起用来防止进程号被复用。
+def process_snapshot(pid):
+    """只查看指定进程；启动时间、命令行一起用于防止进程号被复用。"""
+    try:
+        result = subprocess.run(['ps', '-ww', '-p', str(pid), '-o', 'lstart=,stat=,command='],
+                                capture_output=True, text=True, timeout=5, env=dict(os.environ, LC_ALL='C'))
+        parts = result.stdout.strip().split(None, 6)
+        if result.returncode == 0 and len(parts) == 7 and not parts[5].startswith('Z'):
+            return ' '.join(parts[:5]), parts[6]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+class RecoveredProcess:
+    """非子进程没有 waitpid 退出码；以启动时间和命令行监视同一个进程。"""
+
+    def __init__(self, pid, snapshot):
+        self.pid, self.snapshot = pid, snapshot
+        self.started = datetime.strptime(snapshot[0], '%a %b %d %H:%M:%S %Y').astimezone().timestamp()
+        self.verified_at = time.monotonic()
+        self.exited = False
+        self.guard = threading.Lock()
+
+    def poll(self):
+        with self.guard:
+            if self.exited:
+                return 0
+            try:
+                os.kill(self.pid, 0)
+            except ProcessLookupError:
+                self.exited = True
+            except PermissionError:
+                pass
+            if not self.exited and time.monotonic() - self.verified_at >= 5:
+                self.verified_at = time.monotonic()
+                self.exited = process_snapshot(self.pid) != self.snapshot
+            return 0 if self.exited else None
+
+    def wait(self, timeout=None):
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise subprocess.TimeoutExpired(str(self.pid), timeout)
+            time.sleep(1 if remaining is None else min(1, remaining))
+        return None
+
+    def send_signal(self, sig):
+        with self.guard:
+            # 发信号前总是重新核实身份，不使用五秒缓存。
+            self.verified_at = time.monotonic()
+            self.exited = self.exited or process_snapshot(self.pid) != self.snapshot
+            if not self.exited:
+                os.kill(self.pid, sig)
+
 KINDS = ('run', 'distill')
 NOTE_FILE = 'note.md'
 NOTE_LIMIT = 4000
@@ -91,7 +148,6 @@ def drain_group(pid, *, owned=False):
     if not pid:
         return True
     if not owned:
-        from .browsers import process_snapshot
         if process_snapshot(pid) is not None:
             # 旧会话已不在，存在同号的新进程时不能向它发信号。
             return True
@@ -825,7 +881,6 @@ class Launcher:
                         os.killpg(process.pid, signal.SIGTERM)
                     else:
                         # 认回的会话：发信号前重新核对启动时间与命令行，防止进程号已被别的进程复用。
-                        from .browsers import process_snapshot
                         if process_snapshot(process.pid) == process.snapshot:
                             os.killpg(process.pid, signal.SIGTERM)
                 except (ProcessLookupError, PermissionError):
@@ -911,7 +966,6 @@ class Launcher:
 
 def adoptable(row):
     """进程还在，命令行是这种会话，启动时间与启动记录吻合，才认回；否则返回 None。"""
-    from .browsers import RecoveredProcess, process_snapshot
     from .status import instant
     if not row['pid'] or not row['log']:
         return None

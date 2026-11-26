@@ -4,10 +4,10 @@
 
 ## 环境
 
-- Python 3.10+、uv、Git、`lsof`、支持 POSIX 进程组的本机环境；Node.js（浏览器运行时用）。
+- Python 3.10+、uv、Git、`lsof`、支持 POSIX 进程组的本机环境；Web 场景要 ego 浏览器（ego lite，`ego-browser` 在 PATH 上）。
 - 被测版本用 `uv tool install <本仓检出>` 安装，或在检出目录用 `uv run sop-board …`。
-- 每轮使用新的临时数据目录（`--data`）、新的演示仓库和空闲端口；留证后停止 `sop-board serve` 及其环境和浏览器，再删除临时目录。
-- 看板守护进程可以在用户终端或 agent 会话中启动（已定决策 12）；浏览器只由守护进程启动、缺省无头。
+- 每轮使用新的临时数据目录（`--data`）、新的演示仓库和空闲端口；留证后停止 `sop-board serve` 及其环境，用 `browser close` 结束本轮建的任务空间，再删除临时目录。
+- 看板守护进程可以在用户终端或 agent 会话中启动（已定决策 12）。身份浏览器是 ego 里的任务空间（已定决策 32），ego 窗口总是有界面；演示项目的身份资料 `sop-demo-merchant`、`sop-demo-merchant2` 须先由人在 ego 窗口里建立。
 
 ## 演示项目
 
@@ -52,7 +52,7 @@ SOP_BOARD_HOME=$HB sop-board serve shop-b --port <端口B> --lan
 
 - `--clone-of` 让 B 的仓库从 A 的仓库 clone：origin 保持演示地址（登记时核对的仓库身份），另有远端 `peer` 指向 A 的仓库；“A 提交并推送，B 拉取”就是在 A 提交、在 B 的仓库 `git pull peer main`。
 - 两边的环境同时运行时用 `--ports` 错开 `adapter.ports`。机器显示名在第一次需要时生成为“操作者@主机名”，所以先设操作者再登记。
-- 两个数据根目录都没有浏览器运行时：需要浏览器时在各自的数据根目录放一个指向本机 `~/.sop-board/runtime` 的符号链接，只读使用。两个看板的 main 检出（以及本机正在用的看板）的缺省调试端口相同，后启动的浏览器自动顺延到下一个空闲端口（已定决策 24），不用再把 Web 步骤挪到别的检出；实际端口看 `browser status` 与 `run.env`。
+- 两个看板用同一个 ego。任务空间按“sop-board <项目> <身份>”命名，两个数据根目录里的项目同名时会找回同一个任务空间：两边同时执行 Web 场景时给其中一边的项目换个名字，或让两边轮流用。
 - “内网设备”在同一台机器上用 `--lan` 打印的实际非回环地址访问代替，记录里写明是替代做法。
 - 共享库的只读查询：`psql -h 127.0.0.1 -p 55432 -U sopboard -d sopboard -c "…"`；停启共享库：`docker stop|start sbv-pg`；SET-07-N02 在隔离的演示库暂改 `meta` 中 `key='format'` 的值（格式 9 的被测版本依次用 10、8、9），用来验证版本不符时拒绝业务读写和降级。
 
@@ -84,9 +84,9 @@ SET-10 使用由旧版真实命令创建的库。用 `git archive <提交> | tar
 | 数据配方 | `seed-order`：参数 `order_id`、`paid`、`days`，写入本检出的 `$D/demo/env/<检出>/shop.sqlite3`；输出含凭据取值，用来核对留痕遮蔽 |
 | 守护命令 | app `docs/sop/regression.yaml` 的 `unit`：`python3 tests/junit_runner.py --junit {junit}`（unittest，测试放 `tests/test_*.py`） |
 | 端口 | 基础端口 28080，`port_step` 100：main 用 28080，槽位 1 的检出用 28180；`APP_URL` 与 `WEB_URL` 取自 ready 行 |
-| 浏览器端口 | 身份浏览器每个身份一个、各检出共用，缺省调试端口是 `9400 + 身份序号`，不分项目：merchant 缺省用 9401，merchant2 用 9402（已定决策 28）。缺省端口被别的进程（例如使用者自己的看板的浏览器）占用时顺延到下一个空闲端口，实际端口见 `browser status` 的 `port`（`default_port` 是缺省端口）与 `run.env` 的 `PW_CDP_ENDPOINT`。BRW-02-N01 的占用进程：本机已有进程监听 9401 时直接用它并记下进程号；没有时用一个与项目无关的占位进程，例如 `python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1", 9401)); s.listen(); time.sleep(3600)'`，验收后结束它 |
+| 身份浏览器 | 每个身份是 ego 里一份资料上的任务空间，各检出共用：merchant 用资料 `sop-demo-merchant`，merchant2 用 `sop-demo-merchant2`（演示 config.yaml），任务空间名 `sop-board demo merchant` 等。资料由人在 ego 窗口里建立；`browser status` 显示任务空间编号、控制在谁手里与持有者 |
 | 合成账号 | merchant，密码取 `DEMO_MERCHANT_PASSWORD`；merchant2（第二个商家账号，也能执行 `shop#W`，决策 28 的场景用），密码取 `DEMO_MERCHANT2_PASSWORD`；限额都是 每日登录 2 次、每日验证码 2 次 |
-| 静态脚本缓存（BRW-02-P02） | 商城首页引用的静态脚本响应带 `Cache-Control: max-age=86400`，首页显示脚本里的标记文字；改这份脚本即可核对换检出时是否清空了 HTTP 缓存 |
+| 静态脚本缓存（BRW-02-P02） | 商城首页引用的静态脚本响应带 `Cache-Control: max-age=86400`，首页显示脚本里的标记文字；改这份脚本即可核对换检出时已打开的页面是否绕过缓存重新载入 |
 | 环境日志 | `env.py` 把收到的 `SOP_*` 变量逐行写进 `$D/demo/env/<检出>/<序号>.log`，并存 `received.json`（变量名中的别名为大写，如 `SOP_REPO_APP`）；商城与库存服务的输出在同目录 `shop.log`、`stock.log` |
 | `stock#K` | 库存演示项目 `stock#STOCK-O1-P01`：库存可用时 `POST /api/purchases` 下单成功（201），订单生成，DEMO-1 库存减 1 |
 | `stock#S` | 库存演示项目 `stock#STOCK-O1-N01`：起点“库存查询不可用”，下单返回 503 与“库存服务暂不可用，请稍后再试”，不生成订单 |
@@ -158,7 +158,7 @@ SET-10 使用由旧版真实命令创建的库。用 `git archive <提交> | tar
 
 ### SET-08：从只登记到配置合格
 
-用上面的 `--registered-only` 材料启动 `serve demo --data "$D" --lan`，启动环境设好 DEMO_SEED_TOKEN、DEMO_MERCHANT_PASSWORD。记录 PID、status 的 configured=false 与初始配置摘要。浏览器经看板守护进程提供的 Chrome for Testing 操作，按随包 playwright-acceptance 连接运行目录 run.env 的地址。
+用上面的 `--registered-only` 材料启动 `serve demo --data "$D" --lan`，启动环境设好 DEMO_SEED_TOKEN、DEMO_MERCHANT_PASSWORD。记录 PID、status 的 configured=false 与初始配置摘要。浏览器操作用看板的身份浏览器（ego 任务空间），经 `sop-board browser do` 进行。
 
 从本机工作台的配置提示进入设置页，按 examples/demo-shop/data/config.yaml 逐节填场景目录与排除项、验证入口全部字段（含 api 与 web 的探测命令及超时）及验证技能、环境命令、前置数据与缺省代理。每节保存前后保留截图及不含凭据取值的请求、响应；数组一行一项、命令一行一个参数。核对每次只改变这一节、问题数归零、其他节尚有问题仍可保存；凭据变量名称、来源与是否已设置可见。保存后把配置解析成对象逐项对照演示模板（端口如为隔离而调整，单列差异与原因），核对 prev 为上次保存前内容。最后保存 status、check，确认配置与环境两项、工作台场景清单及 PID 未变。
 

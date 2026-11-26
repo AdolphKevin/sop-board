@@ -64,8 +64,9 @@ def occupants(app, *, query_fixes=True, fix_db=None, notices=None):
                 item = dict(kind=kind, id=row['id'], work_kind=row['kind'], checkout=row['name'])
                 for key in ('repositories', 'shared'):
                     result[key].append(item)
+        # ego 任务空间在运行之间一直保留；只有被运行或真人持有时才算占用（已定决策 32）。
         for row in db.execute("SELECT b.identity,c.name FROM browser_instances b LEFT JOIN checkouts c ON c.id=b.last_checkout "
-                              "WHERE b.state IN ('starting','ready')"):
+                              "WHERE b.holder IS NOT NULL"):
             result['verification'].append(dict(kind='browser', identity=row['identity'], checkout=row['name']))
     if local_fixes:
         try:
@@ -93,7 +94,7 @@ def locked(items):
             if item['kind'] == 'environment':
                 return checkout + ' 的环境正在运行'
             if item['kind'] == 'browser':
-                return checkout + f" 的身份 {item['identity']} 的浏览器正在运行"
+                return checkout + f" 的身份 {item['identity']} 的浏览器正在使用"
             if item['kind'] == 'fix':
                 return f"修复 #{item['id']} 进行中（{checkout}）"
             if item['kind'] == 'launch':
@@ -158,7 +159,7 @@ def read(app, *, query_fixes=True):
     sections['shared'].update(password_saved=saved, product=app.project.binding())
     sections['local']['content'] = dict(operator=config.operator(),
         operator_source='operator' if config.operator_path().is_file() else 'git config user.name',
-        machine=app.store.machine['name'], runtime=browsers.runtime_info(), install_command='sop-board browser install',
+        machine=app.store.machine['name'], ego=browsers.ego_info(),
         local_address=f'http://127.0.0.1:{app.port}', lan_addresses=app.addresses, data=str(app.project.data))
     pending = getattr(app, 'machine_name_sync_pending', False) or bool(app.project.shared and not app.registered)
     sections['local']['content']['machine_name_sync_pending'] = pending

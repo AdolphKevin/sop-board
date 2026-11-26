@@ -21,11 +21,10 @@ entries:
     evidence: ["截图", "页面文本"]
     isolation: "按同手册第 4 节"
     credential_env: [DEMO_MERCHANT_PASSWORD, DEMO_MERCHANT2_PASSWORD]
-    identities: [{id: merchant, label: 商家, limits: {logins_per_day: 2, codes_per_day: 2}},
-                 {id: merchant2, label: 第二个商家账号, limits: {logins_per_day: 2, codes_per_day: 2}}]
+    identities: [{id: merchant, label: 商家, profile: sop-demo-merchant, limits: {logins_per_day: 2, codes_per_day: 2}},
+                 {id: merchant2, label: 第二个商家账号, profile: sop-demo-merchant2, limits: {logins_per_day: 2, codes_per_day: 2}}]
     spec_library: app:acceptance
     atlas: {repos: [app], languages: [zh]}
-    web_evidence: {video: true, trace: true}
 adapter:
   env: [python3, env.py]
   ports: [28080, 28090]                   # 商城、库存服务

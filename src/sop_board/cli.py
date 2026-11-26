@@ -29,7 +29,7 @@ GROUPS = {
     '搭建': {'init': '登记项目与仓库', 'guide': '完整搭建指引', 'check': '校验配置、拉起环境并核对浏览器运行时',
              'operator': '查看或设置本机操作者', 'skills': '安装随包技能到 Codex 与 Claude Code',
              'serve': '在终端启动看板守护进程（网页、环境、浏览器、无头会话）',
-             'stop': '停止看板守护进程（保留有界面的浏览器窗口）',
+             'stop': '停止看板守护进程（ego 里的身份任务空间保留）',
              'restart': '换一个看板守护进程，浏览器、会话与进行中的运行不受影响',
              'status': '查看场景状态与待处理事项', 'database': '升级业务记录库'},
     '检出': {'checkout': '列出、查看、建立或移除 main 与 worktree 检出'},
@@ -41,7 +41,7 @@ GROUPS = {
     '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'merge': '合并用例到场景文件', 'ask': '向测试同学提问',
              'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '查看草稿、处理批注、同意与确认'},
     '其他': {'atlas': '交互地图', 'specs': 'Web spec 保真检查', 'fixtures': '前置数据配方', 'identity': '身份使用计数',
-             'attention': '待人处理', 'note': '产品备注', 'change': '运行中的临时改动', 'report': '导出报告与证据', 'playwright': 'Web 驱动指引与结果转换'},
+             'attention': '待人处理', 'note': '产品备注', 'change': '运行中的临时改动', 'report': '导出报告与证据'},
 }
 
 
@@ -348,7 +348,7 @@ def daemon_project(args):
 
 
 def cmd_stop(args):
-    """正常停止看板：环境、无头浏览器与启动的会话随之停止，有界面的窗口保留（已定决策 26、28）。"""
+    """正常停止看板：环境与启动的会话随之停止，ego 里的身份任务空间保留（已定决策 26、28、32）。"""
     from . import daemon
     project, state = daemon_project(args)
     result = daemon.call(project, 'POST', '/local/stop', {})
@@ -366,7 +366,7 @@ def cmd_restart(args):
     from . import daemon
     if 'CODEX_SANDBOX' in os.environ:
         return fail('sandboxed', [dict(field='environment', problem=
-            '在 Codex 沙箱里重启的看板起不了浏览器，启动的会话也读不到客户端的登录凭据；请使用者在终端运行 sop-board restart')])
+            '在 Codex 沙箱里重启的看板调用不了 ego 浏览器，启动的会话也读不到客户端的登录凭据；请使用者在终端运行 sop-board restart')])
     project, state = daemon_project(args)
     handed = daemon.call(project, 'POST', '/local/restart', {})
     if not daemon.wait_exit(state['pid'], 600):
@@ -532,13 +532,29 @@ def check_problems(item):
 
 
 def check_browser(context, step):
+    """身份浏览器是 ego 的任务空间（已定决策 32）：ego-browser 可用，身份声明的资料都在。"""
     from . import browsers
-    info = browsers.runtime_info()
+    from .entries import identity_profiles
+    info = browsers.ego_info()
     if info is None:
-        step('浏览器运行时', False, f'没有安装：运行 sop-board browser install（安装到 {browsers.runtime_dir()}）')
+        step('ego 浏览器', False, '没有找到 ego-browser 命令：安装 ego lite 后确认 ego-browser 在 PATH 上')
+        return
+    declared = identity_profiles(context.project.entries)
+    try:
+        reply = browsers.call(context.project, 'board', dict(op='status', names=[]),
+                              session=browsers.session_id(context.project, 'board'))
+    except browsers.EgoError as error:
+        step('ego 浏览器', False, f'ego 没有应答：{error}')
+        return
+    known = {p['id'] for p in reply.get('profiles', [])} | {p['name'] for p in reply.get('profiles', [])}
+    missing = sorted({profile for profile in declared.values() if profile not in known})
+    undeclared = sorted(set(browsers.identity_order(context.project)) - set(declared))
+    if missing or undeclared:
+        problems = ([f"ego 里没有资料 {'、'.join(missing)}（请使用者在 ego 窗口里建立）"] if missing else []) + \
+                   ([f"身份 {'、'.join(undeclared)} 没有声明 ego 资料（profile）"] if undeclared else [])
+        step('ego 浏览器', False, '；'.join(problems))
     else:
-        step('浏览器运行时', True, dict(playwright=info['playwright'], browser=f"{info['title']} {info['browser_version']}",
-                                    revision=info['revision'], executable=info['executable']))
+        step('ego 浏览器', True, dict(cli=info['cli'], version=info['version'], profiles=declared))
 
 
 CHECKS = [check_browser]
@@ -706,10 +722,6 @@ def cmd_mark(args):
 
 def cmd_browser(args):
     from . import browsers, daemon
-    if args.action == 'install':
-        info = browsers.install(log=lambda text: print(text, file=sys.stderr))
-        emit(dict(ok=True, runtime=info))
-        return 0
     if args.action != 'do' and (args.step or args.steps):
         return fail('invalid-arguments', [dict(field='steps', problem='只有 browser do 接受步骤')], 2)
     if args.action == 'do':
@@ -719,11 +731,11 @@ def cmd_browser(args):
     body = dict(checkout=context.checkout.name, identity=args.identity if args.action == 'status' else (args.identity or 'default'))
     if args.action == 'status':
         result = daemon.call(context.project, 'POST', '/local/browser/status', body) if daemon.describe(context.project)['running'] \
-            else dict(ok=True, checkout=context.checkout.name, runtime=browsers.runtime_info(), browsers=[], daemon='未运行')
+            else dict(ok=True, checkout=context.checkout.name, ego=browsers.ego_info(), browsers=[], daemon='未运行')
         emit(result)
         return 0
     if args.action == 'open':
-        body.update(headed=args.headed, reset_crash=args.reset_crash, url=args.url)
+        body.update(headed=args.headed, url=args.url)
     # 有界面的 open 可能要先拉起环境（等就绪），给足时间。
     emit(daemon.call(context.project, 'POST', f'/local/browser/{args.action}', body,
                      timeout=900 if args.action == 'open' else 120))
@@ -1167,20 +1179,19 @@ def parser():
     p.set_defaults(handler=cmd_mark)
 
     p = common(sub.add_parser('browser'))
-    p.add_argument('action', choices=('install', 'status', 'open', 'release', 'close', 'do'),
-                   help='release：真人完成后交还，窗口保持打开、之后的运行直接沿用；close：结束浏览器；'
-                        'do：在本轮持有的身份浏览器上执行步骤，返回页面结构')
+    p.add_argument('action', choices=('status', 'open', 'release', 'close', 'do'),
+                   help='身份浏览器是 ego 的任务空间。open：找回或建立并打开地址；release：真人完成后由看板取回控制，'
+                        '标签页保持打开、之后的运行直接沿用；close：结束任务空间；do：在本轮持有的身份浏览器上执行步骤，返回页面结构')
     p.add_argument('--identity', help='身份编号（open/release/close 缺省 default；status 缺省列出全部）')
-    p.add_argument('--headed', action='store_true', help='open：打开有界面的窗口并持有真人租约（真人登录、人机验证、二次验证）')
-    p.add_argument('--reset-crash', action='store_true', help='open：清除 crashed 状态并重新启动')
+    p.add_argument('--headed', action='store_true', help='open：把任务空间交给真人并持有真人租约（真人登录、人机验证、二次验证）')
     p.add_argument('--url', help='open：打开的地址（缺省为该检出的 Web 入口地址）')
     p.add_argument('--run', type=int, help='do：运行编号（缺省取 SOP_BOARD_RUN）')
-    p.add_argument('--steps', help='do：多步，JSON 数组的文件，- 表示标准输入；例 [["goto","https://…"],["click","e12"]]')
-    p.add_argument('--region', help='do：只返回这个区域的页面结构（选择器或页面结构里的引用）')
+    p.add_argument('--steps', help='do：多步，JSON 数组的文件，- 表示标准输入；例 [["goto","https://…"],["click","@12"]]')
+    p.add_argument('--region', help='do：只返回这个区域的页面结构（页面结构里的引用，例如 @12）')
     p.add_argument('--depth', type=int, help='do：页面结构只展开这么多层')
     p.add_argument('--shot', action='store_true', help='do：最后一步之后保存截图，供结果行引用')
     p.add_argument('--no-snapshot', action='store_true', help='do：不返回页面结构')
-    p.add_argument('--timeout', type=int, help='do：每一步的超时秒数（缺省 30）')
+    p.add_argument('--timeout', type=int, help='do：每一步的超时秒数（缺省 30，最多 300；一次调用最长 600 秒）')
     p.add_argument('step', nargs='*', help='do：`--` 之后写一步的子命令与参数')
     p.set_defaults(handler=cmd_browser)
 
@@ -1362,9 +1373,6 @@ def main(argv=None):
     if argv == ['--version']:
         print(version())
         return 0
-    if argv[0] == 'playwright':
-        from .playwright import command
-        return command(argv[1:])
     args = parser().parse_args(argv)
     if not getattr(args, 'handler', None):
         print(usage())

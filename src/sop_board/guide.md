@@ -6,12 +6,13 @@
 
 ```sh
 uv tool install <看板的本地检出或发行来源>
-sop-board skills install          # 把 sop-board、playwright-acceptance、regression-distill 链接到两个客户端
-sop-board browser install         # 固定版本的 Playwright 与 Chrome for Testing，装在 ~/.sop-board/runtime
+sop-board skills install          # 把 sop-board、regression-distill 链接到两个客户端
 sop-board init <项目> <仓库目录>... [--data <根目录>]
 ```
 
 询问开发者项目名称和全部 Git 仓库目录（可分散在任何位置）。init 逐个核对工作树根目录与 origin，全部合格才建立 `<根目录>/<项目>/`（缺省根目录 `~/.sop-board`），其中有 `project.json`、`config.yaml`、`board.sqlite3`。旧版数据目录直接拒绝，不迁移。本机状态格式为 8、业务记录仍为格式 7 或 8 时，按第 7 节原地升级业务记录库。本机操作者缺省取 `git config user.name`，需要时用 `sop-board operator set <姓名>` 设置一次，之后所有登记自动以它署名。
+
+有 Web 入口时另需 ego 浏览器（ego lite）：确认 `ego-browser` 在 PATH 上。每个 Web 身份对应 ego 的一份资料，资料只能由人在 ego 窗口里建立；请开发者建好，把资料名称写进身份的 `profile`。多个身份可以共用一份资料（共享 cookie 与缓存），各自有独立的任务空间。
 
 当前会话不能写数据目录时，Codex 用 `--add-dir <数据目录>`，Claude Code 用 `/add-dir <数据目录>`。
 
@@ -49,10 +50,9 @@ entries:
     observe: ["按同手册第 3 节核对页面与数据"]
     evidence: ["截图与请求记录"]
     isolation: "按同手册第 4 节"
-    identities: [{id: merchant, label: 商家, limits: {logins_per_day: 5}}]   # 可选：每个身份一份浏览器 profile；real: true 表示真实账号
+    identities: [{id: merchant, label: 商家, profile: shop-merchant, limits: {logins_per_day: 5}}]   # 可选：profile 是 ego 资料的名称或编号（可共用）；real: true 表示真实账号；不写 identities 时在入口上写 profile，供 default 身份
     spec_library: app:acceptance            # 可选：浏览器层守护 spec 与交互地图的仓内目录
     atlas: {repos: [app], languages: [zh]}  # 可选：交互地图
-    web_evidence: {video: true, trace: true}
 scenario_timeout: 900                     # 可选：停滞提醒（进行中的场景多久没有新裁决），1～86400 秒
 adapter:
   env: [python3, env.py]                    # 必填：按检出启动环境（相对数据目录的脚本）
@@ -116,8 +116,8 @@ sop-board note list
 
 ```sh
 sop-board serve <项目> [--lan]   # 守护进程：网页、按检出的环境、浏览器、无头会话
-sop-board stop|restart [项目]    # 停止看板；或换守护进程（浏览器、会话与进行中的运行保留，环境重新拉起）
-sop-board check                  # 配置、当前检出的环境就绪（列出没在运行的服务与缺失的入口地址，不算失败）、浏览器运行时
+sop-board stop|restart [项目]    # 停止看板；或换守护进程（ego 任务空间、会话与进行中的运行保留，环境重新拉起）
+sop-board check                  # 配置、当前检出的环境就绪（列出没在运行的服务与缺失的入口地址，不算失败）、ego 浏览器与身份声明的资料
 sop-board status
 ```
 

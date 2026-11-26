@@ -2,11 +2,20 @@
 title: "真人完成后用 browser release 交还浏览器，窗口不关"
 scope: ["self:src/sop_board/browsers.py", "self:src/sop_board/skills/**"]
 source: ["用户 blur-yin，2026-11-11，cw2 实际使用复盘的需求", "self:docs/design.md"]
-status: "accepted"
+status: "rejected"
 tags: ["浏览器", "真人登录", "人机验证", "交还", "browser close", "browser release"]
-verified: {"self": {"commit": "aa7649d6d20d6129db420c527fc9ba00453e8217", "date": "2026-11-13"}}
+verified: {"self": {"commit": "3234991a6f9850199fc69c631636146aee8f4cae", "date": "2026-11-26"}}
+related: ["decisions/2026-11-26-ego-identity-browser.md"]
 ---
 # 真人完成后用 browser release 交还浏览器，窗口不关
+
+> 已被取代（2026-11-26，已定决策 32）：身份浏览器改为 ego 的任务空间，没有进程与无头/有界面之分。`browser open --headed` 把任务空间交给使用者，`browser release` 由看板取回控制，标签页与登录保留；`browser close` 结束任务空间，资料里的 cookie 保留。“真人完成后 release、不关”的做法延续。现行做法见 decisions/2026-11-26-ego-identity-browser.md。
+
+## 理由
+
+ego 窗口总是有界面、不由看板启动，交还改为 ego 的控制权转移（handOff 与 takeOver/claim）；本条里关于浏览器进程、重启成无头与启动参数的部分不再适用。
+
+## 原决定（已取代）
 
 背景：原流程要求真人在 `browser open --headed` 的窗口里登录后运行 `browser close`，它结束浏览器进程；下一次运行再拉起无头浏览器。2026-11-10 cw2 的会话照做，用户问“你关了那我不白登录了？”。之后连续几轮：Cloudflare 对无头浏览器再次要求人机验证，有界面窗口里允许过的本地网络访问与证书例外也随进程消失；会话只好绕过 CLI，直接调用本机接口 `/local/browser/release` 只解除真人占用。另外，不带 `--headed` 的 `browser open` 会把运行中的有界面窗口重启成无头，会话用它“核对登录态”时又关掉了用户刚登录好的窗口。
 

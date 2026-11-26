@@ -2,7 +2,7 @@
 title: "未执行与受阻按性质划分：本机暂时不具备记未执行、不改变状态，意外故障或全队都不具备的能力记受阻"
 scope: ["self:src/sop_board/prompts/**", "self:src/sop_board/runs.py", "self:src/sop_board/skills/**", "self:docs/standard.md"]
 source: ["使用者 blur.yin，2026-11-12，docs/design.md 已定决策 22", "self:docs/standard.md", "self:docs/sop/run.yaml"]
-verified: {"self": {"commit": "13399114fecde952aaf0f5f505bacb0db3e17620", "date": "2026-11-12"}}
+verified: {"self": {"commit": "3234991a6f9850199fc69c631636146aee8f4cae", "date": "2026-11-26"}}
 guards: ["self:docs/sop/run.yaml#RUN-05-P01", "self:docs/sop/run.yaml#RUN-05-P02", "self:docs/sop/run.yaml#RUN-05-N01", "self:docs/sop/run.yaml#RUN-05-N02", "self:docs/sop/browser.yaml#BRW-06-N01"]
 tags: ["未执行", "not-executed", "受阻", "blocked", "等人处理", "缺凭据", "凭据变量", "本机未搭建", "服务异常退出", "人机验证", "真实账号登录", "入口缺口"]
 related: ["decisions/2026-11-12-environment-by-product.md", "decisions/2026-11-11-declared-test-accounts.md"]
@@ -15,7 +15,7 @@ related: ["decisions/2026-11-12-environment-by-product.md", "decisions/2026-11-1
 - **受阻**（`blocked`）：意外故障或全队都不具备的能力。服务或浏览器异常退出（附日志末尾并登记待人处理）；前置数据准备失败、证据丢失、运行作废；`browser may not be secure`；入口或观察能力还没建设（标准第 7 节的入口缺口）；需要停外部共享中间件或不可停服务的故障场景。
 - 独立复验（`--fix`）须完整执行，不接受未执行。
 
-这条口径写在标准第 1 节、提示词 run.md、`run prepare` 的 brief.md、playwright-acceptance（`notExecuted()`、转换脚本把 `未执行：` 开头的错误转成 not-executed）与 sop-board 技能里；改口径时一并改这几处。
+这条口径写在标准第 1 节、提示词 run.md、`run prepare` 的 brief.md 与 sop-board 技能（references/run.md、references/web.md）里；改口径时一并改这几处。已定决策 32 起浏览器异常退出改称浏览器不可用（ego 没有应答），仍记受阻；ego 把任务空间交给使用者等人处理（权限请求、人机验证）记未执行。
 
 ## 依据
 

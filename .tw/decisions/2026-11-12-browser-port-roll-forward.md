@@ -2,11 +2,19 @@
 title: "浏览器调试端口被占用时顺延到下一个空闲端口，就绪以 chrome.log 里本次的监听地址为准"
 scope: ["self:src/sop_board/browsers.py", "self:src/sop_board/runs.py", "self:src/sop_board/guards.py"]
 source: ["使用者 blur.yin，2026-11-12，docs/design.md 已定决策 24", "self:docs/design.md", "self:docs/sop/browser.yaml"]
-status: "accepted"
+status: "rejected"
 tags: ["浏览器", "调试端口", "端口占用", "顺延", "9401", "多个看板", "cw2", "browser status", "run.env", "PW_CDP_ENDPOINT", "PW_IDENTITIES", "default_port", "守护命令 browser"]
-related: ["decisions/2026-11-11-browser-handover.md", "decisions/2026-11-12-environment-by-product.md"]
+related: ["decisions/2026-11-26-ego-identity-browser.md", "decisions/2026-11-11-browser-handover.md", "decisions/2026-11-12-environment-by-product.md"]
 ---
 # 浏览器调试端口被占用时顺延到下一个空闲端口，就绪以 chrome.log 里本次的监听地址为准
+
+> 已被取代（2026-11-26，已定决策 32）：身份浏览器改为 ego 的任务空间，看板不开调试端口，`PW_CDP_ENDPOINT`、`PW_IDENTITIES` 与守护命令的 `browser:` 都已取消。现行做法见 decisions/2026-11-26-ego-identity-browser.md。
+
+## 理由
+
+ego 不开放 CDP，看板经 `ego-browser nodejs` 驱动任务空间，没有端口可以冲突。
+
+## 原决定（已取代）
 
 背景：身份浏览器的调试端口按 `9400 + 槽位×20 + 身份序号` 计算（已定决策 28 起改为 `9400 + 身份序号`，每个身份一个浏览器、各检出共用），不分项目和数据根目录，被占用时直接报错。使用者运行着 cw2 时，别的项目 main 检出上的 Web 场景都无法执行（9401 被 cw2 的浏览器占着），验收只能把这些步骤挪到 worktree 检出里做替代。
 

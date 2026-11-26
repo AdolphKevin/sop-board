@@ -2,11 +2,20 @@
 title: "看板重启保留并认回有界面浏览器"
 scope: ["self:src/sop_board/browsers.py", "self:docs/reference.md", "self:src/sop_board/skills/**"]
 source: ["self:docs/design.md", "用户确认，2026-11-13，已定决策 26"]
-status: "accepted"
+status: "rejected"
 tags: ["浏览器", "重启", "真人登录", "认回"]
-verified: {"self": {"commit": "411e5e3045d22f546f8dd0c013f5e3653eb39850", "date": "2026-11-13"}}
+verified: {"self": {"commit": "3234991a6f9850199fc69c631636146aee8f4cae", "date": "2026-11-26"}}
+related: ["decisions/2026-11-26-ego-identity-browser.md"]
 ---
 # 看板重启保留并认回有界面浏览器
+
+> 已被取代（2026-11-26，已定决策 32）：任务空间在 ego 里，看板停止与重启都不关闭它，之后按名字找回；没有进程认回、未认回（`browser-unrecovered`）与清缓存。`restart` 仍交接租约。现行做法见 decisions/2026-11-26-ego-identity-browser.md。
+
+## 理由
+
+看板不再启动浏览器进程，认回所需的 profile 锁、进程核对与端口核对都没有对象。
+
+## 原决定（已取代）
 
 产品决定以 docs/design.md 已定决策 26 为准。正常停止保留有界面窗口、输出保留清单；无头浏览器与环境仍停止。启动时只按本项目 profile 的进程锁核实本机进程、运行时可执行文件、完整 profile 参数、监听进程与调试应答，认回有界面窗口；核实属于本项目的无头进程结束，核对不通过的有界面窗口保留并登记未认回，进程已消失时忽略。
 

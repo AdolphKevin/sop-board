@@ -1,6 +1,6 @@
 # Flow Board 参考手册
 
-Flow Board（命令 `sop-board`）是在开发者本机运行的业务流程验收工具。场景写在产品仓库的 YAML 文件里，Agent 会话经 CLI 准备、执行、逐条裁决并提交；看板守护进程负责网页、按检出启停产品环境、Chrome for Testing 浏览器代理和本机无头会话。本手册只描述现行行为。验收口径以 [业务验收与质量改进标准](standard.md) 为准，搭建步骤见 `sop-board guide`，Web 驱动见 [playwright-acceptance.md](playwright-acceptance.md)。
+Flow Board（命令 `sop-board`）是在开发者本机运行的业务流程验收工具。场景写在产品仓库的 YAML 文件里，Agent 会话经 CLI 准备、执行、逐条裁决并提交；看板守护进程负责网页、按检出启停产品环境、ego 浏览器代理和本机无头会话。本手册只描述现行行为。验收口径以 [业务验收与质量改进标准](standard.md) 为准，搭建步骤见 `sop-board guide`，Web 操作见 §6。
 
 ## 1. 概念
 
@@ -83,19 +83,19 @@ Flow Board（命令 `sop-board`）是在开发者本机运行的业务流程验�
 
 ```sh
 uv tool install <sop-board 检出或包地址>
-sop-board skills install          # 把 sop-board、regression-distill、playwright-acceptance 链接到 ~/.agents/skills 与 ~/.claude/skills
+sop-board skills install          # 把 sop-board、regression-distill 链接到 ~/.agents/skills 与 ~/.claude/skills
 sop-board init <名称> <仓库目录>...
 # 多人共享时：config.yaml 写 shared_database，密码写在本机 config.yaml 的 password 或由 ~/.pgpass 提供，然后
 sop-board init <名称>             # 列出共享库里的产品，以 product-choice-required 结束
 sop-board init <名称> --join <ID> # 或 --new [--product <产品名称>]
 sop-board serve <名称>            # 另开终端或在会话中启动守护进程
-sop-board browser install         # 有 Web 入口时
 sop-board check
 ```
 
-- `skills install` 只更新本安装器拥有的链接（记录在各目录 `.sop-board-links.json`），其他来源的同名目录列出并跳过。
+- 有 Web 入口时先安装 ego 浏览器（ego lite），确认 `ego-browser` 在 PATH 上，并由人在 ego 窗口里为各身份建好资料（§6）。
+- `skills install` 只更新本安装器拥有的链接（记录在各目录 `.sop-board-links.json`），其他来源的同名目录列出并跳过；它建立过的、已不随包的 playwright-acceptance 链接一并移除。
 - `init`：每个目录须是 Git 工作树根目录、有可规范化的 origin、不能重复；数据目录 `<根目录>/<名称>` 不能已存在，也不能位于仓库内。名称以字母或数字开头，只含字母、数字、`.`、`_`、`-`，最长 64。别名取目录名小写化（不以字母开头时加 `r-`，重复时加 `-2`…）。写出 `project.json`（`{"format": "sop-board-project-6", "name": …}`，绑定产品后另有 `product: {id, name}`）与只含 `repos`、`identities` 的 `config.yaml`。对已登记的项目不写仓库目录时，`init <项目> [--join <ID> | --new [--product 名称]]` 列出或绑定共享库里的产品，见 §12。
-- 运行时根目录是 `SOP_BOARD_HOME`（缺省 `~/.sop-board`）；`--data` 指定项目所在的根目录。本机操作者文件 `~/.sop-board/operator` 与浏览器运行时 `~/.sop-board/runtime/` 也在这里。
+- 运行时根目录是 `SOP_BOARD_HOME`（缺省 `~/.sop-board`）；`--data` 指定项目所在的根目录。本机操作者文件 `~/.sop-board/operator` 也在这里。
 - 旧格式数据目录（含 `workspace.json` / `workspace.sqlite3`、`project.json` 格式不符、本机状态 `user_version` 不是 8）一律返回 `project-format`。只有本机状态格式过旧时才适用决策 28 的重建做法：移走 `board.sqlite3`（连同 `-wal`、`-shm`）后重新启动看板，留在旧文件里的本机业务记录不会带入新库。本机状态格式为 8、业务记录还在格式 7 的项目用 `database upgrade` 原地升级，见 §12。
 - 数据根目录（`SOP_BOARD_HOME` 或 `--data`）下另有 `machine.json`（本机标识与显示名，第一次需要时生成一次）与 `evidence/`（本机产出的证据文件，按 sha256 存放，不随项目数据目录重建而丢失）。共享库的搭建、产品的新建与加入见 §12。
 
@@ -125,14 +125,14 @@ sop-board check
 
 | 字段 | 说明 |
 | --- | --- |
-| `surface`、`operate`、`isolation` | 必填，非空文字。`surface: web` 走浏览器代理 |
+| `surface`、`operate`、`isolation` | 必填，非空文字。`surface: web` 走浏览器代理（§6） |
 | `observe`、`evidence` | 必填，非空文字数组 |
 | `address_env` | 入口地址的环境变量名，值来自 adapter 的 ready 行 |
 | `credential_env` | 凭据变量名数组。只写名称，取值从守护进程/会话环境读，输出与日志按取值脱敏 |
 | `probe` | 可选的非空 argv 数组，每个元素为非空字符串；相对数据目录执行，见下文 |
 | `probe_timeout` | 可选，须同时声明 `probe`；1～3600 的整数秒，缺省 10 |
-| `web_evidence` | 仅 Web，`{video: bool, trace: bool}`，缺省都开 |
-| `identities` | 仅 Web，身份数组：`id`（小写编号，不能是 `default`）、`label`（对应场景 actor）、`account_env?`、`code?`（`mailbox/backend/manual`，缺省 manual）、`limits?`（`logins_per_day`、`codes_per_hour`、`codes_per_day` 正整数）、`real?`（真实账号，只由人登录）。未声明时只有 `default` |
+| `identities` | 仅 Web，身份数组：`id`（小写编号，不能是 `default`）、`label`（对应场景 actor）、`profile?`（ego 资料的名称或编号，可与别的身份共用）、`account_env?`、`code?`（`mailbox/backend/manual`，缺省 manual）、`limits?`（`logins_per_day`、`codes_per_hour`、`codes_per_day` 正整数）、`real?`（真实账号，只由人登录）。未声明时只有 `default` |
+| `profile` | 仅用于没有声明 `identities` 的 Web 入口：`default` 身份的 ego 资料（名称或编号）。同一个身份在不同入口声明了不同资料时配置不合格；没有声明资料的身份不能取得浏览器（`browser-profile-missing`） |
 | `spec_library` | 仅 Web，`<别名>:<仓内目录>`，不能是仓库根或符号链接；交互地图放在其下 `atlas/` |
 | `atlas` | 仅 Web，`{repos: [别名…], languages?: [..]}`：地图可引用的前端仓库 |
 
@@ -187,18 +187,18 @@ sop-board check
 
 1. **配置**：config.yaml、技能与入口校验。
 2. **环境**：守护进程须在运行；在当前检出拉起 adapter.env 并等就绪。就绪以 adapter 输出就绪为准：没在运行的服务（`not_running`）与 ready 变量里缺失的入口地址（`missing_address_env`，入口名 → 变量名）只列出，不算失败，同时写在输出顶层。
-3. **浏览器运行时**：`~/.sop-board/runtime/runtime.json` 存在且可执行文件在。
+3. **ego 浏览器**：`ego-browser` 在 PATH 上且 ego 有应答；各 Web 身份都声明了资料，声明的资料在 ego 里都存在（缺的资料请使用者在 ego 窗口里建立）。合格时给出 `cli`、`version` 与身份 → 资料。
 
-有一项不合格时以业务失败退出（退出码 1），按通用约定另给 `error_code: check-failed` 与 `problems`（每个不合格项一条：配置问题逐条列出，环境写明没有就绪，运行时写明缺失与安装位置）；`steps` 照常给出三项的完整结果。
+有一项不合格时以业务失败退出（退出码 1），按通用约定另给 `error_code: check-failed` 与 `problems`（每个不合格项一条：配置问题逐条列出，环境写明没有就绪，ego 写明缺少命令、没有应答、缺的资料或没有声明资料的身份）；`steps` 照常给出三项的完整结果。
 
 ## 3. 守护进程与访问范围
 
-`sop-board serve [项目] [--port 8787] [--lan]` 在前台运行一个项目的守护进程，可在终端或 agent 会话中启动。它负责网页、各检出的 adapter 环境、浏览器代理、守护测试运行与无头会话启动器。启动时写 `<数据目录>/daemon.json`（pid、端口、URL、内网地址）与 `daemon.token`（权限 0600），清理上次遗留的环境进程组，认回有界面的浏览器、清理遗留的无头浏览器，保留核对不通过的有界面窗口、清空各检出的服务状态目录、认回或收尾遗留的启动；收到 SIGINT/SIGTERM 时停掉全部环境、无头浏览器和会话启动，输出保留的有界面浏览器后删除状态文件。同一项目已在运行时拒绝再启动。
+`sop-board serve [项目] [--port 8787] [--lan]` 在前台运行一个项目的守护进程，可在终端或 agent 会话中启动。它负责网页、各检出的 adapter 环境、浏览器代理、守护测试运行与无头会话启动器。启动时写 `<数据目录>/daemon.json`（pid、端口、URL、内网地址）与 `daemon.token`（权限 0600），清理上次遗留的环境进程组，清空浏览器租约（`restart` 交接下来的除外）、清空各检出的服务状态目录、认回或收尾遗留的启动；收到 SIGINT/SIGTERM 时停掉全部环境和会话启动，输出保留的任务空间后删除状态文件。ego 的任务空间不随看板停止，之后按名字找回。同一项目已在运行时拒绝再启动。
 
 停止与重启用命令（已定决策 28）：
 
-- `sop-board stop [项目]`：让守护进程按上面的规则正常停止，等它退出后输出保留的有界面窗口（身份、进程号、调试端口）。
-- `sop-board restart [项目]`：换一个守护进程，不打断进行中的工作。旧进程停掉全部环境后退出，不结束任何浏览器（有界面的和无头的）和启动的会话，浏览器租约与 prepared 的运行保持原样。新进程沿用原来的端口与 `--lan`，在后台运行，输出追加到 `<数据目录>/serve.log`；启动时认回这些浏览器（无头的只认回 restart 交接下来的）与会话，租约照旧有效，并重新拉起原来在运行的环境。命令等新进程就绪后返回，输出列出保留与认回的浏览器和会话，以及正在重新拉起的环境。
+- `sop-board stop [项目]`：让守护进程按上面的规则正常停止，等它退出后输出保留的任务空间（身份、任务空间编号、资料、持有者、最近一次交给的检出）。
+- `sop-board restart [项目]`：换一个守护进程，不打断进行中的工作。旧进程停掉全部环境后退出，不结束启动的会话，任务空间、浏览器租约与 prepared 的运行保持原样。新进程沿用原来的端口与 `--lan`，在后台运行，输出追加到 `<数据目录>/serve.log`；启动时接回交接下来的租约与会话，并重新拉起原来在运行的环境。命令等新进程就绪后返回，输出列出保留的任务空间、认回的会话，以及正在重新拉起的环境。
 - 重启期间 `daemon.json` 标明正在重启，CLI 等新进程就绪（最多 120 秒），不返回 `daemon-not-running`。环境重新就绪之前，每个 prepared 的运行记一条“环境随看板重启中断”（起止时间），提交时写进运行摘要的 `interruptions`。
 - 两条命令在守护进程没运行时都返回 `daemon-not-running`。`restart` 在 Codex 沙箱里（有 `CODEX_SANDBOX`）拒绝执行，提示在终端运行。
 
@@ -232,7 +232,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 
 通用约定：
 
-- 除 `status`（缺省文字，`--json` 输出 JSON）、`guide`、`playwright guide` 外，所有命令都输出 JSON，`--json` 可省。
+- 除 `status`（缺省文字，`--json` 输出 JSON）与 `guide` 外，所有命令都输出 JSON，`--json` 可省。
 - 退出码：0 成功；1 业务失败（`{"ok": false, "error_code", "problems": [{field, problem}]}`）；2 参数错误；`run wait` 超时为 3。
 - 大多数命令接受 `--project/-p`、`--data`、`--checkout/-c`。
 - 署名：登记自动用本机操作者（`~/.sop-board/operator`，否则 `git config user.name`）；支持 `--as <姓名>` 的命令可据实代署。没有操作者时要求先 `operator set`。`draft approve` 与处置登记只接受操作者本人署名。`draft confirm` 写已登记的同意人，三个入口均无 `--as`。
@@ -257,11 +257,10 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 | | `env stop\|start <服务> [--run N]` | 运行取 `--run`，其次 `SOP_BOARD_RUN`；本检出有多个 prepared 运行又没指明时返回 `run-ambiguous`。只在本检出有 prepared 运行时可用（`run-required`），且这套环境上只有这一个 prepared 运行（`env-shared`，列出其他运行）；有服务被停着时别的运行要用这套环境就排队。只对 `stoppable` 的服务；等状态变为已停止或运行中才返回（`service-timeout`），停启记进该运行（`service_events`），提交或放弃时自动恢复。已在目标状态时返回 `changed: false`，不记录。运行之外恢复环境用 `env restart` |
 | 备注 | `note add\|list\|edit\|confirm\|dispute\|remove` | 产品备注，见 §9 |
 | 临时改动 | `change add\|restore\|list [--run N]` | 运行中对测试对象的临时改动与恢复，见 §5 |
-| 浏览器 | `browser install` | 安装运行时与 CfT（不需要守护进程） |
-| | `browser status [--identity]` | 各身份浏览器：`port` 为实际调试端口（运行中的，或最近一次启动所用的）、`default_port` 为缺省端口、`alive`、`endpoint`（运行中时）、持有者、最近一次交给的检出（`last_checkout`）与崩溃记录；守护进程未运行时只给运行时信息 |
-| | `browser open [--identity] [--headed] [--reset-crash] [--url]` | 缺省身份 `default`；见 §6 |
-| | `browser release [--identity]` | 真人完成后交还：只释放真人租约，窗口保持打开，之后的运行沿用；见 §6 |
-| | `browser close [--identity]` | 结束浏览器并释放真人租约 |
+| 浏览器 | `browser status [--identity]` | `ego`（`cli`、`version`）、`ego_error` 与各身份：`profile`（声明的资料）、`space_name`、`space`（任务空间编号）、`ownership`（`agent` 或交给了真人）、`tabs`、`alive`、持有者、最近一次交给的检出（`last_checkout`）与不可用记录（`unavailable`）；守护进程未运行时只给 `ego` |
+| | `browser open [--identity] [--headed] [--url]` | 缺省身份 `default`；找回或建立任务空间并打开地址，`--headed` 交给真人并持有真人租约；见 §6 |
+| | `browser release [--identity]` | 真人完成后由看板取回控制：标签页与登录保留，真人租约解除，之后的运行沿用；见 §6 |
+| | `browser close [--identity]` | 结束任务空间并释放真人租约；资料里的 cookie 保留 |
 | | `browser do --identity <身份> [--steps <文件\|->] [--region R] [--depth N] [--shot] [--no-snapshot] [--timeout 秒] [-- <子命令> …]` | 在运行持有的身份浏览器上执行步骤，返回页面结构并留记录；见 §6 |
 | 执行 | `run prepare [--scope pending\|all\|键…] [--fix N] [--session S] [--identity I…] [--wait 秒] [--allow-open-fix]` | 见 §5；`--fix` 不能与 `--scope` 同用 |
 | | `run begin <键>… [--run N]` / `run verdict <键> [--run N] [--implementer X \| --implemented-by 操作者]` | 开始一组场景的计时 / 逐条裁决；见 §5 |
@@ -289,7 +288,6 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 | | `identity status`、`identity record --identity I --kind login\|code [--run N]` | |
 | | `attention list`、`attention add --kind K --text … [--scenario]... [--run]`、`attention resolve <编号> [--note]` | |
 | | `report [--file 文件] [--zip] [--out 目录]` | 见 §10 |
-| | `playwright guide\|convert` | Web 指引、Playwright JSON 报告转 results.jsonl |
 
 ## 5. 运行
 
@@ -326,13 +324,13 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 | `probes.jsonl` | 守护进程按次追加的探测记录，每行 `{source: "prepare"|"manual", at, probes}`；`probes` 同 §2。没有探测命令也可记 `undeclared` |
 | `progress.json` | 计时记录与本机裁决摘要，见本节“执行进度” |
 | `prepare.json` | 首次准备的输出原文，重复准备时原样返回（另加 `resumed: true`） |
-| `brief.md` | 速查卡：范围计数、入口证据与录制开关、缺失的入口地址、各服务的状态与业务说明及按服务判定未执行与受阻的规则、浏览器问题、前置数据规则、时间上限、排除的入口、点名命中的卡住项及相关的已解决说明 |
+| `brief.md` | 速查卡：范围计数、入口证据、缺失的入口地址、各服务的状态与业务说明及按服务判定未执行与受阻的规则、浏览器问题、前置数据规则、时间上限、排除的入口、点名命中的卡住项及相关的已解决说明 |
 | `services.json` | 准备时的环境状态、各服务（名称、业务说明、可停、状态，异常退出附日志与末尾）、`not_running`、`missing_address_env` |
 | `scenarios.yaml`、`pending.json` | 本轮场景（带 key、reason）与范围 |
 | `entries.json`、`repos.json` | 用到的入口与地址；检出仓库路径 |
 | `snapshot.json`、`product-files.json` | 准备时的快照与逐文件清单 |
-| `run.env` | 入口地址变量、`SOP_BOARD_RUN`、`SOP_BOARD_CHECKOUT`；有 Web 场景时另有 `PW_CDP_ENDPOINT`（default 身份或第一个身份）、`PW_IDENTITIES`（只列本运行持有的身份）、`PW_SCOPE`、`PW_SCENARIO_FILE`、`PW_OUT`、`PLAYWRIGHT_BROWSERS_PATH`、`PW_NODE_ROOT` |
-| `scope.json`、`identities.json`、`node_modules`（链接到运行时） | 仅 Web：Playwright 范围；各身份及其 CDP endpoint |
+| `run.env` | 入口地址变量、`SOP_BOARD_RUN`、`SOP_BOARD_CHECKOUT`；有 Web 场景或 `--with-identity` 时另有 `SOP_BOARD_IDENTITIES`（指向 `identities.json`），有交互地图时另有 `SOP_BOARD_ATLAS`（指向 `atlas.json`） |
+| `identities.json` | 仅 Web：`{entries: {<入口>: [{id, label, profile, space, problem, …身份声明的其余字段}]}}`，只列本运行持有的身份（没有声明身份的入口是 `default`）。`profile` 为 ego 资料名称，`space` 为任务空间编号；取得不了时 `problem` 写明原因（ego 不可用、资料不存在），这些身份的场景记受阻 |
 | `evidence/` | 证据放这里 |
 | `fixtures/` | `fixtures run/exec --run N` 的留痕 |
 
@@ -355,13 +353,13 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 | `note` | 可选文字或 null |
 | `reservation` | 仅 pass 可写，不超过 300 字的非空文字：预期都核对到了，但过程与场景写的不完全一样（换了入口或地址、有一项只能间接核对、重试后才成）。登记到 `results.reservation`，场景状态仍为通过 |
 | `gap` | 仅 blocked 且 `cause: precondition` 可写，不超过 300 字的非空文字：缺的对象或数据，用名词短语。登记到 `results.gap`，看板按原文归并 |
-| `executor`、`session` | `playwright convert` 写入的执行者信息，只作留痕；登记以当前负责执行的会话为准 |
+| `executor`、`session` | 执行者信息，只作留痕；登记以当前负责执行的会话为准 |
 
 按已定决策 22 的性质区分状态，再选类别。同一类别可能对应两种状态。历史未分类记录与人工标注不要求类别。
 
 | `cause` | 含义与选用例 |
 | --- | --- |
-| `environment` | 本机缺服务、服务被人为停着、缺凭据变量或准备时探测未通过记未执行；服务或浏览器异常退出、证据丢失、`browser may not be secure` 记受阻 |
+| `environment` | 本机缺服务、服务被人为停着、缺凭据变量或准备时探测未通过记未执行；服务异常退出、浏览器不可用、证据丢失、`browser may not be secure` 记受阻 |
 | `precondition` | 前置数据准备失败记受阻 |
 | `dependency` | 实际执行遇到意外的外部依赖故障记受阻；只在本机暂缺该依赖记未执行 |
 | `scenario` | 场景起点、操作或预期有疑义，因而无法裁决时记受阻 |
@@ -376,7 +374,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 
 - **开始**：`run begin` 接受一个或多个场景键，返回 `{ok, run, begun, progress, warnings}`，`begun` 按参数顺序列出 `{scenario, started_at, duplicate}`（重复的键只列一次）。先核对全部键：任何一条不在可执行范围、编号不唯一，或本轮已有通过或失败（`scenario-concluded`）时，整条命令拒绝，不开始任何一条。同时进行的场景数不限，每条各记开始时刻。同一会话对进行中的场景重复开始保留原时刻，`duplicate: true`；下一会话接手尚未完成的场景时重新计时。本机已有暂记裁决的场景可以重新开始，原暂记保留至下一次成功裁决。裁决未开始的场景可以成功，耗时为 null，不使用其他场景的起点；裁决一条只结束这一条的计时。
 - **裁决**：取该场景在 `results.jsonl` 的唯一完整行。单条裁决检查目标行的格式、重复及范围；其他场景的行留待各自裁决或提交核对。已有通过或失败时，先按下文的重复裁决规则处理。其余场景若在准备后被删除或指纹改变，标记为 `voided`、结束该条计时，暂记裁决随之作废。其余结果核对字段与证据。目标行缺失且文件内有无法读取场景键的坏行时，另外给出这些行的行号。校验错误返回 `result-invalid`，`problems` 附文件、场景键、行号（缺行时为 null）、字段和问题。结果行明确为未执行而本次是修复复验时以同一错误拒绝。
-- **浏览器崩溃**：租约期间场景所用的身份浏览器异常退出时，已写行且状态非 pass 的场景按 `blocked`、`cause: environment` 暂记，finding 写明时间、退出信号或退出码（无法取得时说明）和日志线索，有崩溃报告时一并给出；共享与内网显示遵循 §10 的脱敏。先核对提交行与证据。已登记的结论保留，本机浏览器崩溃的运维记录照常登记。
+- **浏览器不可用**：租约期间 `browser do` 遇到 ego 没有应答或脚本失败（§6）时，该身份已写行且状态非 pass 的场景按 `blocked`、`cause: environment` 暂记，finding 写“ego 浏览器 <时间> 不可用：<原因>”；共享与内网显示遵循 §10 的脱敏。先核对提交行与证据。已登记的结论保留，“浏览器不可用”待人处理照常登记。
 - **通过与失败**：证据按内容摘要入本机证据目录，运行记录、结果、证据索引与漏检（§7）在同一业务事务内登记。结论从此在本轮固定。对同一规范化结果行重试返回成功、`duplicate: true` 与原结果编号，即使后来场景指纹或原证据文件发生变化；对同一场景提交不同内容的裁决返回 `scenario-concluded`，提示用之后的运行或人工标注登记新结论。数据库连接、认证、版本或事务失败时，原有记录及当前计时保留，使用原结果与证据重试。数据库已登记但本机摘要未写完时，以数据库登记为准，补齐本机摘要。
 - **受阻、跳过和未执行**：把校验后的裁决、结果行及执行者记到 `progress.json`，进度立即可读。业务记录库、场景状态、待人处理和连续次数都等到 `run submit` 时更新。运行仍为 prepared 时可重新开始并裁决；新的非结论覆盖原暂记，新的通过或失败按上条登记。同一会话在同一次计时内重复提交同一暂记行且校验后的裁决相同时返回 `duplicate: true`。准备时因入口探测排除的场景仍按“准备”一节直接登记未执行。
 - **快照与停服记录**：业务运行按机器标识、本机库标识、本机运行编号唯一，使用准备快照。逐文件比较准备时与裁决时的快照，将改动路径记为该条的 `product_changed`。根据实际执行时间与停启区间判断执行时哪些服务已停；登记结论时把已发生的事件一并写入 `work.services`，提交时汇总全部事件。
@@ -399,7 +397,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 
 1. 核对文件中完整行的 JSON 结构、范围与重复项；文件缺失允许按没有结果行处理。末尾无换行且不能解析的那一行视为中断残行，列入 `ignored_partial_line`（从 1 起的行号，未发生时为 null），原文件保留。已登记的结论沿用原记录，本机暂记沿用已校验的内容和执行者；仅编辑 JSONL 不改变这些裁决。逐条重查拟登记的暂记裁决的指纹及证据（文件仍存在且内容与裁决时一致），并按裁决规则核对尚未裁决的完整行。任何校验失败，保持 prepared，现有结论和本机暂记保留，本次补登整批均不写入。
 2. 一次业务事务登记仍待提交的裁决及尚未裁决的完整行，汇总已登记的结论和本次新增项。受阻、跳过写入 `results`，未执行写入运行摘要，自动待人处理和连续次数按 §9 更新。没有裁决也无完整行的可执行场景列入 `unadjudicated`；准备后被删除或修改且尚未登记的场景列入 `voided`。两个字段都是按场景键排序的数组。已登记的结论保留原指纹。修复复验若还有未裁决或作废场景，返回 `fix-validation-required`，保持 prepared；全部裁决后沿用独立复验规则汇总修复状态。
-3. 更新本机状态、释放浏览器租约、恢复尚停着的服务并记 `restore`（守护进程未运行时只撤回停止请求）。输出与运行摘要含 `recorded, voided, not_executed, unadjudicated, product_changed, browser_crashes, independence, submitted_by, sessions, progress`。`product_changed` 汇总裁决时已记录的路径及准备到提交时检测到的变化，去重排序。原有 `restored, crashed_services, service_events, services_problem, interruptions` 按实际情况输出：服务事件含服务、操作、成否、操作者、时间、说明及事件期间执行的场景；`during_run` 表明准备时服务还未异常退出。
+3. 更新本机状态、释放浏览器租约、恢复尚停着的服务并记 `restore`（守护进程未运行时只撤回停止请求）。输出与运行摘要含 `recorded, voided, not_executed, unadjudicated, product_changed, browser_crashes`（租约期间浏览器不可用的身份）`, independence, submitted_by, sessions, progress`。`product_changed` 汇总裁决时已记录的路径及准备到提交时检测到的变化，去重排序。原有 `restored, crashed_services, service_events, services_problem, interruptions` 按实际情况输出：服务事件含服务、操作、成否、操作者、时间、说明及事件期间执行的场景；`during_run` 表明准备时服务还未异常退出。
 4. 业务事务失败时保持 prepared，结论可查、暂记仍在本机；恢复后原样重试。若业务结束已提交、本机收尾未完成，重试只补做本机收尾（`resubmitted: true`）。
 
 `recorded` 每项 `{scenario, status, result, cause, suspect_defect, finding?, note?, reservation?, gap?}`：`cause` 只有受阻有值，其余为 null；`suspect_defect` 为布尔；有原因时带 `finding`；非空 note 原文随清单返回。 `run wait --run N` 的 `result.recorded` 与 `run wait --launch N` 的 `results[].result.recorded` 返回同一清单（含放弃前已登记的项）。
@@ -434,7 +432,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 - `run launch` 的 `--runner` 只接受小写 `codex`、`claude`；`--model` 须是去掉首尾空白后非空的单行文字，`--effort` 取配置允许的 `low|medium|high|xhigh|max`。两项都只可与 `--runner` 同用。参数不合格以 `invalid-arguments`、退出码 2 返回，不启动会话。模型名及该客户端支持的强度由被启动的客户端核对；启动后的错误走现有启动失败路径。
 - 启动配置先整段取 `agents.run`，没有再取 `agents.default`，仍无配置则用 Codex。省略新参数时沿用该配置；显式代理相同则继承该段省略的模型、强度及原有附加参数；切换代理时只用所选代理的内置缺省及本次明确给出的值，旧代理的模型、强度和附加参数不带过去。明确给出的模型、强度优先于配置并实际传给所选客户端，包括优先于附加参数里的同一选项。`attempts.json` 的每次新尝试及本机 `launch status`、`run wait` 的 `attempts[]` 均给出 `runner, model, effort`（未传给客户端的模型和强度为 null；旧尝试可缺字段）；同一次启动接续沿用首次生效的设置，即使配置已改。只影响本次 `run launch`，不写回 `agents`。
 - 工作目录是该检出的场景仓库；提示词 `<数据目录>/launches/<编号>/output.prompt.md`（目录被占用时顺延后缀）。执行提示词先运行 `run prepare`，逐条开始、裁决，再提交；所需真人操作以类别 `human` 的裁决交回。沉淀提示词使用 `distill prepare` 及其后续流程。日志为同目录 `output.jsonl`（实际位置取启动记录的 `log`）。
-- 注入 `SOP_BOARD_LAUNCH`、`SOP_BOARD_CHECKOUT`、`SOP_BOARD_IMPLEMENTER?`。Claude：启动器生成 UUID 作为 `--session-id` 并注入 `SOP_BOARD_SESSION`，缺省参数 `--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep`。Codex：`codex exec --json -s workspace-write -c sandbox_workspace_write.network_access=true --skip-git-repo-check -C <目录>`，会话编号取日志中的 `thread.started`。两者都 `--add-dir` 项目数据目录与数据根目录下的 `evidence` 目录，路径先解析为真实路径；浏览器运行时只读使用。
+- 注入 `SOP_BOARD_LAUNCH`、`SOP_BOARD_CHECKOUT`、`SOP_BOARD_IMPLEMENTER?`。Claude：启动器生成 UUID 作为 `--session-id` 并注入 `SOP_BOARD_SESSION`，缺省参数 `--permission-mode acceptEdits --allowedTools Bash Read Write Edit Glob Grep`。Codex：`codex exec --json -s workspace-write -c sandbox_workspace_write.network_access=true --skip-git-repo-check -C <目录>`，会话编号取日志中的 `thread.started`。两者都 `--add-dir` 项目数据目录与数据根目录下的 `evidence` 目录，路径先解析为真实路径。
 - 状态 `running` → `exited`（退出码 0）/`failed`/`stopped`。启动记录与其会话编号就是独立执行的证据；运行通过 `SOP_BOARD_LAUNCH` 关联启动。
 - **启动预检**：完成范围、启动占用与修复准入检查后，当前检出环境已经就绪时对冻结候选范围的入口探测一次，不拉起或切换环境。全部不健康（或需排除任一修复复验场景）时返回 `entry-unhealthy`，不建启动记录、不起会话；部分不健康时在启动输出的 `launch.probes`、`launch.probe_skipped` 与提示词列出预检情况，保留原候选范围交给 prepare，后者以新探测结果决定排除与登记。当前环境未就绪时跳过启动预检（两数组为空），等待 prepare 按常规拉起后探测。启动目录的 `preflight.json` 保存这两数组。
 - **续跑**（仅 `run`）：一个会话结束后，只要它在同一次启动关联的 prepared 运行中新裁决了至少一条，且仍有未裁决的可执行场景，守护进程就在同次启动下续跑。退出码为 0、非零或重启后无法取得均使用这项判定。新登记的结论和新写入的本机暂记都算进展；同一会话对同一场景至多计一次。重复提交同一裁决、只改写结果行、准备时探测自动排除及仅作废场景均不算进展。按实际进行新裁决的会话归属。另有一种情况也接续：首个会话以非零退出码结束、没有任何新裁决，且这次启动没有已提交的运行（例如模型接口被拒、会话刚起来就中断）时，接续一次；接续的会话再次运行准备命令，已有 prepared 运行时取回它，没有时准备新的运行。第二个会话起仍只按有无进展判断。
@@ -443,25 +441,35 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 - **收尾**：没有进展、该启动的所有关联运行都已裁决完却仍有未提交、续跑用满或发起失败时，采用现行结束分类（正常退出为 `exited`，非零或发起失败为 `failed`）。有关联 prepared 运行则按放弃处理：释放身份、恢复服务，保留已登记结论和准备时的探测登记；暂记裁决及其证据保留在运行目录，见“提交规则”。本机 `local_work.result` 记 `abandoned_by: "sop-board"`、`launch`。为失败的启动或有未提交运行的正常退出按启动登记一条环境问题，署名 `sop-board`；`work` 取第一条关联运行编号，文字列出启动号、结束原因、各次退出码、全部相关运行与涉及场景、日志末尾一行（最多 300 字）；对本机暂记项逐条列场景键、裁决状态、类别（跳过时为空）与原因。没有运行时写明。遮蔽本机路径与凭据，完整日志经产出机器的 `launch status` 查看。已提交或由别人放弃的运行不参与收尾。先写退出信息与本机放弃，再登记待人处理；业务库失败不妨碍释放资源，失败原因写入看板日志与启动 problem，下次启动补做尚未完成的收尾。同一启动的收尾可重试，已成功的待人处理不重复登记。收尾进行中 `launch status` 带 `finishing: true`，`run wait` 等本次收尾尝试完成再返回。被 `launch stop` 停止的启动不自动放弃，运行仍由操作者决定如何收尾。
 - 会话输出由随会话存活的转写进程遮蔽后写进日志，不经守护进程；遮蔽范围不变（已保存的共享库密码）。看板 `restart` 时会话继续运行，新守护进程按进程号与命令行认回，用零信号检查存活；取不到退出码时仍判定有无进展；不续跑时，产出了运行或沉淀记 `exited`，否则按 `no-work` 处理。`stop` 与 SIGTERM 照旧结束会话。
 - 会话准备运行时按提示词带 `--wait`，环境或身份被占着时排队（§5）。
-- `run launch` 在启动前与 `run prepare` 共用范围检查；范围不合格不产生启动记录。指定文件不合格时返回 `scenario-file-invalid`，附文件、字段及行号。`pending`/`all` 只从合格文件选场景，不因其他文件不合格拒绝；prepare 输出及 launch 输出的 `launch` 对象附 `invalid_files`（文件、字段、行号），brief.md 的“未纳入的不合格文件”要求执行会话转述。选出范围为空仍返回 `nothing-to-run`，problems 同时列出不合格文件。交给客户端的目录解析为真实路径；浏览器运行时只读，不授予写权限。
+- `run launch` 在启动前与 `run prepare` 共用范围检查；范围不合格不产生启动记录。指定文件不合格时返回 `scenario-file-invalid`，附文件、字段及行号。`pending`/`all` 只从合格文件选场景，不因其他文件不合格拒绝；prepare 输出及 launch 输出的 `launch` 对象附 `invalid_files`（文件、字段、行号），brief.md 的“未纳入的不合格文件”要求执行会话转述。选出范围为空仍返回 `nothing-to-run`，problems 同时列出不合格文件。交给客户端的目录解析为真实路径。
 - `run wait` 每 2 秒轮询，结束时输出启动状态及其运行结果。会话正常退出（`exited`）却没有产生运行或沉淀时，启动公开状态为 `no-work`（未产生运行），本机输出附 `log_tail`；wait 返回 `launch-no-work`、退出码 1。失败的启动保持 `failed`，本机同样附 `log_tail`，wait 返回 `launch-failed`、退出码 1。`exited` 关联工作中存在 `prepared` 或 `abandoned` 时，输出 `unsubmitted` 列出工作编号、类型、状态，problem 写明未提交或已放弃，本机附日志末尾；wait 返回 `launch-unsubmitted`、退出码 1。`failed` 有这些工作时同样列明，错误码仍为 `launch-failed`。`run` 类型的启动按上面的“收尾”自动放弃 prepared 的运行，`unsubmitted` 中这些运行的状态为 `abandoned`，problem 写明“已由看板放弃”和待人处理编号（登记出错则给出原因）；已登记的裁决在各运行的 `result` 内照常返回。沉淀启动照旧不自动放弃或提交。其余已结束情况返回成功。
 
 ## 6. 浏览器代理
 
-- **运行时**：`browser install` 把随包 `package.json`/`package-lock.json`（固定 `@playwright/test` 1.64.1）复制到 `~/.sop-board/runtime/`，`npm ci` 后以 `PLAYWRIGHT_BROWSERS_PATH=<runtime>/browsers` 执行 `playwright install --no-shell chromium ffmpeg`，把 Playwright 版本、CfT 修订号与版本、可执行文件路径写入 `runtime.json`。需要 Node ≥ 20 与 npm。不读写共享的 ms-playwright 缓存，不安装 WebKit/Firefox/headless shell。
-- **启动**：只有守护进程启动浏览器，执行者只经 CDP 连接，不自己启动或安装。每个身份一个 CfT，各检出共用（已定决策 28）：`--user-data-dir=<数据目录>/browsers/<身份>/profile --remote-debugging-port=<端口> --no-first-run --no-default-browser-check --use-mock-keychain`，缺省加 `--headless=new`，不加 `--enable-automation`；输出写同目录 `chrome.log`。`/json/version` 15 秒内有应答才算就绪。
-- **端口**：缺省端口 `9400 + 身份序号`（已定决策 28 起不含槽位），不分项目和数据根目录。序号：`default` 为 0，其后按各 Web 入口声明顺序。缺省端口被别的进程占用（127.0.0.1 上有进程监听或绑定不上）时顺延到下一个空闲端口，不报错，不结束、不连接占用者；到 65535 都找不到才报错。实际端口记在 `browser_instances.port`，`browser status` 显示它（另给 `default_port`），`run.env` 的 `PW_CDP_ENDPOINT` 与 `PW_IDENTITIES` 里各身份的 `endpoint` 指向它；守护命令声明 `browser:` 时同样。就绪须确认 `/json/version` 应答的是本次启动的浏览器（`chrome.log` 里本次的监听行为 `127.0.0.1:<端口>` 且浏览器标识一致；没有监听行时用 lsof 核对监听进程）：探测之后端口才被别人占去时 CfT 会改在 `[::1]` 上监听，这时结束这次启动、从下一个端口再找。浏览器运行期间端口不变；下一次启动重新从缺省端口找起。（已定决策 24）
-- **看板停止与重启**：正常停止保留有界面浏览器的进程、窗口与页面，输出检出、身份、进程号和调试端口；无头浏览器与环境照旧停止。启动时逐个读取 profile 的 `SingletonLock`，核实本机进程仍在、命令行的可执行文件是运行时登记的 CfT、`--user-data-dir` 完整匹配这个 profile，从命令行取模式与调试端口。有界面窗口在后台最多用 15 秒反复核对，每次核对后等待最多 0.2 秒再试；该身份的租约和打开请求等待核对结束，期间不另起浏览器。端口监听者正是该进程且 `/json/version` 有应答时认回；lsof 无输出或不可用时，改用 chrome.log 最后一条 DevTools 监听行的端口和浏览器标识核对调试应答。lsof 明确返回其他监听者时不请求该端口。核对始终不通过时保留进程，状态为未认回（`unrecovered`），status 带进程号与 `reason`，不提供 endpoint。租约、`run prepare` 与 `browser open` 返回 `browser-unrecovered`，包含原因及恢复应答后重试、或用 `browser close --identity <身份>` 结束窗口这两条出路。下一次请求会重新核对，通过即沿用原进程与端口；`browser close` 可以结束未认回的窗口，看板停止仍保留它。认回后沿用原端口并释放旧租约，`started_at` 为进程实际启动时间。核实属于该 profile 的无头浏览器结束并清理；锁指向的进程已消失时忽略，不登记新崩溃。经 `restart` 交接时不同：无头浏览器也认回，租约不释放（已定决策 28）。数据库重建时按 profile 所在的身份登记实例。认回的进程每秒用零信号检查存活，每五秒至多一次按启动时间和命令行核对身份，发信号前强制重核，无法取得退出信号时写“已退出（取不到退出信号）”，崩溃处理与普通实例相同；`browser close` 同样结束认回的进程。运行时登记缺失、锁或进程身份不符时不操作该进程。（已定决策 26）
-- **租约**（`browser_instances.holder`）：持有者 `run:<编号>`、`retest:<检出>`、`distill:<检出>` 或 `human`。身份租约整机独占，同一身份同一时刻只有一个持有者（已定决策 28）。别的持有者占用时返回 `browser-busy`（`run prepare` 带 `--wait` 时排队，§5）。交给与上一次不同检出的持有者之前，经 CDP 的 `Network.clearBrowserCache` 清空 HTTP 缓存，cookie、本地存储与登录保留；`browser_instances` 记下最近一次交给的检出（`browser status` 的 `last_checkout`）。状态 crashed 时返回 `browser-crashed`；启动即退出不抛错，问题写进 brief.md，相关场景应记受阻。运行提交或放弃时释放。
-- **真人登录与交还**：`browser open --identity X --headed` 以有界面窗口打开（缺省地址为该检出第一个 Web 入口的地址），并持有 `human` 租约。不带 `--url` 时先确保有环境提供这个地址：该检出的环境没在运行就先拉起并等就绪（同 `env up`）；各检出共用端口（`port_step` 为 0）而环境正由别的检出运行时直接用它的地址、不切换，窗口记在那个检出名下；共用端口、没有环境在运行、别的检出有 prepared 运行时返回 `env-busy`。先核对身份，`browser-busy`、`browser-crashed` 在拉起环境之前返回；拉起失败返回环境的错误，不开窗口。输出另有 `url`（打开的地址）与 `environment`（`checkout`、`started` 是否刚拉起）；带 `--url`、不带 `--headed`，或项目没有 `adapter.env` 或带地址变量的 Web 入口时不碰环境，`environment` 为 null，没有地址时打开空白页。窗口已在运行时只取得租约，不重启，正在运行的无头浏览器则重启为有界面窗口（profile 不变）。用户在窗口里登录、完成人机验证或二次验证后，`browser release --identity X` 交还：只释放 `human` 租约，进程、窗口与页面保持运行，下一次取得租约的运行直接沿用这个窗口，不重启；身份被运行持有时返回 `browser-busy`。不带 `--headed` 的 `browser open` 遇到运行中的有界面窗口时沿用它，不取得租约。`browser close` 结束浏览器并释放租约，之后的运行重新以无头启动。出现 “browser may not be secure” 时停止，该身份的场景记受阻；不回退到日常 Chrome，不改 UA 或参数绕过。
-- **崩溃**：监视线程等待进程退出。非主动停止的退出记录退出码、信号名、日志路径与启动后写出的 `~/Library/Logs/DiagnosticReports/Google Chrome for Testing*.ips`，并登记一条“浏览器崩溃”待人处理。租约期间不自动重启，下次取得租约时再启动。30 分钟内异常退出两次进入 `crashed`，须人运行 `browser open --identity X --reset-crash`。
-- **经看板操作**（已定决策 31 第二段）：`browser do --identity <身份> [--run N] [--steps <文件|->] [--region <选择器或引用>] [--depth N] [--shot] [--no-snapshot] [--timeout 秒] [-- <子命令> [参数…]]` 在运行持有的身份浏览器上执行步骤。运行编号取 `--run`，其次 `SOP_BOARD_RUN`；运行须为 prepared 且持有该身份的租约，否则返回 `browser-not-held`；浏览器没在运行返回 `browser-not-running`。
-  - 步骤：一步是随包 Playwright 的 `playwright-cli` 子命令与参数。一步写在 `--` 之后；多步用 `--steps` 给 JSON 数组（每步是字符串数组，至多 50 步），二者取一。会话与浏览器的生命周期、清空存储由看板管理，`open, attach, close, detach, delete-data, list, close-all, kill-all, install, install-browser, state-load, cookie-clear, localstorage-clear, sessionstorage-clear, show` 与以 `-` 开头的子命令返回 `step-not-allowed`。各步按顺序执行，某步失败（驱动报错或超过 `--timeout`，缺省 30、上限 3600 秒）即停，其后不执行。
-  - 执行：一次调用的全部步骤、结尾的页面结构与截图在同一个驱动进程里依次完成，不逐条另起进程；命令本身只读取守护进程地址，不校验整份配置、不打开数据库。驱动进程整体超时返回 `browser-step-timeout`，没有返回结果返回 `browser-driver-failed`。
-  - 会话：守护进程为每个身份持有一个驱动会话，首次使用、浏览器重启或持有者变化时重新接入（接入失败返回 `browser-attach-failed`），其余调用沿用当前标签页。执行会话不接入、不保管连接。
-  - 输出：`{ok, run, identity, attached, tabs, steps, failed, skipped, page, snapshot, screenshot, in_progress, warnings}`。`steps` 每项 `{n, command, ok, duration_ms, output}`，`n` 在本运行内从 1 递增；`output` 是该步的结果或错误原文，`snapshot` 步为页面结构，超过 20000 字符时截断并另存 `output_file`。`failed` 为失败的步号或 null，`skipped` 为没执行的步数。`attached` 为真时 `tabs` 列出标签页。最后一步之后取页面结构：`snapshot` 为 `{text, file, truncated}`，可用 `--region`、`--depth` 裁剪，`--no-snapshot` 时为 null；`page` 含 `url`。`--shot` 另存截图。`in_progress` 是调用时进行中的场景，`warnings` 同 §5 的停滞提醒。
-  - 记录：每一步追加到运行目录 `steps.jsonl`：`{n, at, identity, command, ok, duration_ms, url, scenarios}`，失败时带 `error`；这次调用的页面结构与截图存为 `steps/<n>.yml`、`steps/<n>.png`（n 为最后一步），并记在该步的 `snapshot`、`screenshot`。命令与错误文字中的凭据取值先遮蔽。
-  - 运行阶段不再生成 spec、录屏与 trace；`web_evidence` 的两个开关只用于沉淀出的浏览器层守护。
+身份浏览器是 ego 浏览器（ego lite）里的任务空间（已定决策 32）。看板不安装、不启动浏览器，不开调试端口；执行者只经 `browser do` 操作，不连接浏览器。
+
+- **ego**：需要 `ego-browser` 命令在 PATH 上，否则返回 `ego-missing`。ego 窗口总是有界面，没有无头模式。
+- **资料与任务空间**：身份的 `profile`（没有声明身份的 Web 入口写在入口上，供 `default`）是 ego 资料的名称或编号。资料只能由人在 ego 窗口里建立：资料选择器的“添加”打开的是浏览器自己的对话框，脚本操作不了。多个身份可以共用一份资料，cookie 与 HTTP 缓存随资料共享，任务空间各自独立。看板按名字 `sop-board <项目> <身份>` 为每个身份找回或建立一个任务空间，建在声明的资料上，各检出共用（已定决策 28）。身份没有声明资料返回 `browser-profile-missing`（HTTP 422）；声明的资料在 ego 里不存在时，错误列出现有资料，请使用者在 ego 窗口里建立；同名任务空间建在别的资料上时，先 `browser close` 结束它。
+- **驱动**：每次操作经 `ego-browser nodejs --session <会话> --timeout-ms <毫秒>` 运行随包的 `assets/ego-driver.js`：请求以 base64 JSON 填进脚本，结果是脚本最后一个表达式的一行 JSON。会话按项目与身份命名（`sopb-<项目>-<身份>`），每个身份一个；同一身份的操作在守护进程里串行。找回、交还、关闭一次上限 60 秒，打开 120 秒，脚本一次最长 600 秒。ego 没有在时限内返回或没有返回结果时，按浏览器不可用处理。
+- **记录**（`browser_instances`，表结构沿用）：`port` 记任务空间编号（0 表示还没有），`profile` 记 ego 资料编号，`state` 为 `ready`（找回或建立过）或 `exited`（`browser close` 结束了它），`last_checkout` 为最近一次交给的检出，`crashes` 为 30 分钟内的不可用记录（时间、持有者、原因）。
+- **租约**（`browser_instances.holder`）：持有者 `run:<编号>` 或 `human`。身份租约整机独占，同一身份同一时刻只有一个持有者（已定决策 28）。别的持有者占用，或任务空间的控制在真人那里（ego 已交给使用者）时返回 `browser-busy`（`run prepare` 带 `--wait` 时排队，§5），本次已取得的身份一并交还。取得租约时找回或建立任务空间，新建时打开该检出第一个 Web 入口的地址；交给与上一次不同检出的持有者时，绕过缓存重新载入任务空间里已打开的 http(s) 页面，不清整份资料的缓存（会波及共用资料的其他身份与使用者自己的标签页）。ego 不可用、资料不存在时不拒绝准备，问题写进 `identities.json` 的 `problem` 与 brief.md 的“浏览器问题”，这些身份的场景记受阻。运行提交或放弃时释放。
+- **真人登录与交还**：`browser open --identity X --headed` 找回或建立任务空间、打开地址（缺省为该检出第一个 Web 入口的地址），把任务空间交给使用者（ego 的 handOff）并持有 `human` 租约；任务空间已在真人手里时只取得租约。不带 `--url` 时先确保有环境提供这个地址：该检出的环境没在运行就先拉起并等就绪（同 `env up`）；各检出共用端口（`port_step` 为 0）而环境正由别的检出运行时直接用它的地址、不切换，记在那个检出名下；共用端口、没有环境在运行、别的检出有 prepared 运行时返回 `env-busy`。先核对身份，被运行持有时 `browser-busy` 在拉起环境之前返回；拉起失败返回环境的错误，不打开。输出另有 `url`（打开的地址）与 `environment`（`checkout`、`started` 是否刚拉起）；带 `--url`、不带 `--headed`，或项目没有 `adapter.env` 或带地址变量的 Web 入口时不碰环境，`environment` 为 null。不带 `--headed` 的 `browser open` 只找回或建立任务空间并打开地址，不交给真人、不取得租约。用户在 ego 窗口里登录、完成人机验证或二次验证、允许浏览器权限后，`browser release --identity X` 由看板取回控制（ego 的 takeOver 或 claim）：标签页与登录保留，真人租约解除，下一次取得租约的运行直接沿用。ego 在运行中途自己把任务空间交给使用者时（浏览器权限请求、人机验证），处理后同样 `browser release`；身份被运行持有时运行的租约不变，运行接着用。`browser close` 结束任务空间：看板打开的标签页关闭，资料里的 cookie 保留，只存在标签页里的登录随之结束；被运行持有时返回 `browser-busy`；任务空间里还有使用者自己的标签页时 ego 不关闭它，输出 `note` 写明。出现 “browser may not be secure” 时停止，该身份的场景记受阻；不回退到日常 Chrome，不改 UA 或参数绕过。
+- **浏览器权限**：脚本不能预先授予浏览器权限。页面请求本地网络访问（例如 Shopify 后台的内嵌应用加载 `https://localhost` 上的前端）等权限时，ego 把任务空间交给使用者；人在 ego 窗口里允许一次，权限按资料 × 来源保留，之后 `browser release`。
+- **看板停止与重启**：任务空间在 ego 里，看板停止与重启都不关闭它，之后按名字找回；启动时清空租约，`restart` 交接下来的租约照旧有效（已定决策 28）。
+- **不可用**：`browser do` 时 ego 没有应答或脚本失败，返回 `browser-unavailable`，在 `crashes` 记一条（持有者为该运行）并登记待人处理“浏览器不可用”；提交时该身份的 Web 场景记受阻（§5）。`browser open`、`release`、`close` 遇到同样情况也返回 `browser-unavailable`。
+- **经看板操作**（已定决策 31 第二段）：`browser do --identity <身份> [--run N] [--steps <文件|->] [--region <引用>] [--depth N] [--shot] [--no-snapshot] [--timeout 秒] [-- <子命令> [参数…]]` 在运行持有的身份浏览器上执行步骤。运行编号取 `--run`，其次 `SOP_BOARD_RUN`；运行须为 prepared 且持有该身份的租约，否则返回 `browser-not-held`（HTTP 409）。
+  - 步骤：一步写在 `--` 之后；多步用 `--steps` 给 JSON 数组（每步是字符串数组，至多 50 步），二者取一。子命令只认下面这些，其余返回 `step-not-allowed`（任务空间的生命周期与清空存储由看板管理）：
+    - 导航：`goto <地址>`、`reload`、`go-back`、`go-forward`；
+    - 操作：`click <目标> [--button=right|middle]`、`dblclick <目标>`、`hover <目标>`、`fill <目标> <文字> [--submit]`（先清空再填，`--submit` 再按 Enter）、`type <文字> [--submit]`（向当前焦点输入）、`press <按键>`、`select <目标> <值或文字>…`、`upload <文件输入> <文件>…`（相对路径按运行目录的 `steps/` 解析）、`drag <起点> <终点>`；
+    - 等待：`wait-for <目标或 text=…> [--state=visible|hidden|attached|detached]`、`wait <毫秒>`（不超过每步超时）；
+    - 读取：`eval <表达式或函数>`（在页面里求值，返回 JSON）、`run-code <async (page, task) => { … }>`、`snapshot [引用] [--depth=N] [--viewport]`、`screenshot [--filename=…] [--full-page]`；
+    - 标签页与对话框：`tab-list`、`tab-new [地址]`、`tab-select <序号或标签>`、`tab-close [序号或标签]`、`dialog-accept [文字]`、`dialog-dismiss`。
+  - 目标：页面结构里的引用 `[ref=N]` 写作 `@N`（也接受 `ref=N`、`eN` 或 `N`），或 `text=…`、`loc=role:…`、CSS 选择器。`run-code` 的 `page` 与 `task` 是 ego 的 Page 与 TaskSpace，不是 Playwright（没有 `getByRole`、`locator`、`frames`、`context()`）；API 说明用 `ego-browser skill` 查看，在脚本里用 `help("page.click")` 打印签名。点击打开新标签页或出现对话框时，该步输出写明新标签页的标签与对话框内容。
+  - 超时：每步 `--timeout` 缺省 30、上限 300 秒；一次调用整体最长 600 秒，超过时 ego 中止脚本，返回 `browser-step-timeout`（HTTP 504），页面状态以下一次取到的页面结构为准。各步按顺序执行，某步失败即停，其后不执行。
+  - 真人控制：调用开始时任务空间在真人手里，返回 `browser-user-control`（HTTP 409），提示由人在 ego 窗口里处理、`browser release` 交还后重做这一步，等人期间按待人处理登记。调用中途 ego 把任务空间交给了真人时，已执行的步骤照常返回，输出另有 `user_control` 写明同样的处理。
+  - 输出：`{ok, run, identity, space, current, tabs, steps, failed, skipped, page, snapshot, screenshot, in_progress, warnings}`，按情况另有 `user_control`、`screenshot_error`。`steps` 每项 `{n, command, ok, duration_ms, output}`，`n` 在本运行内从 1 递增；`output` 是该步的结果或错误原文，超过 20000 字符时截断并另存 `output_file`。`failed` 为失败的步号或 null，`skipped` 为没执行的步数。`current` 是当前操作的标签页标签，`tabs` 列出任务空间里的标签页（序号、标签、标题、地址；没有标签的是看板还没接管的页面，`tab-select` 时接管）。最后一步之后取页面结构：`snapshot` 为 `{text, file, truncated}`（ego 的文本格式），可用 `--region`（页面结构里的引用）、`--depth` 裁剪，`--no-snapshot` 时为 null；`page` 含 `url`、`title`，有未处理的对话框时含 `dialog`。`--shot` 另存截图。`in_progress` 是调用时进行中的场景，`warnings` 同 §5 的停滞提醒。
+  - 记录：每一步追加到运行目录 `steps.jsonl`：`{n, at, identity, command, ok, duration_ms, url, scenarios}`，失败时带 `error`；这次调用的页面结构与截图存为 `steps/<n>.txt`、`steps/<n>.png`（n 为最后一步），并记在该步的 `snapshot`、`screenshot`。命令与错误文字中的凭据取值先遮蔽。
+  - 运行阶段不生成 spec，不录屏、不录 trace；证据是截图、页面结构、操作记录与自己保存的只读查询。
 - **身份计数**：真实登录或请求验证码前，执行者运行 `identity record --identity X --kind login|code`；没有声明身份的 Web 入口用 `default` 身份，可以登记、没有上限；达到 `limits` 上限时拒绝（`identity-limit`）并登记待人处理。
 
 ## 7. 守护与沉淀
@@ -474,7 +482,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 version: 1
 commands:
   unit: {repo: app, cwd: ., argv: [uv, run, --group, dev, pytest, -q, "--junitxml={junit}"], timeout: 900}
-  web:  {repo: app, cwd: acceptance/specs, argv: [node, "{playwright}", test, --reporter=junit], timeout: 1800, browser: merchant}
+  web:  {repo: app, cwd: acceptance/guards, argv: [npx, playwright, test, --reporter=junit], timeout: 1800, environment: true}
 guards:
   "orders#SOP-12-P01":
     fingerprint: <场景指纹>
@@ -487,7 +495,7 @@ guards:
     ledger: []
 ```
 
-- `commands.<编号>`：`repo`、`cwd`（仓内相对，缺省 `.`）、`argv`（不经 shell）、`timeout`（1～7200，缺省 900）、`browser?`（身份编号）、`env?`（大写变量名，不能 `SOP_` 开头）。`{junit}` 替换为 junit 输出路径，`{playwright}` 替换为运行时的 Playwright CLI。
+- `commands.<编号>`：`repo`、`cwd`（仓内相对，缺省 `.`）、`argv`（不经 shell）、`timeout`（1～7200，缺省 900）、`environment?`（布尔，为真时运行前确保本检出的环境在运行并注入入口地址变量）、`env?`（大写变量名，不能 `SOP_` 开头）。`{junit}` 替换为 junit 输出路径。浏览器层守护用产品仓库自己的 Playwright（或其他测试工具）启动自己的浏览器，不用看板的身份浏览器。
 - `tests[].layer`：`unit`、`api`、`component`、`browser`；`detection.method`：`mutation` 或 `known-defect`。
 
 **守护有效**，缺一不可：
@@ -506,7 +514,7 @@ guards:
 `sop-board retest` 交给守护进程执行，不启动 AI，用来发现代码改动带来的回归：
 
 1. 缺省取当前检出全部非草稿场景（`--scenario` 可指定），只运行守护有效的，其余列在 `not_guarded` 并附原因；`--dry-run` 只输出场景与将运行的命令。
-2. 每条引用到的命令只运行一次：工作目录为检出对应仓库下的 `cwd`，`start_new_session`，超时结束整个进程组。环境为守护进程环境去掉 `SOP_*`，加上该检出环境运行中时的入口地址变量、命令 `env`、`PLAYWRIGHT_JUNIT_OUTPUT_NAME`、`PYTHONDONTWRITEBYTECODE=1`；声明了 `browser` 的命令先拉起环境、取得浏览器租约，再注入 `PW_CDP_ENDPOINT`、`PLAYWRIGHT_BROWSERS_PATH`、`PW_NODE_ROOT`。日志与 junit 写在 `<数据目录>/retests/<时间>-<检出>/`，并作为证据入库。
+2. 每条引用到的命令只运行一次：工作目录为检出对应仓库下的 `cwd`，`start_new_session`，超时结束整个进程组。环境为守护进程环境去掉 `SOP_*`，加上该检出环境运行中时的入口地址变量、命令 `env`、`PLAYWRIGHT_JUNIT_OUTPUT_NAME`、`PYTHONDONTWRITEBYTECODE=1`；声明 `environment: true` 的命令先拉起本检出的环境，再注入它的入口地址变量。日志与 junit 写在 `<数据目录>/retests/<时间>-<检出>/`，并作为证据入库。
 3. 场景的守护运行记为通过须同时满足：相关命令退出码 0、没超时；每个声明的测试名都出现在 junit 中且为通过（跳过、缺失都不算；匹配完整名、以其结尾或测试标题相同）；运行前后产品快照不变。
 4. 每个场景写一条 `guard_runs`（pass/fail + 原因 + 快照）。通过不改变状态；未通过的场景转为待复测并显示原因，之后经真实入口通过，或守护重新运行通过，就回到通过。retest 不判断失败原因：未通过的原因在失败的测试与命令之后，写明运行开始时的情况：声明了服务时是“当时本机没在运行的服务：<名称>（<业务说明>，<状态>）”或“当时声明的服务都在运行”（环境没在运行时写明），以及“工作区有未提交改动（<仓库> N 处）”或“工作区没有未提交改动”（各仓库 `git status`，含未跟踪文件）。有服务没在运行时照常运行全部有效守护。
 
@@ -517,7 +525,7 @@ guards:
 ### 沉淀
 
 - `distill prepare [键…]`：缺省为全部待沉淀场景；指名状态不是通过的场景时返回 `distill-not-passing`，写明当前状态；其余指定的场景须为待沉淀（`not-distillable`）。同一检出只能有一个进行中的沉淀（`distill-prepared`）。工作目录 `<数据目录>/distills/<编号>/` 含 `prompt.md`、`scenarios.yaml`、`acceptance.json`（独立通过的结果编号、执行者、运行目录）、`repos.json`。会话按随包 regression-distill 技能在当前检出写测试（不提交），写出 `guard.json`。
-- `distill submit`：给出 `--work` 时须是进行中的沉淀（`work-state-invalid`）；缺省读进行中沉淀目录里的 `guard.json`（YAML 或 JSON，结构同 regression.yaml 的 `commands` 与 `guards`；`detection.evidence` 写证据文件路径，相对 guard.json 目录）。守护进程先核对当前状态为通过，否则返回 `distill-not-passing` 并写明当前状态；运行守护后、登记前再次核对状态。逐条核对：acceptance 为同指纹独立通过、测试文件存在并重新计算 sha256、逐条覆盖、detection 完整、漏检后的条件；同名命令与已有定义不同则 `report-invalid`；`layer: browser` 的测试另做 spec 保真检查（基线为 `git show HEAD:<路径>`；HEAD 还没有该文件时，以产生独立通过的那次运行目录中覆盖该场景的 spec 为基线：按 playwright/report.json（缺失时 report.partial.json）中测试标题首词或场景标签与文件的对应关系查找；本机目录存在却找到零份或多份时拒绝并列出目录与文件；首次比较以各自 spec 所在目录作为辅助文件的逻辑路径根，排除 spec 直接 ./fixtures.mjs 导入的运行适配接口及其依赖，不按全局文件名排除项目代码；spec 与 library.mjs 及其本地导入仍完整比较，HEAD 基线比较保持原有完整依赖规则。替换夹具自身的正确性由实际运行与检出能力核对。基线不合规则时指出基线及原因，要求按规则写 spec 重新验收后再沉淀；本机没有那份运行目录（记录缺失或目录已不在，不论产出机器是谁）时只做静态检查，fidelity 写 no_baseline=true 及 no_baseline_reason=“运行目录不在本机”）。不合格返回 `distill-invalid`；成功输出的 `fidelity` 按场景列出脚本、基线及 same/new/review/violation/no_baseline，供核对实际比较依据。全部合格后按 retest 规则实际运行一次，未通过返回 `distill-tests-failed`；通过后合并写入 regression.yaml、记录守护运行，测试与索引留作未提交改动供开发者审核。
+- `distill submit`：给出 `--work` 时须是进行中的沉淀（`work-state-invalid`）；缺省读进行中沉淀目录里的 `guard.json`（YAML 或 JSON，结构同 regression.yaml 的 `commands` 与 `guards`；`detection.evidence` 写证据文件路径，相对 guard.json 目录）。守护进程先核对当前状态为通过，否则返回 `distill-not-passing` 并写明当前状态；运行守护后、登记前再次核对状态。逐条核对：acceptance 为同指纹独立通过、测试文件存在并重新计算 sha256、逐条覆盖、detection 完整、漏检后的条件；同名命令与已有定义不同则 `report-invalid`；`layer: browser` 的测试另做 spec 保真检查：基线为 `git show HEAD:<路径>` 连同它的本地导入；HEAD 还没有该文件时不设基线（验收经 ego 操作、不产出 Playwright spec），只做静态检查，fidelity 写 no_baseline=true 及 no_baseline_reason。spec 只经 `./fixtures.mjs`、`./library.mjs` 导入；语法解析器取产品仓库自己安装的 `@playwright/test`（或 `PW_NODE_ROOT` 指向的目录）。不合格返回 `distill-invalid`；成功输出的 `fidelity` 按场景列出脚本、基线及 same/new/review/violation/no_baseline，供核对实际比较依据。全部合格后按 retest 规则实际运行一次，未通过返回 `distill-tests-failed`；通过后合并写入 regression.yaml、记录守护运行，测试与索引留作未提交改动供开发者审核。
 - 工作台“沉淀”按钮仅本机可用，作用是启动一个无头沉淀会话。
 
 ## 8. 修复
@@ -632,7 +640,7 @@ fixtures:
 
 ### 待人处理
 
-`attention add --kind K --text …` 种类为人机验证、OAuth 授权、账号登录、第三方后台设置、权限放行、邮箱验证、环境问题、前置数据、浏览器崩溃、外部依赖、场景本身、入口能力、等人处理、其他。看板“待人处理”页只读，解决用 `attention resolve <编号> [--note 说明]`。普通条目以及浏览器崩溃、身份计数超限、非产品问题修复等运维条目照常登记，本身不拦场景选择。
+`attention add --kind K --text …` 种类为人机验证、OAuth 授权、账号登录、第三方后台设置、权限放行、邮箱验证、环境问题、前置数据、浏览器崩溃、外部依赖、场景本身、入口能力、等人处理、其他。看板“待人处理”页只读，解决用 `attention resolve <编号> [--note 说明]`。普通条目以及浏览器不可用（看板自动登记的种类为“浏览器不可用”）、身份计数超限、非产品问题修复等运维条目照常登记，本身不拦场景选择。
 
 - **与场景绑定的条目**：在提交时登记 `precondition`、`scenario`、`capability` 或 `human` 的受阻或未执行，自动生成待人处理，种类分别为前置数据、场景本身、入口能力、等人处理。执行会话遇到 `human` 只裁决，同一运行已登记身份计数超限的普通条目时保留运维告警，并把其编号附在场景条目的缘由中。执行会话不再手工另提。环境和外部依赖分别用环境问题和外部依赖，至少同一内容连续第三次以同类别受阻或未执行才生成。按同一产品、产出机器、检出、场景键、指纹、类别保留至多一条未解决的自动条目。
 - **连续计数**：只看本机本检出同一键和指纹已登记的 Agent 裁决，按业务序号递增，一次运行对该场景最多计一次。准备时探测排除也算一次。其他类别、通过、失败、跳过或无类别的旧记录打断连续；暂记到本机的裁决、人工标注、作废、未裁决、纯即时探测、全部入口不健康导致的准备拒绝均不计。条目解决后该类别从解决之后的登记重新计数。已有未解决条目时更新最近缘由并保留编号及创建信息，疑似缺陷按最近一次登记显示。一次点名的通过、失败或人工标注均不会替人解决条目。
@@ -721,16 +729,14 @@ fixtures:
 | `check-failed` | `check` 有不合格项：`problems` 逐项列出，`steps` 是三项的完整结果 |
 | `env-busy` | 环境被别的检出的 prepared 运行占着、有别的检出在等环境、环境要重启而还有别的运行在用，或这套环境上有服务被别的运行停着（输出 `holder` 与 `queue`；`run prepare` 带 `--wait` 时先排队，超时才返回）；`browser open --headed` 要为本检出拉起环境，而各检出共用端口、别的检出有 prepared 运行时也返回；或端口被其他项目的环境租用、已被其他进程监听（附 lsof 信息） |
 | `browser-busy` | 该身份浏览器被真人登录或其他运行占用（身份租约整机独占）；输出 `holder` 与 `queue`，`run prepare` 带 `--wait` 时先排队；真人占用时，真人完成后 `browser release` 交还 |
-| `browser-unrecovered` | 有界面窗口未认回；输出进程号与原因。恢复应答后重试会重新核对，确实不要窗口时用 `browser close --identity <身份>` 结束 |
-| `browser-crashed` | 30 分钟内两次异常退出；`browser open --reset-crash` |
-| `browser-runtime-missing` | 未安装运行时；`browser install` |
+| `ego-missing` | 没有找到 `ego-browser` 命令：安装 ego lite，确认 `ego-browser` 在 PATH 上（HTTP 409） |
+| `browser-profile-missing` | 身份没有声明 ego 资料：在 Web 入口的身份里写 `profile`，没有声明身份的入口写在入口上（HTTP 422） |
+| `browser-unavailable` | ego 没有应答、脚本失败，或资料不存在、任务空间建在别的资料上；`browser do` 时另在本机记录并登记待人处理“浏览器不可用”，提交时相关场景记受阻（HTTP 409） |
 | `session-required` | 取不到执行者会话编号；加 `--session` |
 | `browser-not-held` | `browser do` 的运行没有持有该身份的浏览器租约（HTTP 409） |
-| `browser-not-running` | `browser do` 时该身份的浏览器没有在运行 |
-| `browser-attach-failed` | 看板接入身份浏览器失败 |
-| `browser-step-timeout` | `browser do` 的驱动进程整体超时，浏览器可能没有响应（HTTP 504） |
-| `browser-driver-failed` | `browser do` 的驱动进程没有返回结果（HTTP 502） |
-| `step-not-allowed` | `browser do` 的步骤用了由看板管理的子命令 |
+| `browser-user-control` | `browser do` 时任务空间的控制在真人那里（ego 交给了使用者：权限请求、人机验证或 `browser open --headed`）：人在 ego 窗口里处理，`browser release` 交还后重做这一步；等人期间登记待人处理（HTTP 409） |
+| `browser-step-timeout` | `browser do` 一次调用超过 600 秒，ego 已中止脚本；分成几次调用（HTTP 504） |
+| `step-not-allowed` | `browser do` 的步骤用了看板不认得的子命令（HTTP 422） |
 | `change-not-found` | 运行里没有这个编号的临时改动 |
 | `note-not-found` | 备注编号不存在或已删除 |
 | `entry-not-found` | 备注要挂的入口没有声明 |
@@ -827,7 +833,7 @@ fixtures:
 | `local_fixes` | 修复目录、文件基线、改动、复验运行与文件摘要 |
 | `launches` | 无头启动：类型、runner、范围、会话、pid、日志、状态；同一检出只能有一个 running |
 | `environments` | 各检出 adapter 环境：状态、pid、端口、ready 变量、快照、日志 |
-| `browser_instances` | 身份浏览器（各检出共用，记下最近一次交给的检出）：实际调试端口（缺省端口被占用时为顺延后的端口）、pid、profile、有无界面、状态、租约持有者、退出码/信号、日志、崩溃报告、近期崩溃 |
+| `browser_instances` | 身份浏览器（各检出共用，记下最近一次交给的检出），表结构沿用：`port` 为 ego 任务空间编号（0 表示还没有）、`profile` 为 ego 资料编号、`state`（ready/exited）、租约持有者、`crashes`（30 分钟内的不可用记录）；pid、有无界面、退出码/信号、日志与崩溃报告各列不再使用（§6） |
 | `service_events` | 运行中服务的停启与自动恢复；提交时随运行记录写进 `work.services` |
 | `identity_events`、`fixture_runs` | 身份登录与验证码计数（不跨机器合并）、前置数据留痕 |
 
@@ -894,10 +900,10 @@ ALTER TABLE attention ADD COLUMN hold TEXT;
 connection 为 host、port、dbname、user 对象。password 省略表示保留当前保存的密码；页面的新密码框留空时省略 password，填入内容时使用新值。显式传空字符串返回 422 settings-invalid，field 为 password。只有 clear_password 为 true 时清除已保存密码、改用密码文件（同时提供非空 password 则使用新值）。两者都没有保存值时由 libpq 使用密码文件。测试连接只读，不保存。
 repositories.content.repos 可为别名到路径的对象，也可为 `{path, alias?}` 列表；缺省别名按 init 规则生成。服务读取 origin，已登记仓库不能改名。重新登记身份也受仓库占用限制。
 
-sections 每节含 content、problems（field、problem）、occupants（占用者列表）。local 的 content 含 operator、operator_source、machine、runtime、install_command、local_address、lan_addresses、data、machine_name_sync_pending（业务库中的机器名尚未同步）。shared 的 content 只含无密码连接，另含 password_saved 和 product。
+sections 每节含 content、problems（field、problem）、occupants（占用者列表）。local 的 content 含 operator、operator_source、machine、ego（`cli`、`version`，没有 ego-browser 命令时为 null）、local_address、lan_addresses、data、machine_name_sync_pending（业务库中的机器名尚未同步）。shared 的 content 只含无密码连接，另含 password_saved 和 product。
 references 为入口名到 `{count, scenarios}` 的对象（列前五条场景，遍历本机所有检出、按场景键去重）。credentials 每条为 `{name, present, source}`，同名变量按声明来源分别列出，仅表示启动看板的环境里是否有非空值。source 含 kind、field；入口声明的 kind 为 entry，另含 entry；身份声明的 kind 为 identity，另含 entry、identity（account_env）；前置数据声明的 kind 为 fixtures，另含 recipes（使用这组凭据的配方名称列表，凭据统一声明在 fixtures.credential_env）。不返回取值。
 other_problems 为无法归入七节的 `{field, problem}` 列表，包括顶层格式外字段和只有产品绑定却没有连接的问题。notices 列出 config.yaml.prev 与残留临时文件的说明及人工修法；上一份副本本身是正常产物，不计为配置不合格。
-occupants 含 kind、checkout；kind 为 environment、work、launch、fix、browser。工作与启动另含 id、work_kind；修复含 id、state（只列确认为 open 的修复）；环境含 state；浏览器含 identity，仅禁止删除正在用的身份。prepared 的运行、沉淀、合并、编写、草稿与交互地图，以及 open 修复和运行中的启动，均占用仓库与共享库。共享库连不上、无法确认本机已知修复是否结束时不占用、不返回 settings-locked；读取结果的 notices 逐条提示“共享库连不上，无法确认修复 #N 是否结束”，允许使用者修正连接或密码。其他已确认的占用仍照常生效。
+occupants 含 kind、checkout；kind 为 environment、work、launch、fix、browser。工作与启动另含 id、work_kind；修复含 id、state（只列确认为 open 的修复）；环境含 state；浏览器含 identity，只在身份被运行或真人持有时出现（任务空间在运行之间一直保留，不算占用），仅禁止删除这个身份。prepared 的运行、沉淀、合并、编写、草稿与交互地图，以及 open 修复和运行中的启动，均占用仓库与共享库。共享库连不上、无法确认本机已知修复是否结束时不占用、不返回 settings-locked；读取结果的 notices 逐条提示“共享库连不上，无法确认修复 #N 是否结束”，允许使用者修正连接或密码。其他已确认的占用仍照常生效。
 products 的字段与 CLI init 的清单相同：id、name、created_by、created_at、scenarios_with_results、latest_write、local_overlap、hint。设置接口的 created_at、latest_write 使用与看板其他页面相同的本机时间格式 YYYY-MM-DD HH:mm:ss ±HH:mm（latest_write 没有记录时为 null），CLI init 的原始时间格式不变。页面将 ID 等于已绑定产品 ID 的条目标为“当前产品”，不提供加入按钮；其他产品仍可加入以切换产品。
 
 | 错误码 | HTTP 与含义 |

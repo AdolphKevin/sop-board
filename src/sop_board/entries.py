@@ -1,17 +1,11 @@
 """项目配置中的真实入口声明。"""
-import os
 from pathlib import Path
 import re
 
 
 FIELDS = {'surface', 'operate', 'observe', 'evidence', 'isolation', 'address_env', 'credential_env',
-          'web_evidence', 'atlas', 'identities', 'spec_library', 'probe', 'probe_timeout'}
+          'atlas', 'identities', 'profile', 'spec_library', 'probe', 'probe_timeout'}
 PROBE_TIMEOUT = 10
-
-
-def web_evidence(entry):
-    """未声明的 Web 录制项沿用原有行为。"""
-    return dict(video=True, trace=True) | entry.get('web_evidence', {})
 
 
 def argv_ok(value):
@@ -41,7 +35,7 @@ def public_problems(problems, *, local):
 
 
 def validate_entries(entries, repos=None):
-    """repos 为 None 时（如手工 playwright scope 读取任务 entries.json）不核对 atlas 的仓库别名是否登记。"""
+    """repos 为 None 时（如读取运行目录的 entries.json）不核对 atlas 的仓库别名是否登记。"""
     problems = []
     if not isinstance(entries, dict) or not entries:
         return [dict(field='entries', problem='至少声明一个验收入口')]
@@ -72,11 +66,11 @@ def validate_entries(entries, repos=None):
             if (not isinstance(values, list) or not all(isinstance(v, str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', v) for v in values)
                     or len(set(values)) != len(values)):
                 problems.append(dict(field=field + '.credential_env', problem='应为不重复的环境变量名数组'))
-        if 'web_evidence' in entry:
-            policy = entry['web_evidence']
-            if (entry.get('surface') != 'web' or not isinstance(policy, dict)
-                    or policy.keys() - {'video', 'trace'} or any(type(v) is not bool for v in policy.values())):
-                problems.append(dict(field=field + '.web_evidence', problem='仅用于 Web 入口，须为只含 video、trace 布尔开关的对象'))
+        if 'profile' in entry:
+            if entry.get('surface') != 'web' or 'identities' in entry:
+                problems.append(dict(field=field + '.profile', problem='只用于没有声明 identities 的 Web 入口（身份 default 的 ego 资料）'))
+            elif not isinstance(entry['profile'], str) or not entry['profile'].strip():
+                problems.append(dict(field=field + '.profile', problem='应为 ego 资料的名称或编号'))
         if 'spec_library' in entry:
             value = entry['spec_library']
             alias, separator, relative = value.partition(':') if isinstance(value, str) else ('', '', '')
@@ -115,7 +109,36 @@ def validate_entries(entries, repos=None):
                         or not all(isinstance(v, str) and v.strip() for v in languages)
                         or len(set(languages)) != len(languages)):
                     problem('.languages', '应为不重复的非空文字数组')
+    conflicts = {}
+    for name, entry in entries.items():
+        if isinstance(entry, dict) and entry.get('surface') == 'web':
+            for identity, profile in _profiles(entry).items():
+                conflicts.setdefault(identity, set()).add(profile)
+    for identity, values in sorted(conflicts.items()):
+        values.discard(None)
+        if len(values) > 1:
+            problems.append(dict(field='entries', problem=f'身份 {identity} 在不同入口声明了不同的 ego 资料：{"、".join(sorted(values))}'))
     return problems
+
+
+def _profiles(entry):
+    values = entry.get('identities')
+    if isinstance(values, list) and values:
+        return {item['id']: item.get('profile') for item in values
+                if isinstance(item, dict) and isinstance(item.get('id'), str) and isinstance(item.get('profile'), (str, type(None)))}
+    profile = entry.get('profile')
+    return {'default': profile if isinstance(profile, str) else None}
+
+
+def identity_profiles(entries):
+    """身份 → ego 资料（名称或编号）；没有声明资料的身份不出现。"""
+    result = {}
+    for entry in (entries or {}).values():
+        if isinstance(entry, dict) and entry.get('surface') == 'web':
+            for identity, profile in _profiles(entry).items():
+                if profile and identity not in result:
+                    result[identity] = profile.strip()
+    return result
 
 
 IDENTIFIER = re.compile(r'[a-z0-9][a-z0-9_-]*\Z')
@@ -125,9 +148,9 @@ LIMITS = ('logins_per_day', 'codes_per_hour', 'codes_per_day')
 
 
 def validate_identities(value, field, problems):
-    """Web 入口的身份：每个身份对应看板浏览器代理的一份持久 profile。
+    """Web 入口的身份：每个身份对应 ego 的一份资料（profile）和看板按名字找回的一个任务空间（已定决策 32）。
 
-    real 为真表示真实账号，只由人在有界面的 Chrome for Testing 窗口登录。"""
+    多个身份可以共用一份资料（cookie 与缓存共享，任务空间各自独立）。real 为真表示真实账号，只由人在 ego 窗口里登录。"""
     if not isinstance(value, list) or not value:
         problems.append(dict(field=field, problem='须为非空身份数组'))
         return
@@ -137,7 +160,7 @@ def validate_identities(value, field, problems):
         if not isinstance(item, dict):
             problems.append(dict(field=where, problem='身份须为对象'))
             continue
-        for extra in item.keys() - {'id', 'label', 'account_env', 'code', 'limits', 'real'}:
+        for extra in item.keys() - {'id', 'label', 'account_env', 'code', 'limits', 'real', 'profile'}:
             problems.append(dict(field=f'{where}.{extra}', problem='格式外字段'))
         if not isinstance(item.get('id'), str) or not IDENTIFIER.fullmatch(item['id']) or item['id'] in seen or item['id'] == 'default':
             problems.append(dict(field=where + '.id', problem='须为不重复的小写编号，不能是 default'))
@@ -153,18 +176,14 @@ def validate_identities(value, field, problems):
             problems.append(dict(field=where + '.limits', problem='只接受 ' + '、'.join(LIMITS) + '，取值为正整数'))
         if 'real' in item and type(item['real']) is not bool:
             problems.append(dict(field=where + '.real', problem='须为布尔值'))
+        if 'profile' in item and (not isinstance(item['profile'], str) or not item['profile'].strip()):
+            problems.append(dict(field=where + '.profile', problem='应为 ego 资料的名称或编号'))
 
 
 def identities(entry):
     """Web 入口的身份编号；未声明身份时只有 default。"""
     values = entry.get('identities') if isinstance(entry, dict) else None
     return [item['id'] for item in values] if isinstance(values, list) and values else ['default']
-
-
-def web_skill():
-    directory = os.environ.get('SOP_BOARD_SKILLS_DIR')
-    custom = Path(directory).expanduser() / 'playwright-acceptance' if directory else None
-    return custom if custom and (custom / 'SKILL.md').is_file() else Path(__file__).parent / 'skills' / 'playwright-acceptance'
 
 
 def check_references(entries, documents):

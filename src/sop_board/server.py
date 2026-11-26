@@ -340,7 +340,7 @@ def _signal_self():
 
 @route('POST', '/local/stop', 'token')
 def stop_daemon(app, request):
-    """sop-board stop：按正常停止的规则收尾；返回将要保留的有界面窗口（已定决策 28）。"""
+    """sop-board stop：按正常停止的规则收尾；返回保留的身份任务空间（ego 里的任务空间不随看板停止，已定决策 32）。"""
     kept = [item for item in app.browsers.alive_instances() if item['headed']] if hasattr(app, 'browsers') else []
     _signal_self()
     return json_response(dict(ok=True, pid=os.getpid(), kept=kept))
@@ -487,7 +487,7 @@ def serve(project, *, port=8787, lan=False, after_pid=None):
 
     after_pid：sop-board restart 由旧守护进程启动本进程时给出，先等旧进程退出，再按它的交接记录认回（已定决策 28）。"""
     if 'CODEX_SANDBOX' in os.environ:
-        print('提示：在 Codex 沙箱里启动的看板无法启动浏览器，启动的会话读不到客户端的登录凭据；请在终端启动看板。', flush=True)
+        print('提示：在 Codex 沙箱里启动的看板调用不了 ego 浏览器，启动的会话读不到客户端的登录凭据；请在终端启动看板。', flush=True)
     from . import extensions
     if after_pid is not None and not daemon.wait_exit(after_pid, 600):
         raise ValueError(f'等了 600 秒，原来的看板守护进程（pid {after_pid}）仍未退出；没有启动新的守护进程')

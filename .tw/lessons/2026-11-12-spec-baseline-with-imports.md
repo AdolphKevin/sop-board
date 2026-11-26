@@ -1,8 +1,8 @@
 ---
 title: "浏览器层 spec 的保真基线连同它的本地导入一起取自 git HEAD"
-scope: ["self:src/sop_board/specs.py", "self:src/sop_board/guards.py", "self:src/sop_board/skills/playwright-acceptance/scripts/spec-assets.mjs", "self:src/sop_board/skills/playwright-acceptance/scripts/spec-ast.mjs"]
+scope: ["self:src/sop_board/specs.py", "self:src/sop_board/guards.py", "self:src/sop_board/scripts/spec-assets.mjs", "self:src/sop_board/scripts/spec-ast.mjs"]
 source: ["统一验收 2026-11-12 ATS-02-N01：distill submit 与 specs check 都报“spec 静态分析失败：ENOENT … sop-board-baseline-*/acceptance/specs/fixtures.mjs”"]
-verified: {"self": {"commit": "f6a021cc16d990c96529af290b929dcc7937915b", "date": "2026-11-12"}}
+verified: {"self": {"commit": "3234991a6f9850199fc69c631636146aee8f4cae", "date": "2026-11-26"}}
 guards: ["self:docs/sop/atlas-specs.yaml#ATS-02-N01"]
 tags: ["spec", "保真检查", "基线", "fixtures.mjs", "specs check", "distill submit", "ENOENT", "浏览器层守护"]
 ---
@@ -16,4 +16,4 @@ tags: ["spec", "保真检查", "基线", "fixtures.mjs", "specs check", "distill
 
 发现方法：在一个提交了 spec 与夹具的仓库里，对未改动的 spec 运行 `specs check`，应全部为 `same`。
 
-适用条件：改动保真检查、基线来源或 spec 的导入约定时。签名包含 `execution`（各依赖文件去掉断言后的形状）与 `preceding_assertions`，所以夹具改动或删掉前面的断言，会让同文件其他断言也列为“改动”。
+适用条件：改动保真检查、基线来源或 spec 的导入约定时。已定决策 32 起分析脚本在 `src/sop_board/scripts/`，语法解析器取产品仓库自己安装的 `@playwright/test`（或 `PW_NODE_ROOT`），HEAD 是唯一的基线来源。签名包含 `execution`（各依赖文件去掉断言后的形状）与 `preceding_assertions`，所以夹具改动或删掉前面的断言，会让同文件其他断言也列为“改动”。

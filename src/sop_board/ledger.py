@@ -70,7 +70,7 @@ def validate_fixtures(value, problem):
 
 
 ATTENTION_KINDS = ('人机验证', 'OAuth 授权', '账号登录', '第三方后台设置', '权限放行', '邮箱验证',
-                   '环境问题', '前置数据', '浏览器崩溃', '外部依赖', '场景本身', '入口能力', '等人处理', '其他')
+                   '环境问题', '前置数据', '浏览器崩溃', '浏览器不可用', '外部依赖', '场景本身', '入口能力', '等人处理', '其他')
 CAUSE_KINDS = dict(environment='环境问题', precondition='前置数据', dependency='外部依赖',
                    scenario='场景本身', capability='入口能力', human='等人处理')
 

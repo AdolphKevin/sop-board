@@ -30,7 +30,7 @@ Flow Board 的做法：
 ```sh
 uv tool install git+https://github.com/AdolphKevin/sop-board.git   # 或本仓检出路径
 sop-board skills install                    # 安装随包技能到 Codex 与 Claude Code
-sop-board browser install                   # Playwright 1.64.1 + Chrome for Testing
+# 有 Web 入口时另装 ego 浏览器（ego lite），确认 ego-browser 在 PATH 上，在 ego 窗口里为各身份建好资料
 sop-board init demo /path/to/app /path/to/lib
 sop-board guide                             # 按指引写 config.yaml、adapter 与产品备注
 sop-board serve demo --lan                  # 看板守护进程：工作台、环境、浏览器、无头会话
@@ -48,7 +48,7 @@ sop-board check
 - **一条路径**：所有 AI 工作都经 `sop-board` 命令完成。看板上的“AI 重跑”只是用同一份技能启动一个无头会话。
 - **多 worktree**：同一项目的 main 与各个 git worktree 自动识别为不同检出，结果、快照、环境端口和浏览器各自隔离。
 - **环境按产品来**：仓库与服务只是本机搭环境的材料，不要求全部在运行；用不到某个服务的场景照常执行，本机暂时不具备条件的场景记未执行（不改变状态），意外故障才记受阻。需要依赖故障的场景用 `sop-board env stop|start <服务>` 模拟，提交时自动恢复。
-- **自带浏览器**：看板守护进程启动固定版本的 Google Chrome for Testing（每个身份一份持久 profile、各检出共用，缺省无头），不接管你日常用的 Chrome。
+- **身份浏览器用 ego**：每个身份是 ego 浏览器里一份资料上的任务空间（各检出共用，多个身份可以共用一份资料），看板经 `sop-board browser do` 替会话操作它；真人登录、人机验证与浏览器权限由人在 ego 窗口里完成后交还。
 - **自动署名**：登记以本机操作者（缺省 `git config user.name`）署名，会话不再反复询问确认人；草稿的确认人是在看板上同意它的测试同学。
 
 ## 多人共享验收记录
@@ -81,7 +81,7 @@ sop-board init demo --new                   # 第一个人新建产品；其他�
 | 沉淀守护测试 | `sop-board distill prepare` → 写测试与 guard.json → `sop-board distill submit` |
 | 修复 | `sop-board fix prepare` → 改代码 → `fix submit` → 另一会话 `run prepare --fix N` → 提交后 `fix close` |
 | worktree | `sop-board checkout list`，`sop-board checkout create <名称>` |
-| 真人登录与验证 | `sop-board browser open --identity <身份> --headed`，完成后 `browser release` 交还（窗口不关） |
+| 真人登录与验证 | `sop-board browser open --identity <身份> --headed` 把任务空间交给你，在 ego 窗口里完成后 `browser release` 交还（标签页不关） |
 | 看各服务状态、模拟依赖故障 | `sop-board env status`；运行中 `sop-board env stop <服务>` / `env start <服务>` |
 | 接入共享库 | 首选本机看板“设置 → 共享库”；已写连接时，`init <项目>` 列出产品 → 使用者选择 → `init <项目> --join <ID>` 或 `--new` |
 | 验收别人实现的功能 | `sop-board run submit --run N --implemented-by <实现者的操作者>` |
@@ -93,8 +93,7 @@ sop-board init demo --new                   # 第一个人新建产品；其他�
 | [`sop-board guide`](src/sop_board/guide.md) | 搭建项目：config.yaml、适配契约、产品备注 |
 | [docs/standard.md](docs/standard.md) | 业务验收与质量改进标准（唯一正文） |
 | [docs/sop-guide.md](docs/sop-guide.md) | SOP 业务场景怎样写 |
-| [docs/reference.md](docs/reference.md) | 命令、文件契约、状态、错误码 |
-| [docs/playwright-acceptance.md](docs/playwright-acceptance.md) | Web 场景与浏览器代理 |
+| [docs/reference.md](docs/reference.md) | 命令、文件契约、状态、错误码；Web 场景与浏览器代理见 §6 |
 | [docs/design.md](docs/design.md) | v10 设计与取舍 |
 | [docs/verification.md](docs/verification.md) | 本仓自身的验收方法 |
 | [docs/sop/](docs/sop) | 本仓现行验收场景集 |

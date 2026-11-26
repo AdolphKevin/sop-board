@@ -8,7 +8,9 @@ import sys
 from uuid import uuid4
 
 
-SKILLS = ('sop-board', 'regression-distill', 'playwright-acceptance')
+SKILLS = ('sop-board', 'regression-distill')
+# 不再随包的技能：本安装器建立的链接在安装时移除（playwright-acceptance 随已定决策 32 退出）。
+RETIRED = ('playwright-acceptance',)
 CLIENTS = (('Codex', '.agents'), ('Claude Code', '.claude'))
 
 
@@ -22,6 +24,14 @@ def install():
         owned = json.loads(registry.read_text(encoding='utf-8')) if registry.exists() else {}
         if not isinstance(owned, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in owned.items()):
             raise ValueError('技能链接记录不合格：' + str(registry))
+        for name in RETIRED:
+            target = directory / name
+            if name in owned and target.is_symlink() and os.readlink(target) == owned[name]:
+                target.unlink()
+                print(f'{client} · {name}：已移除（不再随包）')
+            if name in owned and not (target.exists() or target.is_symlink()):
+                owned.pop(name)
+                registry.write_text(json.dumps(owned, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         for name in SKILLS:
             source, target = package / name, directory / name
             if not (source / 'SKILL.md').is_file():
