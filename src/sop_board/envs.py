@@ -466,7 +466,7 @@ class Manager:
             result.append(item)
         return result
 
-    # ---- 服务停启（故障模拟）：只在这套环境上只有这一个 prepared 运行时可用，停启记进该运行（已定决策 22、28） ----
+    # ---- 服务停启（故障模拟）：只在这套环境上只有这一个 prepared 运行时可用，停启记进该运行 ----
 
     def service_run(self, checkout, run_id):
         """停启记进哪个运行：--run，其次 SOP_BOARD_RUN（CLI 传入）；本检出只有一个 prepared 运行时就是它。

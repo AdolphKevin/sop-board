@@ -64,7 +64,7 @@ def occupants(app, *, query_fixes=True, fix_db=None, notices=None):
                 item = dict(kind=kind, id=row['id'], work_kind=row['kind'], checkout=row['name'])
                 for key in ('repositories', 'shared'):
                     result[key].append(item)
-        # ego 任务空间在运行之间一直保留；只有被运行或真人持有时才算占用（已定决策 32）。
+        # ego 任务空间在运行之间一直保留；只有被运行或真人持有时才算占用。
         for row in db.execute("SELECT b.identity,c.name FROM browser_instances b LEFT JOIN checkouts c ON c.id=b.last_checkout "
                               "WHERE b.holder IS NOT NULL"):
             result['verification'].append(dict(kind='browser', identity=row['identity'], checkout=row['name']))
@@ -454,7 +454,7 @@ def _connect_shared(app, request, fix_db):
                 marker['product'] = product
                 filled = candidate
                 if action != 'new':
-                    # 加入已有产品：用产品的共享定义补上本机还没有的入口（已定决策 31 第五段）。
+                    # 加入已有产品：用产品的共享定义补上本机还没有的入口。
                     from . import definitions, store as records
                     filled, _ = definitions.prefill(candidate, definitions.shared(
                         records.DB(prepared[0], 'postgres', shared), product['id']))

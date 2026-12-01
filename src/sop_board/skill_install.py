@@ -9,7 +9,7 @@ from uuid import uuid4
 
 
 SKILLS = ('sop-board', 'regression-distill')
-# 不再随包的技能：本安装器建立的链接在安装时移除（playwright-acceptance 随已定决策 32 退出）。
+# 不再随包的技能：本安装器建立的链接在安装时移除（playwright-acceptance 已随身份浏览器改用 ego 退出）。
 RETIRED = ('playwright-acceptance',)
 CLIENTS = (('Codex', '.agents'), ('Claude Code', '.claude'))
 

@@ -473,7 +473,7 @@ class Project:
             problem('config.yaml', '配置无法读取或格式不合格：' + str(error))
             return values()
         for field in config.keys() - TOP_FIELDS:
-            problem(field, '项目验证技能已取消（已定决策 31）：删除这一行，写给执行者的内容改记为产品备注（sop-board note add）'
+            problem(field, '项目验证技能已取消：删除这一行，写给执行者的内容改记为产品备注（sop-board note add）'
                     if field == 'skill' else '格式外字段')
         if 'shared_database' in config:
             shared = validate_shared(config['shared_database'], problem)

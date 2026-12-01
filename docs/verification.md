@@ -1,13 +1,13 @@
 # 本仓真实验证手册：Flow Board
 
-本页说明怎样经真实入口验收 `docs/sop/` 中的现行场景集。验收标准以 [docs/standard.md](standard.md) 为准，设计依据是 [docs/design.md](design.md)。预期来自已确认的设计与场景，不来自当前实现的输出。实现者自检只用于交付准备，独立验收由未参与实现的执行者完成；两者分开留证，过程材料与证据都放在仓库外。
+本页说明怎样经真实入口验收 `docs/sop/` 中的现行场景集。验收标准以 [docs/standard.md](standard.md) 为准，产品决定与取舍在 `.tw/decisions/`，用 `tw brief` 按任务读取。预期来自已确认的设计与场景，不来自当前实现的输出。实现者自检只用于交付准备，独立验收由未参与实现的执行者完成；两者分开留证，过程材料与证据都放在仓库外。
 
 ## 环境
 
 - Python 3.10+、uv、Git、`lsof`、支持 POSIX 进程组的本机环境；Web 场景要 ego 浏览器（ego lite，`ego-browser` 在 PATH 上）。
 - 被测版本用 `uv tool install <本仓检出>` 安装，或在检出目录用 `uv run sop-board …`。
 - 每轮使用新的临时数据目录（`--data`）、新的演示仓库和空闲端口；留证后停止 `sop-board serve` 及其环境，用 `browser close` 结束本轮建的任务空间，再删除临时目录。
-- 看板守护进程可以在用户终端或 agent 会话中启动（已定决策 12）。身份浏览器是 ego 里的任务空间（已定决策 32），ego 窗口总是有界面；演示项目的身份资料 `sop-demo-merchant`、`sop-demo-merchant2` 须先由人在 ego 窗口里建立。
+- 看板守护进程可以在用户终端或 agent 会话中启动。身份浏览器是 ego 里的任务空间，ego 窗口总是有界面；演示项目的身份资料 `sop-demo-merchant`、`sop-demo-merchant2` 须先由人在 ego 窗口里建立。
 
 ## 演示项目
 
@@ -18,7 +18,7 @@ python3 examples/demo-shop/make_demo.py $T              # 只生成 $T/app、$T/
 python3 examples/demo-shop/make_demo.py $T --data $D    # 另外 init 为项目 demo，并把 data/ 模板装进 $D/demo
 ```
 
-库存演示项目（environment.yaml 文件头，已定决策 22）用 `--with-stock` 生成第三个仓库 stock（库存服务），“只搭商城”用同一份生成结果另登记一个只含 app、lib 的项目：
+库存演示项目（environment.yaml 文件头）用 `--with-stock` 生成第三个仓库 stock（库存服务），“只搭商城”用同一份生成结果另登记一个只含 app、lib 的项目：
 
 ```sh
 python3 examples/demo-shop/make_demo.py $G --with-stock --data $S                     # app、lib、stock 都登记
@@ -29,7 +29,7 @@ python3 examples/demo-shop/make_demo.py $G --with-stock --reuse --shop-only --da
 
 `--data` 时脚本合并 init 写入的 `repos`、`identities` 与 `data/config.yaml`（库存演示项目用 `with-stock/config.yaml`），复制 `env.py`、`worktree.py`、`seed.py` 与验证技能 `skills/demo-verification/`；被测版本不在 PATH 上时加 `--sop-board "uv run --project <本仓检出> sop-board"`。启动看板守护进程时在同一环境设置凭据变量：`DEMO_SEED_TOKEN`（任意值，配方的写库凭据）与 `DEMO_MERCHANT_PASSWORD`（缺省 merchant-pass）与 `DEMO_MERCHANT2_PASSWORD`（缺省 merchant2-pass）。验证运行时安装或缺失（BRW-01-P01、SET-05-N01）时，看板与 CLI 都设同一个临时 `SOP_BOARD_HOME`。
 
-### 双机项目（已定决策 21）
+### 双机项目
 
 setup.yaml 文件头的“双机项目”在一台机器上模拟两台：一个 docker 起的 PostgreSQL、两个 `SOP_BOARD_HOME`（各自的数据根目录、`machine.json` 与 `evidence/`）、同一份演示仓库的两个 clone。只操作为验收新建的容器与卷，用不常见的端口和带前缀的容器名，结束时删除。
 
@@ -85,7 +85,7 @@ SET-10 使用由旧版真实命令创建的库。用 `git archive <提交> | tar
 | 守护命令 | app `docs/sop/regression.yaml` 的 `unit`：`python3 tests/junit_runner.py --junit {junit}`（unittest，测试放 `tests/test_*.py`） |
 | 端口 | 基础端口 28080，`port_step` 100：main 用 28080，槽位 1 的检出用 28180；`APP_URL` 与 `WEB_URL` 取自 ready 行 |
 | 身份浏览器 | 每个身份是 ego 里一份资料上的任务空间，各检出共用：merchant 用资料 `sop-demo-merchant`，merchant2 用 `sop-demo-merchant2`（演示 config.yaml），任务空间名 `sop-board demo merchant` 等。资料由人在 ego 窗口里建立；`browser status` 显示任务空间编号、控制在谁手里与持有者 |
-| 合成账号 | merchant，密码取 `DEMO_MERCHANT_PASSWORD`；merchant2（第二个商家账号，也能执行 `shop#W`，决策 28 的场景用），密码取 `DEMO_MERCHANT2_PASSWORD`；限额都是 每日登录 2 次、每日验证码 2 次 |
+| 合成账号 | merchant，密码取 `DEMO_MERCHANT_PASSWORD`；merchant2（第二个商家账号，也能执行 `shop#W`，同一环境里按身份并行的场景用），密码取 `DEMO_MERCHANT2_PASSWORD`；限额都是 每日登录 2 次、每日验证码 2 次 |
 | 静态脚本缓存（BRW-02-P02） | 商城首页引用的静态脚本响应带 `Cache-Control: max-age=86400`，首页显示脚本里的标记文字；改这份脚本即可核对换检出时已打开的页面是否绕过缓存重新载入 |
 | 环境日志 | `env.py` 把收到的 `SOP_*` 变量逐行写进 `$D/demo/env/<检出>/<序号>.log`，并存 `received.json`（变量名中的别名为大写，如 `SOP_REPO_APP`）；商城与库存服务的输出在同目录 `shop.log`、`stock.log` |
 | `stock#K` | 库存演示项目 `stock#STOCK-O1-P01`：库存可用时 `POST /api/purchases` 下单成功（201），订单生成，DEMO-1 库存减 1 |

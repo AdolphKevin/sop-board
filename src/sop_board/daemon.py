@@ -12,7 +12,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-HANDOVER_SECONDS = 120  # restart 期间 CLI 最多等新守护进程这么久（已定决策 28）
+HANDOVER_SECONDS = 120  # restart 期间 CLI 最多等新守护进程这么久
 
 
 def state_path(project):

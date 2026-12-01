@@ -1,4 +1,4 @@
-"""产品与加入（已定决策 21）：共享库按产品登记，每个产品有 ID 和名称；本机项目绑定到一个产品，绑定关系记在本机 project.json。
+"""产品与加入：共享库按产品登记，每个产品有 ID 和名称；本机项目绑定到一个产品，绑定关系记在本机 project.json。
 
 `init <项目>` 只列出产品，以 product-choice-required 结束，不自动绑定：是不是同一个产品由 Agent 问使用者。
 新建、加入和共享都不读取、不比对任何仓库的 origin，不扫描目录，不往产品仓库写东西。
@@ -141,7 +141,7 @@ def init(project, *, join=None, new=False, name=None, persist=None, prepared=Non
             items = definitions.shared(db, product['id'])
             if persist is None:
                 project.bind(product)
-                # 用产品的共享定义补上本机还没有的入口；服务与配方的说明随输出给出，写适配与配方时照抄（已定决策 31 第五段）。
+                # 用产品的共享定义补上本机还没有的入口；服务与配方的说明随输出给出，写适配与配方时照抄。
                 prefilled = definitions.write_prefill(project, items)
             else:
                 prefilled = None

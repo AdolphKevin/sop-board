@@ -99,7 +99,7 @@ class App:
         self.config_stamp = None
         self.started_at = datetime.now(timezone.utc).isoformat()
         self.extensions = {}
-        # sop-board restart（已定决策 28）：handover 为真时本进程正在交接，停止时保留浏览器与会话；
+        # sop-board restart：handover 为真时本进程正在交接，停止时保留浏览器与会话；
         # handed_over 是上一个守护进程交接给本进程的记录（保留的浏览器、会话、环境与运行）。
         self.handover = False
         self.handed_over = None
@@ -340,7 +340,7 @@ def _signal_self():
 
 @route('POST', '/local/stop', 'token')
 def stop_daemon(app, request):
-    """sop-board stop：按正常停止的规则收尾；返回保留的身份任务空间（ego 里的任务空间不随看板停止，已定决策 32）。"""
+    """sop-board stop：按正常停止的规则收尾；返回保留的身份任务空间（ego 里的任务空间不随看板停止）。"""
     kept = [item for item in app.browsers.alive_instances() if item['headed']] if hasattr(app, 'browsers') else []
     _signal_self()
     return json_response(dict(ok=True, pid=os.getpid(), kept=kept))
@@ -419,7 +419,7 @@ def env_restart(app, request):
 
 @route('POST', '/local/env/service', 'token')
 def env_service(app, request):
-    """env stop|start <服务>：只在这套环境上只有这一个 prepared 运行时可用，停启记进该运行（已定决策 28）。"""
+    """env stop|start <服务>：只在这套环境上只有这一个 prepared 运行时可用，停启记进该运行。"""
     checkout = _checkout_of(app, request)
     action, name = request.json_field('action'), request.json_field('service')
     if action not in ('stop', 'start') or not isinstance(name, str) or not name:
@@ -485,7 +485,7 @@ def env_probe(app, request):
 def serve(project, *, port=8787, lan=False, after_pid=None):
     """在前台运行守护进程，直到收到 SIGINT/SIGTERM。
 
-    after_pid：sop-board restart 由旧守护进程启动本进程时给出，先等旧进程退出，再按它的交接记录认回（已定决策 28）。"""
+    after_pid：sop-board restart 由旧守护进程启动本进程时给出，先等旧进程退出，再按它的交接记录认回。"""
     if 'CODEX_SANDBOX' in os.environ:
         print('提示：在 Codex 沙箱里启动的看板调用不了 ego 浏览器，启动的会话读不到客户端的登录凭据；请在终端启动看板。', flush=True)
     from . import extensions

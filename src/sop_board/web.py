@@ -75,7 +75,7 @@ def board(app, request):
         result['environment'] = dict(state=environment['state'], services=[
             dict(name=s['name'], about=s['about'], state=s['state'], label=s['label'], stoppable=s['stoppable'])
             for s in environment['services']])
-        # 环境当前属于哪个检出、哪些运行与身份在用、谁在等（已定决策 28）。
+        # 环境当前属于哪个检出、哪些运行与身份在用、谁在等。
         if hasattr(app, 'gate'):
             result['environment'].update(app.gate.snapshot())
         if store.shared:

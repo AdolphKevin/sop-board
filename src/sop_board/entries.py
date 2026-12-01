@@ -149,7 +149,7 @@ LIMITS = ('logins_per_day', 'codes_per_hour', 'codes_per_day')
 
 
 def validate_identities(value, field, problems):
-    """Web 入口的身份：每个身份对应 ego 的一份资料（profile）和看板按名字找回的一个任务空间（已定决策 32）。
+    """Web 入口的身份：每个身份对应 ego 的一份资料（profile）和看板按名字找回的一个任务空间。
 
     多个身份可以共用一份资料（cookie 与缓存共享，任务空间各自独立）。real 为真表示真实账号，只由人在 ego 窗口里登录。"""
     if not isinstance(value, list) or not value:

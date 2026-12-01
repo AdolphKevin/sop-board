@@ -1,6 +1,6 @@
 """数据库：本机状态库、业务记录库、跨进程操作锁与按内容寻址的证据存储。
 
-两组表（已定决策 21）：
+两组表：
 - 本机状态始终在项目数据目录的 board.sqlite3：检出、运行与修复的本机部分、启动、环境、浏览器、租约、身份计数、配方留痕、服务停启。
 - 业务记录在业务记录库：config.yaml 写了 shared_database 时是共享的 PostgreSQL，否则是同一个 board.sqlite3。
   两种库同一套表与 SQL（占位符写 ?，取新行编号用 RETURNING，去重用 ON CONFLICT），只有连接、事务和加锁按库分开写。
@@ -23,7 +23,7 @@ import uuid
 from .errors import APIError
 
 VERSION = 10         # 业务记录表（共享库与本机库里的业务记录）的格式
-LOCAL_VERSION = 8    # 本机状态库（board.sqlite3 的 user_version）的格式；已定决策 28 起与业务记录分开
+LOCAL_VERSION = 8    # 本机状态库（board.sqlite3 的 user_version）的格式，与业务记录的格式分开
 LOCAL_PRODUCT = 'local'
 RECORDS_LOCK = 7210021
 
@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS local_work(
   record INTEGER,
   created_at TEXT NOT NULL,
   ended_at TEXT);
--- 同一检出可以有多个 prepared 的运行（按身份分开，已定决策 28）；沉淀仍只能有一个。
+-- 同一检出可以有多个 prepared 的运行（按身份分开）；沉淀仍只能有一个。
 CREATE UNIQUE INDEX IF NOT EXISTS local_work_one_distill ON local_work(checkout)
   WHERE status='prepared' AND kind='distill';
 
@@ -159,7 +159,7 @@ CREATE TABLE IF NOT EXISTS environments(
   started_at TEXT,
   ended_at TEXT);
 
--- 每个身份一个浏览器，各检出共用；last_checkout 是最近一次交给的检出（已定决策 28）。
+-- 每个身份一个浏览器，各检出共用；last_checkout 是最近一次交给的检出。
 CREATE TABLE IF NOT EXISTS browser_instances(
   identity TEXT PRIMARY KEY,
   last_checkout INTEGER REFERENCES checkouts(id),

@@ -1,11 +1,11 @@
 ---
 title: "处置控制自动验收范围，场景结论照常推导"
 scope: ["self:src/sop_board/dispositions.py", "self:src/sop_board/status.py", "self:src/sop_board/runs.py", "self:src/sop_board/launcher.py", "self:src/sop_board/reports.py", "self:src/sop_board/web.py", "self:src/sop_board/assets/board.js"]
-source: ["self:docs/design.md", "self:docs/reference.md"]
+source: ["使用者决定（2026-11-18，原已定决策 30 第一段）", "self:docs/reference.md"]
 verified: {"self": {"commit": "1bb388f063d4b7529bd5c7c6cf668608aea9ac86", "date": "2026-11-18"}}
 guards: ["self:docs/sop/workbench.yaml#WB-09-P01", "self:docs/sop/workbench.yaml#WB-09-N01", "self:docs/sop/run.yaml#RUN-01-P04", "self:docs/sop/report.yaml#RPT-01-P03"]
 tags: ["处置", "由人验收", "搁置", "执行范围", "pending", "all", "disposed"]
-related: ["decisions/2026-11-18-decision-30-stage-one.md"]
+related: ["decisions/2026-11-18-dispositions-and-records-upgrade.md"]
 ---
 # 处置控制自动验收范围，场景结论照常推导
 
@@ -15,4 +15,4 @@ related: ["decisions/2026-11-18-decision-30-stage-one.md"]
 
 ## 依据
 
-用户决定（2026-11-18，已定决策 30 第一段）。项目需要明确由谁验收、哪些场景本迭代暂缓，并保留场景当时的验收状态。
+用户决定（2026-11-18）。项目需要明确由谁验收、哪些场景本迭代暂缓，并保留场景当时的验收状态。

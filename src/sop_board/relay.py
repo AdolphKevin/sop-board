@@ -1,7 +1,7 @@
 """启动的会话的日志转写进程：从标准输入读会话输出，遮蔽后写进启动日志。
 
-它随会话存活，不经守护进程，所以 sop-board restart 换守护进程时会话照常运行（已定决策 28）。
-遮蔽范围与原来由守护进程转写时相同：config.yaml 里保存的共享库密码（已定决策 27）。
+它随会话存活，不经守护进程，所以 sop-board restart 换守护进程时会话照常运行。
+遮蔽范围与原来由守护进程转写时相同：config.yaml 里保存的共享库密码。
 """
 import argparse
 from pathlib import Path

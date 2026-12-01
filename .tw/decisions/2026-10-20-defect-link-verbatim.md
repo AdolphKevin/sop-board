@@ -1,8 +1,9 @@
 ---
 title: "缺陷链接按提交原文保存，不校验、不加前缀、不绑定缺陷平台"
 scope: ["self:src/sop_board/defect_links.py", "self:src/sop_board/runs.py"]
-source: ["用户确认（2026-10-20），SOP-BOARD-8 独立验收缺陷 D1", "self:src/sop_board/defect_links.py", "self:docs/design.md"]
+source: ["用户确认（2026-10-20），SOP-BOARD-8 独立验收缺陷 D1", "self:src/sop_board/defect_links.py", "使用者决定（2026-12-01，已定决策 33）"]
 status: "accepted"
+related: ["decisions/2026-11-10-v10-rewrite.md", "decisions/2026-12-01-primary-value-environments-and-facts.md"]
 tags: ["缺陷链接", "defect", "标注", "不通过", "Jira", "前缀", "origin", "mark"]
 ---
 # 缺陷链接按提交原文保存，不校验、不加前缀、不绑定缺陷平台
@@ -16,7 +17,7 @@ tags: ["缺陷链接", "defect", "标注", "不通过", "Jira", "前缀", "origi
 - 只识别 `*.atlassian.net/browse/<单号>` 的链接并读取单据、合入后回写评论与流转（当时的 D41）：v10 整体删除 Jira 联动（见 decisions/2026-11-10-v10-rewrite.md），不再读取单据。
 
 ## 后果
-- 链接没有内容约束，修复和复验会话从链接原文自行判断缺陷出处；不能假定它可解析或可访问。
+- 缺陷从提出到关闭归项目自己的缺陷系统；失败结果与人工标注上照旧可以挂链接。链接没有内容约束，读它的开发或会话从原文自行判断缺陷出处，不能假定它可解析或可访问。
 - 填写缺陷链接没有门槛，不通过的标注不会因缺链接被拒。
 
 ## 放弃过的做法
@@ -26,12 +27,12 @@ tags: ["缺陷链接", "defect", "标注", "不通过", "Jira", "前缀", "origi
   来源：用户确认（2026-10-20）；SOP-BOARD-8 独立验收 B 的报告
   关键词：defect_prefix、缺陷链接前缀、JIRA_URL、defect-link-invalid、origin 推导
 - 不通过时缺陷链接必填（只去空白后非空）
-  放弃原因：v10 标注表单中缺陷链接、说明与姓名都不必填（docs/design.md 标注一节），问题即失败场景加可选链接
+  放弃原因：v10 标注表单中缺陷链接、说明与姓名都不必填，问题即失败场景加可选链接
   重新考虑的条件：交付流程要求每个失败必须关联缺陷单
-  来源：2026-10-20 方案 SOP-BOARD-9 的 D40；docs/design.md
+  来源：2026-10-20 方案 SOP-BOARD-9 的 D40；decisions/2026-11-10-v10-rewrite.md
   关键词：defect-link-required、不通过必填、标不通过
 - 按链接识别 Jira（https、`.atlassian.net` 主机、`/browse/单号`）并带凭据读取单据、合入后回写
   放弃原因：v10 删除 Jira 联动（用户确认，2026-11-10）
   重新考虑的条件：用户提出明确的缺陷平台联动需求
-  来源：2026-10-20 方案 SOP-BOARD-9 的 D41；docs/design.md 已定决策第 11 条
+  来源：2026-10-20 方案 SOP-BOARD-9 的 D41；decisions/2026-11-10-v10-rewrite.md
   关键词：Jira、atlassian、JIRA_API_TOKEN、JIRA_FIXED_STATUS、单据读取、回写评论

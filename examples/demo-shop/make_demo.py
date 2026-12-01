@@ -9,7 +9,7 @@ SOP stock.md 与守护命令 api，配置声明 shop、stock 两个服务（adap
     python3 make_demo.py <目标目录> --with-stock --data <数据根目录>                         # 登记 app、lib、stock
     python3 make_demo.py <目标目录> --with-stock --reuse --shop-only --data <另一个数据根目录>  # 同一份仓库只登记 app、lib（只搭商城）
 
-双机项目（已定决策 21 的验收）：两台机器用同一份演示仓库的两个 clone、两个数据根目录和一个共享的 PostgreSQL。
+双机项目（多人共享验收记录的验收）：两台机器用同一份演示仓库的两个 clone、两个数据根目录和一个共享的 PostgreSQL。
 机器 A 照常生成；机器 B 用 --clone-of 从 A 的仓库 clone（origin 保持演示地址，另有远端 peer 指向 A 的仓库，用来 pull），
 并用 --project 与 --ports 换项目名和端口；--shared-database 往 config.yaml 写共享库的位置（密码可经设置接口保存到本机 config.yaml，或放 PGPASSFILE / ~/.pgpass）：
 

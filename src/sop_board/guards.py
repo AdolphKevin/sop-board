@@ -383,7 +383,7 @@ def run_guards(app, checkout, index, keys, *, holder):
     before = _gitops.snapshot(checkout.paths, project.exclusions(test_exclusions_for(project, checkout)))['product_digest']
     notes = circumstances(app, checkout)
     results = {}
-    # 守护命令只有单元、接口、组件三层，不用看板的身份浏览器（已定决策 32）。
+    # 守护命令只有单元、接口、组件三层，不用看板的身份浏览器。
     for name, command in commands.items():
         extra = dict(app.envs.status(checkout).get('address_env', {}))
         if command.get('environment'):

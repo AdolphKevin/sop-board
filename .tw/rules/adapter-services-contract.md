@@ -1,11 +1,11 @@
 ---
 title: "adapter.services 的服务契约：状态文件由 adapter 写，请求文件由守护进程写，停启等到目标状态才返回"
 scope: ["self:src/sop_board/envs.py", "self:src/sop_board/server.py", "self:src/sop_board/config.py", "self:examples/demo-shop/data/env.py"]
-source: ["self:docs/design.md", "self:docs/reference.md", "self:docs/sop/environment.yaml"]
+source: ["使用者决定（2026-11-12，原已定决策 22）", "self:docs/reference.md", "self:docs/sop/environment.yaml"]
 verified: {"self": {"commit": "13399114fecde952aaf0f5f505bacb0db3e17620", "date": "2026-11-12"}}
 guards: ["self:docs/sop/environment.yaml#ENV-05-P01", "self:docs/sop/environment.yaml#ENV-05-N01", "self:docs/sop/environment.yaml#ENV-06-P01", "self:docs/sop/environment.yaml#ENV-06-N03"]
 tags: ["adapter", "服务", "服务契约", "services", "state", "request", "状态文件", "请求文件", "service_timeout", "service-timeout", "env stop", "env start", "未上报"]
-related: ["decisions/2026-11-12-environment-by-product.md"]
+related: ["decisions/2026-11-12-environment-by-product.md", "decisions/2026-12-01-acceptance-environments.md"]
 ---
 # adapter.services 的服务契约：状态文件由 adapter 写，请求文件由守护进程写，停启等到目标状态才返回
 
@@ -20,4 +20,4 @@ related: ["decisions/2026-11-12-environment-by-product.md"]
 
 ## 依据
 
-docs/design.md 已定决策 22 的“adapter 契约”“故障模拟”两条；文件格式（JSON 对象）、轮询间隔、清空时机与 `service-unavailable` 是实现时定下的细节，见 decisions/2026-11-12-environment-by-product.md。
+decisions/2026-11-12-environment-by-product.md 的“adapter 契约”“故障模拟”两条；文件格式（JSON 对象）、轮询间隔、清空时机与 `service-unavailable` 是实现时定下的细节，见 decisions/2026-11-12-environment-by-product.md。

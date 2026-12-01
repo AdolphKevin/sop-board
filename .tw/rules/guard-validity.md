@@ -1,11 +1,11 @@
 ---
 title: "守护只在有效时运行，未通过使场景转待复测，最近一次守护运行通过后的失败记漏检"
 scope: ["self:src/sop_board/guards.py", "self:src/sop_board/status.py", "self:src/sop_board/skills/regression-distill/**"]
-source: ["self:docs/design.md", "self:docs/reference.md"]
+source: ["使用者决定（2026-11-10、2026-11-12，原已定决策 7、25）", "self:docs/reference.md"]
 verified: {"self": {"commit": "60d1c86a0ad464e07ad86ad10898b99006e0b416", "date": "2026-11-12"}}
 guards: ["self:docs/sop/guard.yaml#GRD-01-N02", "self:docs/sop/guard.yaml#GRD-05-P01", "self:docs/sop/guard.yaml#GRD-05-P02", "self:docs/sop/guard.yaml#GRD-05-N01", "self:docs/sop/guard.yaml#GRD-05-N02", "self:docs/sop/guard.yaml#GRD-03-P01", "self:docs/sop/guard.yaml#GRD-03-N01", "self:docs/sop/guard.yaml#GRD-03-P02", "self:docs/sop/guard.yaml#GRD-03-N02", "self:docs/sop/guard.yaml#GRD-04-N01", "self:docs/sop/guard.yaml#GRD-02-N01"]
 tags: ["守护", "守护运行", "沉淀", "retest", "regression.yaml", "漏检", "待沉淀", "回归", "沉淀登记", "本机未同步", "本机无法运行"]
-related: ["decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-11-12-shared-acceptance-records.md"]
+related: ["decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-11-12-distill-only-when-passing.md", "decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"]
 ---
 # 守护只在有效时运行，未通过使场景转待复测，最近一次守护运行通过后的失败记漏检
 
@@ -19,7 +19,7 @@ related: ["decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions
 
 漏检：同一指纹上本机本检出最近一次守护运行是通过，之后同一机器同一检出的真实入口或人工复测为失败、且其间本检出没有更晚的通过时，记一条漏检，该守护随即失效。别的机器上的失败不记本机守护的漏检；登记后的漏检按“文件 + 场景 + 指纹 + 测试摘要”各看板共用。最近一次守护运行未通过时，守护已经发现了问题，之后的失败不算漏检。重新沉淀须有漏检之后的新独立通过，且测试摘要已变化。
 
-待沉淀只与通过并存：当前状态为通过、同指纹有经真实入口的 Agent 独立通过、且没有有效守护；本机未同步或无法运行时不进入待沉淀。徽标、筛选、计数、CLI 队列和报告统一使用这一条件。prepare 指名非通过场景及 submit 登记非通过场景均以 distill-not-passing 拒绝并写明当前状态。状态回到通过后重新计算显示；已有守护的有效性、漏检与 retest 规则保持原样（用户确认，2026-11-12，设计已定决策 25）。
+待沉淀只与通过并存：当前状态为通过、同指纹有经真实入口的 Agent 独立通过、且没有有效守护；本机未同步或无法运行时不进入待沉淀。徽标、筛选、计数、CLI 队列和报告统一使用这一条件。prepare 指名非通过场景及 submit 登记非通过场景均以 distill-not-passing 拒绝并写明当前状态。状态回到通过后重新计算显示；已有守护的有效性、漏检与 retest 规则保持原样（用户确认，2026-11-12，见 decisions/2026-11-12-distill-only-when-passing.md）。
 
 守护运行不代替真实入口：首次验收、场景内容变化后的验收与缺陷复验仍须实际执行。
 

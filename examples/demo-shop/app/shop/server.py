@@ -188,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
         db = connect(self.server.db_path)
         data = self.body()
         if path == '/login':
-            # 两个合成商家账号属于同一家店：merchant 与 merchant2（已定决策 28 的并行运行用第二个账号）。
+            # 两个合成商家账号属于同一家店：merchant 与 merchant2（同一环境里按身份并行的运行用第二个账号）。
             accounts = {'merchant': os.environ.get('DEMO_MERCHANT_PASSWORD', 'merchant-pass'),
                         'merchant2': os.environ.get('DEMO_MERCHANT2_PASSWORD', 'merchant2-pass')}
             if data.get('user') in accounts and data.get('password') == accounts[data.get('user')]:

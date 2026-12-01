@@ -348,7 +348,7 @@ def daemon_project(args):
 
 
 def cmd_stop(args):
-    """正常停止看板：环境与启动的会话随之停止，ego 里的身份任务空间保留（已定决策 26、28、32）。"""
+    """正常停止看板：环境与启动的会话随之停止，ego 里的身份任务空间保留。"""
     from . import daemon
     project, state = daemon_project(args)
     result = daemon.call(project, 'POST', '/local/stop', {})
@@ -360,7 +360,7 @@ def cmd_stop(args):
 
 
 def cmd_restart(args):
-    """换一个守护进程而不打断进行中的工作：浏览器、租约、启动的会话与 prepared 运行都保留，环境重新拉起（已定决策 28）。"""
+    """换一个守护进程而不打断进行中的工作：浏览器、租约、启动的会话与 prepared 运行都保留，环境重新拉起。"""
     import os
     import time
     from . import daemon
@@ -532,7 +532,7 @@ def check_problems(item):
 
 
 def check_browser(context, step):
-    """身份浏览器是 ego 的任务空间（已定决策 32）：ego-browser 可用，身份声明的资料都在。"""
+    """身份浏览器是 ego 的任务空间：ego-browser 可用，身份声明的资料都在。"""
     from . import browsers
     from .entries import identity_profiles
     info = browsers.ego_info()
@@ -957,7 +957,7 @@ def cmd_attention(args):
 
 
 def cmd_note(args):
-    """产品备注：按产品共享的自由文本，挂在产品、入口或场景文件上（已定决策 31 第五段）。"""
+    """产品备注：按产品共享的自由文本，挂在产品、入口或场景文件上。"""
     from . import notes, progress
     context = load(args, require=False)
     store, by = context.store, signer(args)
@@ -996,7 +996,7 @@ def cmd_note(args):
 
 
 def cmd_change(args):
-    """运行中的临时改动：登记改了什么、怎样恢复，恢复后销账（已定决策 31 第三段）。"""
+    """运行中的临时改动：登记改了什么、怎样恢复，恢复后销账。"""
     from . import changes, progress, runs
     context = load(args)
     run = progress.run_number(args.run)

@@ -1,7 +1,7 @@
 ---
 title: "worktree 检出由 adapter.worktree/cleanup 契约建立和清理"
 scope: ["self:src/sop_board/checkouts.py"]
-source: ["self:docs/design.md"]
+source: ["使用者决定（2026-11-10，v10 重写的检出与 adapter 契约）", "self:docs/reference.md"]
 verified: {"self": {"commit": "ee879cd9757ae595df27aa351a8fee9b0910f20b", "date": "2026-11-10"}}
 tags: ["worktree", "检出", "适配", "checkout create"]
 ---

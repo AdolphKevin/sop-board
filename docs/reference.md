@@ -30,7 +30,7 @@ Flow Board（命令 `sop-board`）是在开发者本机运行的业务流程验�
 
 状态按检出推导，不存储，只看当前指纹的记录。哪些场景需要执行由场景内容（指纹）决定，代码改动不改变状态。参与推导的记录：
 
-- **结论**（Agent 的通过与失败、人工标注、修复关闭）在产品内共享，按分支归属。**本分支优先**：当前指纹在本检出的分支上有结论时只用本分支的；一条都没有（或检出不在任何分支上）时用全部分支的，状态旁标出来源分支（`source_branch`）。本分支有结论时，**已并入**又比本分支最近一次结论更晚的结论也算本分支的（已定决策 28，只算合并进来的）：结论所在运行准备时的快照（`work.snapshot`）里各仓库的 `dirty` 都为 0，结果的 `product_changed` 为空，并且快照里每个仓库的 `commit` 都是本检出对应仓库 HEAD 的祖先；提交在本机找不到、仓库在本机没有登记的不算。从别的分支分出来时带着的旧结论不算；本分支没有结论时照旧用全部分支的。已并入的结论带 `source_branch` 与 `merged: true`，状态旁与历史里显示“来自 <分支>（已并入）”。祖先关系按提交对缓存。
+- **结论**（Agent 的通过与失败、人工标注、修复关闭）在产品内共享，按分支归属。**本分支优先**：当前指纹在本检出的分支上有结论时只用本分支的；一条都没有（或检出不在任何分支上）时用全部分支的，状态旁标出来源分支（`source_branch`）。本分支有结论时，**已并入**又比本分支最近一次结论更晚的结论也算本分支的（只算合并进来的）：结论所在运行准备时的快照（`work.snapshot`）里各仓库的 `dirty` 都为 0，结果的 `product_changed` 为空，并且快照里每个仓库的 `commit` 都是本检出对应仓库 HEAD 的祖先；提交在本机找不到、仓库在本机没有登记的不算。从别的分支分出来时带着的旧结论不算；本分支没有结论时照旧用全部分支的。已并入的结论带 `source_branch` 与 `merged: true`，状态旁与历史里显示“来自 <分支>（已并入）”。祖先关系按提交对缓存。
 - **非结论**（Agent 的受阻与跳过、守护未通过）只取本机本检出产出的；别的机器与检出的显示在场景详情的“其他机器上的情况”，不改变本机状态。
 - 先后只比较业务记录库分配的统一序号（结果、标注、守护运行、修复关闭与运行记录共用一串），执行时间只用于显示。
 - 历史列出参与本看板推导的记录，每条写明产出机器与分支：当前内容（当前指纹）上按上面的规则选出的记录；旧内容（场景改过之前的指纹）上只列本分支（含已并入）的结论和本检出的非结论，别的分支上内容不同的结果不列入，也不回落到全部分支（检出不在任何分支上时，旧内容只列本检出的非结论）。概况的通过率与人工确认率用同一组记录。没配共享库的单机项目用同一规则。
@@ -50,7 +50,7 @@ Flow Board（命令 `sop-board`）是在开发者本机运行的业务流程验�
 
 **待人工复核**也是徽标，可与待沉淀并存：状态为通过，且当前指纹最新一条结果是经真实入口的 Agent 独立通过。之后有任一人工标注即消失。
 
-**带保留的通过**（已定决策 31 第四段）也是徽标：状态为通过，且最新一条结果写了 `reservation`。状态与通过计数不变；`status --json` 另给顶层 `reserved`（条数）与 `reserved_queue`（场景键），`review_queue` 把带保留的排在前面，其余按场景键。`scenario show` 的 `badges.reservation` 与工作台场景项的 `reservation` 给出保留意见原文，没有时为 null。人工确认率在 `agent_confirm_rate` 之外分别给出 `agent_confirm_rate_reserved`（样本带保留）与 `agent_confirm_rate_clean`（样本不带保留），口径同 §10。
+**带保留的通过**也是徽标：状态为通过，且最新一条结果写了 `reservation`。状态与通过计数不变；`status --json` 另给顶层 `reserved`（条数）与 `reserved_queue`（场景键），`review_queue` 把带保留的排在前面，其余按场景键。`scenario show` 的 `badges.reservation` 与工作台场景项的 `reservation` 给出保留意见原文，没有时为 null。人工确认率在 `agent_confirm_rate` 之外分别给出 `agent_confirm_rate_reserved`（样本带保留）与 `agent_confirm_rate_clean`（样本不带保留），口径同 §10。
 
 **草稿审阅状态**只用于草稿场景，状态仍是草稿：**有批注**（该场景有未处理的批注）、**已同意**（当前指纹上有未撤销的同意，且该场景没有未处理的批注）、**待审**（其余）。同意按“文件 + 场景 + 指纹”记录，不区分检出；场景四要素一改，原有同意失效；批注不采纳、场景未改时原有同意仍有效。文件级批注不影响单条场景的审阅状态，但阻止确认。
 
@@ -96,7 +96,7 @@ sop-board check
 - `skills install` 只更新本安装器拥有的链接（记录在各目录 `.sop-board-links.json`），其他来源的同名目录列出并跳过；它建立过的、已不随包的 playwright-acceptance 链接一并移除。
 - `init`：每个目录须是 Git 工作树根目录、有可规范化的 origin、不能重复；数据目录 `<根目录>/<名称>` 不能已存在，也不能位于仓库内。名称以字母或数字开头，只含字母、数字、`.`、`_`、`-`，最长 64。别名取目录名小写化（不以字母开头时加 `r-`，重复时加 `-2`…）。写出 `project.json`（`{"format": "sop-board-project-6", "name": …}`，绑定产品后另有 `product: {id, name}`）与只含 `repos`、`identities` 的 `config.yaml`。对已登记的项目不写仓库目录时，`init <项目> [--join <ID> | --new [--product 名称]]` 列出或绑定共享库里的产品，见 §12。
 - 运行时根目录是 `SOP_BOARD_HOME`（缺省 `~/.sop-board`）；`--data` 指定项目所在的根目录。本机操作者文件 `~/.sop-board/operator` 也在这里。
-- 旧格式数据目录（含 `workspace.json` / `workspace.sqlite3`、`project.json` 格式不符、本机状态 `user_version` 不是 8）一律返回 `project-format`。只有本机状态格式过旧时才适用决策 28 的重建做法：移走 `board.sqlite3`（连同 `-wal`、`-shm`）后重新启动看板，留在旧文件里的本机业务记录不会带入新库。本机状态格式为 8、业务记录还在格式 7 的项目用 `database upgrade` 原地升级，见 §12。
+- 旧格式数据目录（含 `workspace.json` / `workspace.sqlite3`、`project.json` 格式不符、本机状态 `user_version` 不是 8）一律返回 `project-format`。只有本机状态格式过旧时才适用重建做法：移走 `board.sqlite3`（连同 `-wal`、`-shm`）后重新启动看板，留在旧文件里的本机业务记录不会带入新库。本机状态格式为 8、业务记录还在格式 7 的项目用 `database upgrade` 原地升级，见 §12。
 - 数据根目录（`SOP_BOARD_HOME` 或 `--data`）下另有 `machine.json`（本机标识与显示名，第一次需要时生成一次）与 `evidence/`（本机产出的证据文件，按 sha256 存放，不随项目数据目录重建而丢失）。共享库的搭建、产品的新建与加入见 §12。
 
 ### 项目与检出的识别
@@ -192,9 +192,9 @@ sop-board check
 
 ## 3. 守护进程与访问范围
 
-`sop-board serve [项目] [--port 8787] [--lan]` 在前台运行一个项目的守护进程，可在终端或 agent 会话中启动。它负责网页、各检出的 adapter 环境、浏览器代理、守护测试运行与无头会话启动器。启动时写 `<数据目录>/daemon.json`（pid、端口、URL、内网地址）与 `daemon.token`（权限 0600），清理上次遗留的环境进程组，清空浏览器租约（`restart` 交接下来的除外）、清空各检出的服务状态目录、认回或收尾遗留的启动；收到 SIGINT/SIGTERM 时停掉全部环境和会话启动，输出保留的任务空间后删除状态文件。ego 的任务空间不随看板停止，之后按名字找回。同一项目已在运行时拒绝再启动。
+`sop-board serve [项目] [--port 8787] [--lan]` 在前台运行一个项目的守护进程，可在终端或 agent 会话中启动；在 Codex 沙箱里（有 `CODEX_SANDBOX`）启动时先打印提示：沙箱里的看板调用不了 ego 浏览器，启动的会话读不到客户端的登录凭据，请在终端启动。它负责网页、各检出的 adapter 环境、浏览器代理、守护测试运行与无头会话启动器。启动时写 `<数据目录>/daemon.json`（pid、端口、URL、内网地址）与 `daemon.token`（权限 0600），清理上次遗留的环境进程组，清空浏览器租约（`restart` 交接下来的除外）、清空各检出的服务状态目录、认回或收尾遗留的启动；收到 SIGINT/SIGTERM 时停掉全部环境和会话启动，输出保留的任务空间后删除状态文件。ego 的任务空间不随看板停止，之后按名字找回。同一项目已在运行时拒绝再启动。
 
-停止与重启用命令（已定决策 28）：
+停止与重启用命令：
 
 - `sop-board stop [项目]`：让守护进程按上面的规则正常停止，等它退出后输出保留的任务空间（身份、任务空间编号、资料、持有者、最近一次交给的检出）。
 - `sop-board restart [项目]`：换一个守护进程，不打断进行中的工作。旧进程停掉全部环境后退出，不结束启动的会话，任务空间、浏览器租约与 prepared 的运行保持原样。新进程沿用原来的端口与 `--lan`，在后台运行，输出追加到 `<数据目录>/serve.log`；启动时接回交接下来的租约与会话，并重新拉起原来在运行的环境。命令等新进程就绪后返回，输出列出保留的任务空间、认回的会话，以及正在重新拉起的环境。
@@ -302,11 +302,11 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 
 点名场景、`--fix N` 和工作台「AI 重跑此场景」视为明确指定，照常执行，仍须满足原有资格与占用检查。新准备的输出与 `run launch` 的 `launch` 对象都含 `dispositions`，结构同 §1 的处置列表，只列本次已选中且本分支有处置的场景（自动范围因此为 `[]`）；`brief.md` 按条写明种类与原因。准备与启动的范围输出另带 `held`（同 §1，只列这次点名命中的条目），`brief.md` 提示原因、待处理编号及疑似缺陷。自动过滤后为空返回 `nothing-to-run`，带 `held` 列出被剔除的卡住项。启动展开时冻结候选场景，准备成功时冻结可执行范围；后续处置与待人处理变动不取消已选的场景，重复准备仍返回原输出。
 
-同一检出可以有多个 prepared 的运行，按身份分开（已定决策 28）：`--identity`（可重复）只为这些身份取得浏览器租约，不写时取本轮 Web 入口的全部身份；身份租约整机独占。`--with-identity <身份>`（可重复，已定决策 31）在此之外另外取得点名的身份，用于经一个入口发起、要用别的入口的身份核对的场景：身份须由项目里某个 Web 入口声明，否则返回 `invalid`；声明它的入口连同地址、身份与入口说明一并写进运行材料，brief 带上该入口的产品备注；这些入口不参加本轮的入口探测，点名的身份不因探测排除。本轮没有 Web 场景时同样写出 `identities.json`。`--scope pending` 展开时跳过本检出其他 prepared 运行里的场景；明确指定的场景已在别的 prepared 运行里时返回 `scenario-in-run`，写明是哪个运行。
+同一检出可以有多个 prepared 的运行，按身份分开：`--identity`（可重复）只为这些身份取得浏览器租约，不写时取本轮 Web 入口的全部身份；身份租约整机独占。`--with-identity <身份>`（可重复）在此之外另外取得点名的身份，用于经一个入口发起、要用别的入口的身份核对的场景：身份须由项目里某个 Web 入口声明，否则返回 `invalid`；声明它的入口连同地址、身份与入口说明一并写进运行材料，brief 带上该入口的产品备注；这些入口不参加本轮的入口探测，点名的身份不因探测排除。本轮没有 Web 场景时同样写出 `identities.json`。`--scope pending` 展开时跳过本检出其他 prepared 运行里的场景；明确指定的场景已在别的 prepared 运行里时返回 `scenario-in-run`，写明是哪个运行。
 
-**重复准备**（已定决策 29）：同一会话对同一检出再次 `run prepare`，范围是它已准备的某个运行的候选范围（可执行范围加上探测排除项）的子集时（`pending`、`all` 视为相同；有多个时取包含全部指定场景的那个，`pending`、`all` 取最近准备的那个），返回那个运行：输出取自运行目录的 `prepare.json`，与首次相同并带 `resumed: true`。不新建运行，不重新取身份，不重启环境，`--identity`、`--wait` 与 `--allow-open-fix` 不再生效；`--fix` 须与该运行一致。“同一会话”指执行者会话编号相同，或 `SOP_BOARD_LAUNCH` 相同；按后者返回时，运行的执行者改记为这次调用的会话，提交输出的 `sessions` 列出先后执行过的会话。范围超出自己已准备的运行时返回 `scenario-in-run`：每条 problem 写明运行编号、准备它的会话与时间；是本会话自己的运行时写“本会话自己准备的运行”，并给出两条出路（继续执行并 `run submit`，或 `run abandon --run N` 后重新准备）。
+**重复准备**：同一会话对同一检出再次 `run prepare`，范围是它已准备的某个运行的候选范围（可执行范围加上探测排除项）的子集时（`pending`、`all` 视为相同；有多个时取包含全部指定场景的那个，`pending`、`all` 取最近准备的那个），返回那个运行：输出取自运行目录的 `prepare.json`，与首次相同并带 `resumed: true`。不新建运行，不重新取身份，不重启环境，`--identity`、`--wait` 与 `--allow-open-fix` 不再生效；`--fix` 须与该运行一致。“同一会话”指执行者会话编号相同，或 `SOP_BOARD_LAUNCH` 相同；按后者返回时，运行的执行者改记为这次调用的会话，提交输出的 `sessions` 列出先后执行过的会话。范围超出自己已准备的运行时返回 `scenario-in-run`：每条 problem 写明运行编号、准备它的会话与时间；是本会话自己的运行时写“本会话自己准备的运行”，并给出两条出路（继续执行并 `run submit`，或 `run abandon --run N` 后重新准备）。
 
-**修复中途**（已定决策 29）：下面两个条件同时成立时，`run prepare`（含 `--fix`）与 `run launch` 返回 `fix-in-progress`，不建运行、不启动会话、不动环境：本机本检出有另一会话的 `open` 修复，且当前产品文件与它登记时的清单不同；这次准备要启动或重启环境（环境没在运行，或快照与环境启动时不同）。problem 写明修复编号、修复会话、登记时间、已改动的文件数，以及出路（等它 `fix submit` 后再准备）。`--allow-open-fix` 越过这项检查，运行记录的 `result.allowed_open_fix` 记下修复编号，历史显示“准备时修复 #N 进行中”；`run launch` 把它带进启动会话的准备命令。修复会话自己准备的运行不受限。`--wait` 不为这个条件排队。
+**修复中途**：下面两个条件同时成立时，`run prepare`（含 `--fix`）与 `run launch` 返回 `fix-in-progress`，不建运行、不启动会话、不动环境：本机本检出有另一会话的 `open` 修复，且当前产品文件与它登记时的清单不同；这次准备要启动或重启环境（环境没在运行，或快照与环境启动时不同）。problem 写明修复编号、修复会话、登记时间、已改动的文件数，以及出路（等它 `fix submit` 后再准备）。`--allow-open-fix` 越过这项检查，运行记录的 `result.allowed_open_fix` 记下修复编号，历史显示“准备时修复 #N 进行中”；`run launch` 把它带进启动会话的准备命令。修复会话自己准备的运行不受限。`--wait` 不为这个条件排队。
 
 准备时经守护进程拉起本检出环境：快照与环境启动时不同则重启，这套环境上还有别的 prepared 运行时等它们结束。`port_step: 0` 时环境由当前检出的 prepared 运行占住；没有 prepared 运行就是空闲，守护进程停掉它、为本检出拉起，输出 `switched_from`；被别的检出占着时返回 `env-busy`。有别的检出在等环境时，占用环境的检出不能开始新的运行，同样返回 `env-busy`。身份被别的运行或真人占着时返回 `browser-busy`；这套环境上有服务被别的运行停着时返回 `env-busy`。
 
@@ -332,7 +332,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 | `evidence/` | 证据放这里 |
 | `fixtures/` | `fixtures run/exec --run N` 的留痕 |
 
-会话按起点、身份与页面把场景分组，一组开始前用一次 `run begin` 开始组内全部场景；每条得到结果时写入 `results.jsonl` 并立即运行 `run verdict`，最后用 `run submit` 结束本轮（已定决策 31）。
+会话按起点、身份与页面把场景分组，一组开始前用一次 `run begin` 开始组内全部场景；每条得到结果时写入 `results.jsonl` 并立即运行 `run verdict`，最后用 `run submit` 结束本轮。
 
 ### results.jsonl
 
@@ -353,7 +353,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 | `gap` | 仅 blocked 且 `cause: precondition` 可写，不超过 300 字的非空文字：缺的对象或数据，用名词短语。登记到 `results.gap`，看板按原文归并 |
 | `executor`、`session` | 执行者信息，只作留痕；登记以当前负责执行的会话为准 |
 
-按已定决策 22 的性质区分状态，再选类别。同一类别可能对应两种状态。历史未分类记录与人工标注不要求类别。
+按 `.tw/rules/not-executed-vs-blocked.md` 的性质区分状态，再选类别。同一类别可能对应两种状态。历史未分类记录与人工标注不要求类别。
 
 | `cause` | 含义与选用例 |
 | --- | --- |
@@ -380,7 +380,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 
 ### 起点、前置缺口与临时改动
 
-已定决策 31 第三段。执行会话在一组场景开始后先只读核对起点，准备不了的当场裁决 blocked、`cause: precondition` 并写 `gap`。`brief.md` 的「已登记过的前置缺口」列出本产品最近登记过的 20 种 `gap` 原文，同一缺口照抄。`status --json` 的 `gaps` 为 `[{gap, scenarios}]`：当前状态为受阻、最新结果是带 `gap` 的前置数据受阻且本分支没有处置的场景，按 `gap` 原文归并，场景多的在前；团队照这份清单补数据配方。
+执行会话在一组场景开始后先只读核对起点，准备不了的当场裁决 blocked、`cause: precondition` 并写 `gap`。`brief.md` 的「已登记过的前置缺口」列出本产品最近登记过的 20 种 `gap` 原文，同一缺口照抄。`status --json` 的 `gaps` 为 `[{gap, scenarios}]`：当前状态为受阻、最新结果是带 `gap` 的前置数据受阻且本分支没有处置的场景，按 `gap` 原文归并，场景多的在前；团队照这份清单补数据配方。
 
 为准备起点经真实入口改动测试对象时，改之前登记，核对完恢复。哪些对象可以临时改由团队写在产品备注里（§9），看板不理解对象，只保管清单：
 
@@ -426,7 +426,7 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 
 - 同一检出同时只有一个 running 的启动（`launch-running`）。
 - `run launch --with-identity <身份>`（可重复）：校验同上，写进启动会话的准备命令；只用于执行启动。
-- **本轮说明**（已定决策 31 第五段）：`run launch --note <文字>` 只用于执行启动，去掉首尾空白后非空、不超过 4000 字，否则 `invalid-arguments`；其他命令带 `--note` 同样拒绝（退出 2）。说明存在启动目录的 `note.md`，这次启动准备的运行在 `brief.md` 的「本轮说明（启动 #N）」一节列出，写明只对本轮有效、与产品备注冲突时以它为准。接续的会话取回同一个运行，沿用这份 brief。只对某一次启动有效的安排（例如本轮临时挪开了哪个账号的邮箱）写在这里，不写成产品备注。类型 `run` 或 `distill`，须有具体场景。`run launch` 缺省范围为 `pending`。
+- **本轮说明**：`run launch --note <文字>` 只用于执行启动，去掉首尾空白后非空、不超过 4000 字，否则 `invalid-arguments`；其他命令带 `--note` 同样拒绝（退出 2）。说明存在启动目录的 `note.md`，这次启动准备的运行在 `brief.md` 的「本轮说明（启动 #N）」一节列出，写明只对本轮有效、与产品备注冲突时以它为准。接续的会话取回同一个运行，沿用这份 brief。只对某一次启动有效的安排（例如本轮临时挪开了哪个账号的邮箱）写在这里，不写成产品备注。类型 `run` 或 `distill`，须有具体场景。`run launch` 缺省范围为 `pending`。
 - `run launch` 的 `--runner` 只接受小写 `codex`、`claude`；`--model` 须是去掉首尾空白后非空的单行文字，`--effort` 取配置允许的 `low|medium|high|xhigh|max`。两项都只可与 `--runner` 同用。参数不合格以 `invalid-arguments`、退出码 2 返回，不启动会话。模型名及该客户端支持的强度由被启动的客户端核对；启动后的错误走现有启动失败路径。
 - 启动配置先整段取 `agents.run`，没有再取 `agents.default`，仍无配置则用 Codex。省略新参数时沿用该配置；显式代理相同则继承该段省略的模型、强度及原有附加参数；切换代理时只用所选代理的内置缺省及本次明确给出的值，旧代理的模型、强度和附加参数不带过去。明确给出的模型、强度优先于配置并实际传给所选客户端，包括优先于附加参数里的同一选项。`attempts.json` 的每次新尝试及本机 `launch status`、`run wait` 的 `attempts[]` 均给出 `runner, model, effort`（未传给客户端的模型和强度为 null；旧尝试可缺字段）；同一次启动接续沿用首次生效的设置，即使配置已改。只影响本次 `run launch`，不写回 `agents`。
 - 工作目录是该检出的场景仓库；提示词 `<数据目录>/launches/<编号>/output.prompt.md`（目录被占用时顺延后缀）。执行提示词先运行 `run prepare`，逐条开始、裁决，再提交；所需真人操作以类别 `human` 的裁决交回。沉淀提示词使用 `distill prepare` 及其后续流程。日志为同目录 `output.jsonl`（实际位置取启动记录的 `log`）。
@@ -444,18 +444,18 @@ CLI 需要环境、浏览器、守护测试或启动时，以本机令牌经回�
 
 ## 6. 浏览器代理
 
-身份浏览器是 ego 浏览器（ego lite）里的任务空间（已定决策 32）。看板不安装、不启动浏览器，不开调试端口；执行者只经 `browser do` 操作，不连接浏览器。
+身份浏览器是 ego 浏览器（ego lite）里的任务空间。看板不安装、不启动浏览器，不开调试端口；执行者只经 `browser do` 操作，不连接浏览器。
 
 - **ego**：需要 `ego-browser` 命令在 PATH 上，否则返回 `ego-missing`。ego 窗口总是有界面，没有无头模式。
-- **资料与任务空间**：身份的 `profile`（没有声明身份的 Web 入口写在入口上，供 `default`）是 ego 资料的名称或编号。资料只能由人在 ego 窗口里建立：资料选择器的“添加”打开的是浏览器自己的对话框，脚本操作不了。多个身份可以共用一份资料，cookie 与 HTTP 缓存随资料共享，任务空间各自独立。看板按名字 `sop-board <项目> <身份>` 为每个身份找回或建立一个任务空间，建在声明的资料上，各检出共用（已定决策 28）。身份没有声明资料返回 `browser-profile-missing`（HTTP 422）；声明的资料在 ego 里不存在时，错误列出现有资料，请使用者在 ego 窗口里建立；同名任务空间建在别的资料上时，先 `browser close` 结束它。
+- **资料与任务空间**：身份的 `profile`（没有声明身份的 Web 入口写在入口上，供 `default`）是 ego 资料的名称或编号。资料只能由人在 ego 窗口里建立：资料选择器的“添加”打开的是浏览器自己的对话框，脚本操作不了。多个身份可以共用一份资料，cookie 与 HTTP 缓存随资料共享，任务空间各自独立。看板按名字 `sop-board <项目> <身份>` 为每个身份找回或建立一个任务空间，建在声明的资料上，各检出共用。身份没有声明资料返回 `browser-profile-missing`（HTTP 422）；声明的资料在 ego 里不存在时，错误列出现有资料，请使用者在 ego 窗口里建立；同名任务空间建在别的资料上时，先 `browser close` 结束它。
 - **驱动**：每次操作经 `ego-browser nodejs --session <会话> --timeout-ms <毫秒>` 运行随包的 `assets/ego-driver.js`：请求以 base64 JSON 填进脚本，结果是脚本最后一个表达式的一行 JSON。会话按项目与身份命名（`sopb-<项目>-<身份>`），每个身份一个；同一身份的操作在守护进程里串行。找回、交还、关闭一次上限 60 秒，打开 120 秒，脚本一次最长 600 秒。ego 没有在时限内返回或没有返回结果时，按浏览器不可用处理。
 - **记录**（`browser_instances`，表结构沿用）：`port` 记任务空间编号（0 表示还没有），`profile` 记 ego 资料编号，`state` 为 `ready`（找回或建立过）或 `exited`（`browser close` 结束了它），`last_checkout` 为最近一次交给的检出，`crashes` 为 30 分钟内的不可用记录（时间、持有者、原因）。
-- **租约**（`browser_instances.holder`）：持有者 `run:<编号>` 或 `human`。身份租约整机独占，同一身份同一时刻只有一个持有者（已定决策 28）。别的持有者占用，或任务空间的控制在真人那里（ego 已交给使用者）时返回 `browser-busy`（`run prepare` 带 `--wait` 时排队，§5），本次已取得的身份一并交还。取得租约时找回或建立任务空间，新建时打开该检出第一个 Web 入口的地址；交给与上一次不同检出的持有者时，绕过缓存重新载入任务空间里已打开的 http(s) 页面，不清整份资料的缓存（会波及共用资料的其他身份与使用者自己的标签页）。ego 不可用、资料不存在时不拒绝准备，问题写进 `identities.json` 的 `problem` 与 brief.md 的“浏览器问题”，这些身份的场景记受阻。运行提交或放弃时释放。
+- **租约**（`browser_instances.holder`）：持有者 `run:<编号>` 或 `human`。身份租约整机独占，同一身份同一时刻只有一个持有者。别的持有者占用，或任务空间的控制在真人那里（ego 已交给使用者）时返回 `browser-busy`（`run prepare` 带 `--wait` 时排队，§5），本次已取得的身份一并交还。取得租约时找回或建立任务空间，新建时打开该检出第一个 Web 入口的地址；交给与上一次不同检出的持有者时，绕过缓存重新载入任务空间里已打开的 http(s) 页面，不清整份资料的缓存（会波及共用资料的其他身份与使用者自己的标签页）。ego 不可用、资料不存在时不拒绝准备，问题写进 `identities.json` 的 `problem` 与 brief.md 的“浏览器问题”，这些身份的场景记受阻。运行提交或放弃时释放。
 - **真人登录与交还**：`browser open --identity X --headed` 找回或建立任务空间、打开地址（缺省为该检出第一个 Web 入口的地址），把任务空间交给使用者（ego 的 handOff）并持有 `human` 租约；任务空间已在真人手里时只取得租约。不带 `--url` 时先确保有环境提供这个地址：该检出的环境没在运行就先拉起并等就绪（同 `env up`）；各检出共用端口（`port_step` 为 0）而环境正由别的检出运行时直接用它的地址、不切换，记在那个检出名下；共用端口、没有环境在运行、别的检出有 prepared 运行时返回 `env-busy`。先核对身份，被运行持有时 `browser-busy` 在拉起环境之前返回；拉起失败返回环境的错误，不打开。输出另有 `url`（打开的地址）与 `environment`（`checkout`、`started` 是否刚拉起）；带 `--url`、不带 `--headed`，或项目没有 `adapter.env` 或带地址变量的 Web 入口时不碰环境，`environment` 为 null。不带 `--headed` 的 `browser open` 只找回或建立任务空间并打开地址，不交给真人、不取得租约。用户在 ego 窗口里登录、完成人机验证或二次验证、允许浏览器权限后，`browser release --identity X` 由看板取回控制（ego 的 takeOver 或 claim）：标签页与登录保留，真人租约解除，下一次取得租约的运行直接沿用。ego 在运行中途自己把任务空间交给使用者时（浏览器权限请求、人机验证），处理后同样 `browser release`；身份被运行持有时运行的租约不变，运行接着用。`browser close` 结束任务空间：看板打开的标签页关闭，资料里的 cookie 保留，只存在标签页里的登录随之结束；被运行持有时返回 `browser-busy`；任务空间里还有使用者自己的标签页时 ego 不关闭它，输出 `note` 写明。出现 “browser may not be secure” 时停止，该身份的场景记受阻；不回退到日常 Chrome，不改 UA 或参数绕过。
 - **浏览器权限**：脚本不能预先授予浏览器权限。页面请求本地网络访问（例如 Shopify 后台的内嵌应用加载 `https://localhost` 上的前端）等权限时，ego 把任务空间交给使用者；人在 ego 窗口里允许一次，权限按资料 × 来源保留，之后 `browser release`。
-- **看板停止与重启**：任务空间在 ego 里，看板停止与重启都不关闭它，之后按名字找回；启动时清空租约，`restart` 交接下来的租约照旧有效（已定决策 28）。
+- **看板停止与重启**：任务空间在 ego 里，看板停止与重启都不关闭它，之后按名字找回；启动时清空租约，`restart` 交接下来的租约照旧有效。
 - **不可用**：`browser do` 时 ego 没有应答或看板的驱动脚本失败（执行者脚本自己抛出的错误不算，见下文 `result.ok`），返回 `browser-unavailable`，在 `crashes` 记一条（持有者为该运行）并登记待人处理“浏览器不可用”；提交时该身份的 Web 场景记受阻（§5）。`browser open`、`release`、`close` 遇到同样情况也返回 `browser-unavailable`。
-- **经看板操作**（已定决策 31 第二段、32）：`browser do --identity <身份> [--run N] (--script <文件|-> | -- <脚本>) [--region <引用>] [--depth N] [--shot] [--no-snapshot] [--timeout 秒]` 在运行持有的身份浏览器上运行一段 ego 原生脚本。运行编号取 `--run`，其次 `SOP_BOARD_RUN`；运行须为 prepared 且持有该身份的租约，否则返回 `browser-not-held`（HTTP 409）。看板只做 ego 没有的部分：身份租约与独占、身份到资料与任务空间的对应、留记录并遮蔽凭据、不可用与真人控制的处理；不另包一套步骤。
+- **经看板操作**：`browser do --identity <身份> [--run N] (--script <文件|-> | -- <脚本>) [--region <引用>] [--depth N] [--shot] [--no-snapshot] [--timeout 秒]` 在运行持有的身份浏览器上运行一段 ego 原生脚本。运行编号取 `--run`，其次 `SOP_BOARD_RUN`；运行须为 prepared 且持有该身份的租约，否则返回 `browser-not-held`（HTTP 409）。看板只做 ego 没有的部分：身份租约与独占、身份到资料与任务空间的对应、留记录并遮蔽凭据、不可用与真人控制的处理；不另包一套步骤。
   - 脚本：`--script` 给文件，`-` 读标准输入；或把短脚本写在 `--` 之后（各参数以空格连接），二者取一，否则 `invalid-arguments`；至多 200000 字符。脚本是异步函数体，可用 `page`（本身份的当前标签页，ego 的 Page）、`task`（本身份的任务空间，ego 的 TaskSpace）、`board` 与 `console`；`return` 的值是结果。API 是 ego 原生的（`ego-browser skill` 输出说明，脚本里 `help("page.click")` 打印签名），不是 Playwright。目标写法按 ego：页面结构里的引用 `@N`、`text=…`、`loc=role:…`、CSS 选择器。
   - `board.use(<标签或 Page>)` 把当前标签页换成它并返回它：脚本结束后的页面结构、截图，以及下一次调用的 `page` 都用它；`board.current()` 返回当前标签。当前标签页被关掉时，看板回落到活动的或第一个标签页。
   - 由看板管理、脚本里调用即抛出“由看板管理，脚本里不能调用”：`task.finish`、`handOff`、`release`、`task.cdp`，全局的 `taskSpace`、`claimTaskSpace`、`takeOverTaskSpace`、`listTaskSpaces`、`profiles`，以及 `page.cdp` 的整份资料清理 `Network.clearBrowserCookies`、`Network.clearBrowserCache`、`Storage.clearCookies`（只清一个站点用 `Storage.clearDataForOrigin`）。这些拦截是约定上的提醒，不是沙箱。
@@ -490,7 +490,7 @@ guards:
 ```
 
 - `commands.<编号>`：`repo`、`cwd`（仓内相对，缺省 `.`）、`argv`（不经 shell）、`timeout`（1～7200，缺省 900）、`environment?`（布尔，为真时运行前确保本检出的环境在运行并注入入口地址变量）、`env?`（大写变量名，不能 `SOP_` 开头）。`{junit}` 替换为 junit 输出路径。守护不经看板的身份浏览器运行。
-- `tests[].layer`：`unit`、`api`、`component`（浏览器层已随已定决策 32 删除，见 design.md）；`ledger` 保留为可选数组，不再参与核对；`detection.method`：`mutation` 或 `known-defect`。
+- `tests[].layer`：`unit`、`api`、`component`（浏览器层已随身份浏览器改用 ego 删除）；`ledger` 保留为可选数组，不再参与核对；`detection.method`：`mutation` 或 `known-defect`。
 
 **守护有效**，缺一不可：
 
@@ -614,7 +614,7 @@ fixtures:
 
 ### 产品备注
 
-团队写给执行会话的事放在产品备注里（已定决策 31 第五段）：怎样登录、数据在哪里看、哪些现象是已知噪声、哪些测试对象可以临时改。备注是自由文本，按产品存在业务记录库，同一产品的各台机器共用；看板不预设类别。项目验证技能已取消，`config.yaml` 出现 `skill` 时配置不合格，问题写明改记为备注。
+团队写给执行会话的事放在产品备注里：怎样登录、数据在哪里看、哪些现象是已知噪声、哪些测试对象可以临时改。备注是自由文本，按产品存在业务记录库，同一产品的各台机器共用；看板不预设类别。项目验证技能已取消，`config.yaml` 出现 `skill` 时配置不合格，问题写明改记为备注。
 
 - 挂在哪里：整个产品（缺省）、一个入口（`--entry <入口>`，须已声明，否则 `entry-not-found`）或一个场景文件（`--file <文件>`，须在当前检出，否则 `scenario-file-not-found`），二者只写一个。
 - `note add --text T [--entry E | --file F] [--run N]`：一条不超过 2000 字。运行编号取 `--run`，其次环境变量 `SOP_BOARD_RUN`：没有运行编号时是人写的，署名取操作者，当即算已确认；带运行编号时记为该运行提出、未经人确认，当即生效。
@@ -626,7 +626,7 @@ fixtures:
 
 ### 产品定义的共享副本
 
-已定决策 31 第五段。本机配置中产品级的部分随产品存在业务记录库的 `definitions`，供同一产品的新成员预填本机配置；运行只读本机 `config.yaml`。
+本机配置中产品级的部分随产品存在业务记录库的 `definitions`，供同一产品的新成员预填本机配置；运行只读本机 `config.yaml`。
 
 - 内容：入口（`kind: entry`）取 `surface, operate, observe, evidence, isolation, credential_env` 与身份的 `id, label, real`；服务（`service`）取 `adapter.services` 的 `about, stoppable`；数据配方（`recipe`）取 `title, params, creates`。地址、命令、端口、探测、凭据取值与身份的使用上限不发布。
 - 发布：`run prepare` 在写运行材料时、设置页保存“验证入口”“环境适配”“前置数据”三节后（已绑定共享库时），把本机的这些定义写入共享副本；内容相同的不改，不同的整条覆盖并记 `updated_by, updated_at, machine`。发布失败不影响准备或保存，下次再发布。本机已删除的入口不从共享副本删除。
@@ -669,14 +669,14 @@ fixtures:
 | `GET /` | lan | 跳转到 `/p/<项目>` |
 | `GET /p/<项目>/settings` | local | 七节设置、每节问题数与字段旁的问题、凭据声明来源及是否已设置、共享库测试与产品选择；逐节保存，无需重启。顶栏“设置”只在本机显示，内网直访返回 403 local-only，不带配置内容。接口见 §13 |
 | `GET /p/<项目>?checkout=<名称>#<场景键>` | lan | 场景工作台：左侧检出切换、搜索、状态筛选（含待沉淀、待人工复核与计数；待复测、失败、待人工复核、未执行、通过在计数为 0 时也显示）与 文件→节点→场景 树；不带 `#场景键` 时右栏是概况，显示各状态与徽标计数、Agent 独立通过的人工确认率与复核覆盖；右侧标题与徽标、状态与原因、四要素（附守护覆盖）、最新结果与证据（截图、视频、文本，压缩包只提供下载）、复测标注、本机按钮、历史。草稿场景的详情与 `#review:<文件>`（文件面板）、`#review:<文件>#<节点>`（节点面板）见 §9“草稿” |
-| （左栏，工作台与业务 SOP 页共用） | | 「全部展开 / 全部收起」切换与手动展开收起一样按项目与页面记在浏览器 localStorage；「隐藏左栏」后右栏占满，左侧窄栏里的「显示左栏」恢复，隐藏状态两页共用。左栏右边缘的手柄拖拽调宽，范围 240px 到窗口宽度的 60%，双击恢复 360px；宽度记在 localStorage（`sop-board-sidebar-width`），两页共用、不分项目，刷新、轮询、隐藏再显示后保持，窗口变窄时按新边界显示。文件、节点与场景标题悬停显示全文。这些都只改本浏览器，不向看板写入 |
+| （左栏，工作台与业务 SOP 页共用） | | 缺省展开：工作台展开全部文件，场景不超过 40 条的文件连节点一起展开；业务 SOP 页只展开当前打开的文档。点名称与点箭头都是展开或收起。树中分组都已展开时按钮显示「全部收起」，否则显示「全部展开」；有筛选或搜索时只作用于当前显示的结果，不改记住的状态，清除后按记住的状态显示。「全部展开 / 全部收起」切换与手动展开收起一样按项目与页面记在浏览器 localStorage；「隐藏左栏」后右栏占满，左侧窄栏里的「显示左栏」恢复，隐藏状态两页共用。左栏右边缘的手柄拖拽调宽，范围 240px 到窗口宽度的 60%，双击恢复 360px；宽度记在 localStorage（`sop-board-sidebar-width`），两页共用、不分项目，刷新、轮询、隐藏再显示后保持，窗口变窄时按新边界显示。文件、节点与场景标题悬停显示全文。这些都只改本浏览器，不向看板写入 |
 | `GET /p/<项目>/runs` | lan | 启动记录与运行记录 |
 | `GET /p/<项目>/report[?file=&download=1]` | lan | 报告预览与 Markdown 下载 |
 | `GET /p/<项目>/attention` | lan | 待人处理 |
 | `GET /p/<项目>/inbox` | lan | 上传用例/SOP、待答复问题 |
 | `GET /p/<项目>/sop` | lan | 场景目录下的 SOP 原文渲染 |
 | `GET /p/<项目>/atlas` | lan | 交互地图与过期页面 |
-| `GET /api/board`、`/api/scenario?key=`、`/api/runs`、`/api/annotations` | lan | 工作台数据；`/api/board` 的每个场景带 `distill`、`review` 徽标，`counts` 含 `distill`、`review`，`stats` 含 `agent_confirm_rate`、`agent_review_coverage`（numerator、denominator、value）；只在本机响应中另有 `environment`（环境状态与各服务的名称、业务说明、状态、可停；`holder` 为环境当前属于的检出及在用的运行与身份，`waiting` 为排队的等待者：检出、运行、会话与已等秒数，已定决策 28），概况页据此显示“本检出的服务”和环境的占用与排队。`/api/scenario` 另有 `not_executed`（当前指纹上最近一次未执行：`run`、`by`、`at`、`finding`，没有为 null），历史中的 Agent 结果带 `stopped_services`（`[{name, about, text: "执行时 stock（库存查询与扣减）已停止"}]`），内网同样返回，变量名照常遮蔽。`/api/runs` 的运行只在本机带 `service_events` |
+| `GET /api/board`、`/api/scenario?key=`、`/api/runs`、`/api/annotations` | lan | 工作台数据；`/api/board` 的每个场景带 `distill`、`review` 徽标，`counts` 含 `distill`、`review`，`stats` 含 `agent_confirm_rate`、`agent_review_coverage`（numerator、denominator、value）；只在本机响应中另有 `environment`（环境状态与各服务的名称、业务说明、状态、可停；`holder` 为环境当前属于的检出及在用的运行与身份，`waiting` 为排队的等待者：检出、运行、会话与已等秒数），概况页据此显示“本检出的服务”和环境的占用与排队。`/api/scenario` 另有 `not_executed`（当前指纹上最近一次未执行：`run`、`by`、`at`、`finding`，没有为 null），历史中的 Agent 结果带 `stopped_services`（`[{name, about, text: "执行时 stock（库存查询与扣减）已停止"}]`），内网同样返回，变量名照常遮蔽。`/api/runs` 的运行只在本机带 `service_events` |
 | `GET /evidence/<sha256>/<文件名>` | lan | 证据下载；视频支持 Range；压缩包（含早先的 trace）在工作台只给下载链接 |
 | `POST /api/mark` | lan | 复测标注：`verdict` 取 pass/fail/blocked/changed，`defect`、`note`、`by` 都可不填（本机缺省为操作者，内网不填记为未署名） |
 | `POST /api/disposition/set`、`/api/disposition/clear` | local | 本机设置（`{keys: [场景键…], kind, reason}`）、撤销（`{keys: [场景键…]}`）。检出用现有 `checkout` 查询参数。署名取操作者，请求无 `by`。校验与成功响应同 CLI；键不存在为 404，草稿禁止设置、分支未检出为 409，种类及原因不合格为 422；内网请求为 403 `local-only` |
@@ -793,7 +793,7 @@ fixtures:
 
 ### 数据库表
 
-两组表（已定决策 21）。业务记录在业务记录库：配了 `shared_database` 时是共享的 PostgreSQL，否则在本机 `board.sqlite3`；两种库同一套表与 SQL（`?` 占位、`RETURNING id`、`ON CONFLICT DO NOTHING`），只有自增主键的写法、连接、事务与加锁按库分开（SQLite 用本机文件锁串行，PostgreSQL 靠事务、唯一约束与序号行锁）。本机状态始终在 `board.sqlite3`，本机状态格式仍为 `PRAGMA user_version=8`，不符返回 `project-format`。业务记录格式为 9，两种库均用 `meta` 的 `key='format'` 记录，版本不符返回 `database-version`。
+两组表。业务记录在业务记录库：配了 `shared_database` 时是共享的 PostgreSQL，否则在本机 `board.sqlite3`；两种库同一套表与 SQL（`?` 占位、`RETURNING id`、`ON CONFLICT DO NOTHING`），只有自增主键的写法、连接、事务与加锁按库分开（SQLite 用本机文件锁串行，PostgreSQL 靠事务、唯一约束与序号行锁）。本机状态始终在 `board.sqlite3`，本机状态格式仍为 `PRAGMA user_version=8`，不符返回 `project-format`。业务记录格式为 9，两种库均用 `meta` 的 `key='format'` 记录，版本不符返回 `database-version`。
 
 **业务记录**（每条带产品 `product`）：
 
@@ -822,7 +822,7 @@ fixtures:
 | --- | --- |
 | `meta` | 本机库标识（`instance`，运行在业务记录库里的唯一性用它区分同一机器上重建过的项目）；本机状态格式由 SQLite 的 `user_version` 记录 |
 | `checkouts` | 名称、槽位（均唯一）、kind main/worktree、路径、adapter 返回的变量、移除时间 |
-| `local_work` | 运行与编写工作的本机部分：检出、会话、操作者、修复、启动、目录、范围、快照、分支、状态 prepared/submitted/abandoned、对应的业务记录编号；同一检出的 distill 只能有一个 prepared，run 可以有多个、按身份分开（已定决策 28） |
+| `local_work` | 运行与编写工作的本机部分：检出、会话、操作者、修复、启动、目录、范围、快照、分支、状态 prepared/submitted/abandoned、对应的业务记录编号；同一检出的 distill 只能有一个 prepared，run 可以有多个、按身份分开 |
 | `local_fixes` | 修复目录、文件基线、改动、复验运行与文件摘要 |
 | `launches` | 无头启动：类型、runner、范围、会话、pid、日志、状态；同一检出只能有一个 running |
 | `environments` | 各检出 adapter 环境：状态、pid、端口、ready 变量、快照、日志 |
@@ -863,7 +863,7 @@ ALTER TABLE results ADD COLUMN suspect_defect INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE attention ADD COLUMN hold TEXT;
 ```
 
-格式 9 → 10（已定决策 31）创建空的 `notes` 与 `definitions` 表，并给 `results` 增加两个可空的文字列 `reservation`、`gap`，再将 `meta.format` 更新为 10。
+格式 9 → 10 创建空的 `notes` 与 `definitions` 表，并给 `results` 增加两个可空的文字列 `reservation`、`gap`，再将 `meta.format` 更新为 10。
 
 旧记录的 `cause`、`hold`、`reservation`、`gap` 为 NULL，`suspect_defect` 为 0。原有表、唯一约束、索引、外键及业务记录保持原样。本机状态与本机配置原样保留。实际升级在一个事务中依次执行全部步骤，提交前不对其他连接可见；失败回滚全部步骤。两个升级命令撞在一起时按库串行，后到者在取得锁后重读版本。预演只读版本与升级计划，不执行步骤或改写数据；已是当前版本时两种调用均退出 0，前后版本相等、`steps: []`。
 
@@ -875,7 +875,7 @@ ALTER TABLE attention ADD COLUMN hold TEXT;
 
 **机器与检出**：非结论按“机器标识 + 检出名”归属。同一个数据根目录（同一台机器）上绑定同一产品的两个项目，若检出名相同，会被当成同一个检出。
 
-## 13. 设置接口（已定决策 27）
+## 13. 设置接口
 
 全部路径仅允许实际回环连接，内网返回 403 `local-only`。写入使用 JSON，沿用同源校验（403 `cross-origin`）。不返回密码及凭据取值。
 每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment 为 adapter、可选 scenario_timeout；fixtures 为 fixtures；agents 为 agents。验证入口节的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。环境适配节可设单场景超时秒数，清空即回到缺省。省略字段表示删除该字段。

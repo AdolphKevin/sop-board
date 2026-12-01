@@ -479,7 +479,7 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
     leased = set(browsers) | set(browser_problems)
     # 本轮没有 Web 场景、但点名另外取得了身份时（--with-identity），同样写出身份材料。
     if web or leased:
-        # 身份 → ego 资料与任务空间；执行者只经 sop-board browser do --identity <身份> 操作（已定决策 32）。
+        # 身份 → ego 资料与任务空间；执行者只经 sop-board browser do --identity <身份> 操作。
         def described(identity, label):
             got = browsers.get(identity) or {}
             return dict(id=identity, label=label, profile=got.get('profile'), space=got.get('space'),
@@ -720,7 +720,7 @@ INTERRUPTIONS = 'interruptions.json'
 
 
 def note_interruption(directory, *, start=None, end=None, error=None):
-    """在运行目录记下“环境随看板重启中断”：旧守护进程交接时写开始，新守护进程重新拉起环境后写结束（已定决策 28）。"""
+    """在运行目录记下“环境随看板重启中断”：旧守护进程交接时写开始，新守护进程重新拉起环境后写结束。"""
     path = Path(directory) / INTERRUPTIONS
     items = interruptions(directory)
     if start:
@@ -789,7 +789,7 @@ def is_concluded(entry):
 
 
 def begin(context, run_id, scenarios, *, session=None):
-    """一次开始一组场景（已定决策 31）。全部键先核对，有一条不合格就整条拒绝，不开始任何一条。"""
+    """一次开始一组场景。全部键先核对，有一条不合格就整条拒绝，不开始任何一条。"""
     with locked_run(context, run_id) as (work, directory):
         executor = active_session(work, session)
         keys = list(dict.fromkeys(run_key(work, value) for value in scenarios))

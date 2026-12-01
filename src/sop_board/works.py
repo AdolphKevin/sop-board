@@ -1,4 +1,4 @@
-"""运行记录的两部分（已定决策 21）：本机部分在本机状态库的 local_work（目录、prepared/submitted/abandoned、运行编号），
+"""运行记录的两部分：本机部分在本机状态库的 local_work（目录、prepared/submitted/abandoned、运行编号），
 业务部分在业务记录库的 work（范围、执行者与独立性、未执行清单、服务停启记录），以“机器标识 + 本机库标识 + 本机运行编号”唯一，
 重复登记不新增行。"""
 from .store import dumps, now

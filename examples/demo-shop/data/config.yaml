@@ -20,7 +20,7 @@ entries:
     evidence: ["截图", "页面文本"]
     isolation: "按同手册第 4 节"
     credential_env: [DEMO_MERCHANT_PASSWORD, DEMO_MERCHANT2_PASSWORD]
-    # 每个身份是 ego 里一份资料上的任务空间（已定决策 32）；资料由人在 ego 窗口里建立，名称照此填写。
+    # 每个身份是 ego 里一份资料上的任务空间；资料由人在 ego 窗口里建立，名称照此填写。
     identities: [{id: merchant, label: 商家, profile: sop-demo-merchant, limits: {logins_per_day: 2, codes_per_day: 2}},
                  {id: merchant2, label: 第二个商家账号, profile: sop-demo-merchant2, limits: {logins_per_day: 2, codes_per_day: 2}}]
     atlas: {repos: [app], languages: [zh], path: app:atlas}

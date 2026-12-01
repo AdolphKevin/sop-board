@@ -1339,7 +1339,7 @@
         s.stoppable ? el('span', {class: 'tag'}, '可停') : null))));
   }
 
-  // 环境当前属于哪个检出、在用的运行与身份、排队的会话（已定决策 28），只在本机页面显示。
+  // 环境当前属于哪个检出、在用的运行与身份、排队的会话，只在本机页面显示。
   function occupancyBlock(environment) {
     if (!config.local || !environment?.holder) return null;
     const {holder, waiting = []} = environment;

@@ -1,7 +1,7 @@
 ---
 title: "页面改查询参数时整段重新赋值地址，# 片段放在查询参数之后"
 scope: ["self:src/sop_board/assets/board.js"]
-source: ["实现决策 19、20 时的浏览器自检（2026-11-12）：在工作台打开草稿文件面板后用检出切换选 wt1"]
+source: ["实现工作台左栏调宽与草稿审阅时的浏览器自检（2026-11-12）：在工作台打开草稿文件面板后用检出切换选 wt1"]
 verified: {"self": {"commit": "5c06732e67a0171fdc1b689824aed6e4430f2425", "date": "2026-11-12"}}
 guards: ["self:docs/sop/authoring.yaml#AUT-02-P02", "self:docs/sop/authoring.yaml#AUT-02-N03"]
 tags: ["检出切换", "地址", "location.search", "hash", "分享链接", "工作台"]

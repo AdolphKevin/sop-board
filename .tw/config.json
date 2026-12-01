@@ -7,12 +7,10 @@
   },
   "context": [
     "README.md",
-    "docs/design.md",
     "docs/verification.md"
   ],
   "shared": {},
   "documents": [
-    {"id": "design", "title": "v10 设计方案（使用者 2026-11-10 批准）", "source": "self:docs/design.md"},
     {"id": "standard", "title": "业务验收与质量改进标准", "source": "self:docs/standard.md"},
     {"id": "verification", "title": "本仓真实验证手册", "source": "self:docs/verification.md"}
   ]

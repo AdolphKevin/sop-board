@@ -4,7 +4,7 @@
 最终结束时放弃尚未提交的运行并登记环境问题；尝试与接续时间保存在启动目录。
 启动器取得的会话编号就是独立执行的证据：Claude 由 --session-id 指定，Codex 取 thread.started。
 会话输出经随会话存活的转写进程（relay.py）写进日志，不经守护进程；sop-board restart 时会话照常运行，
-新守护进程按进程号、启动时间与命令行认回（已定决策 28）。
+新守护进程按进程号、启动时间与命令行认回。
 """
 from datetime import datetime, timedelta
 from importlib.resources import files
@@ -340,7 +340,7 @@ class Launcher:
         if kind not in KINDS:
             raise ValueError('启动类型应为 run 或 distill')
         if note is not None:
-            # 本轮说明：只对这一次启动生效，写进它的运行的 brief（已定决策 31 第五段）。
+            # 本轮说明：只对这一次启动生效，写进它的运行的 brief。
             if kind != 'run' or not isinstance(note, str) or not note.strip() or len(note) > NOTE_LIMIT:
                 raise APIError(422, 'invalid-arguments', [dict(field='note', problem=f'本轮说明只用于 run launch，须为不超过 {NOTE_LIMIT} 字的非空文字')])
             note = note.strip()
@@ -618,7 +618,7 @@ class Launcher:
                 current.pop('decision_problem', None)
                 current['new_verdicts'] = count
                 started = sum(a.get('pid') is not None for a in attempts)
-                # 首个会话在取得任何裁决之前异常退出（例如模型接口被拒），仍接续一次（已定决策 29 对瞬时故障的保护）。
+                # 首个会话在取得任何裁决之前异常退出（例如模型接口被拒），仍接续一次，以免瞬时故障白白结束一次启动。
                 first_crash = (terminal == 'failed' and started == 1 and not count
                                and not any(r['status'] == 'submitted' for r in all_runs))
                 retry = (terminal != 'stopped' and not error and started < 3 and bool(attempts[0].get('settings'))

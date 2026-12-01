@@ -1,4 +1,4 @@
-"""浏览器代理：身份浏览器是 ego 里的任务空间（已定决策 32，取代 Chrome for Testing）。
+"""浏览器代理：身份浏览器是 ego 里的任务空间。
 
 - 每个身份对应 ego 的一份资料（profile，配置在身份的 `profile` 字段）和一个按名字找回的任务空间
   `sop-board <项目> <身份>`；多个身份可以共用一份资料，cookie 与 HTTP 缓存随资料共享，各自有独立的任务空间。
@@ -133,7 +133,7 @@ def checked(result):
 
 
 class Manager:
-    """守护进程里的全部身份浏览器（ego 任务空间）。租约整机独占（已定决策 28）；同一身份的操作串行。
+    """守护进程里的全部身份浏览器（ego 任务空间）。租约整机独占；同一身份的操作串行。
 
     browser_instances 沿用原表：port 记 ego 任务空间编号（0 表示还没有），profile 记 ego 资料编号，
     state 为 ready（任务空间在）或 exited，crashes 记租约期间的浏览器不可用。"""
@@ -193,7 +193,7 @@ class Manager:
             import sys
             print(f'浏览器不可用没能登记待人处理：{error}', file=sys.stderr)
 
-    # ---- 租约（整机独占，已定决策 28） ----
+    # ---- 租约（整机独占） ----
 
     def busy(self, identity, holder):
         """身份被别的持有者占用时返回 browser-busy 的说明，否则 None。"""

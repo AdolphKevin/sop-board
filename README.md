@@ -94,6 +94,6 @@ sop-board init demo --new                   # 第一个人新建产品；其他�
 | [docs/standard.md](docs/standard.md) | 业务验收与质量改进标准（唯一正文） |
 | [docs/sop-guide.md](docs/sop-guide.md) | SOP 业务场景怎样写 |
 | [docs/reference.md](docs/reference.md) | 命令、文件契约、状态、错误码；Web 场景与浏览器代理见 §6 |
-| [docs/design.md](docs/design.md) | v10 设计与取舍 |
+| [.tw/decisions/](.tw/decisions) | 产品决定与取舍，用 `tw brief` 按任务读取 |
 | [docs/verification.md](docs/verification.md) | 本仓自身的验收方法 |
 | [docs/sop/](docs/sop) | 本仓现行验收场景集 |
