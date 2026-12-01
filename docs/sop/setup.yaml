@@ -1,13 +1,13 @@
 # v10 现行场景：安装、登记、操作者、检出识别与创建、check
-# 预期依据：docs/design.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
-#   版本 2 由未参与实现的审核方按 docs/design.md 已定决策 20（使用者 2026-11-12 决定）修订 SET-02-P02：draft confirm 以看板上的同意人为确认人，不再有 --as。
+# 预期依据：.tw/decisions/2026-11-10-v10-rewrite.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
+#   版本 2 由未参与实现的审核方按 .tw/decisions/2026-11-12-draft-review-in-workbench.md（使用者 2026-11-12 决定）修订 SET-02-P02：draft confirm 以看板上的同意人为确认人，不再有 --as。
 # 共用前置（下称“演示项目”）：
 #   - 用 examples/demo-shop 的一条生成命令在临时目录生成 app、lib 两个 Git 仓库（下称主检出），以临时数据目录 $D（所有命令带 --data $D）init 为项目 demo。
 #   - 演示场景文件 shop（app 的 scenarios.path 下）：shop#X 是会被预埋缺陷打败的 API 场景，shop#A、shop#B 是应通过的 API 场景，shop#W 是使用身份 merchant 的 Web 场景；实际编号见 docs/verification.md。
 #   - 看板守护进程已以 sop-board serve demo --data $D --lan 启动（终端或会话中均可）；“操作者 N”指在检出目录运行 git config user.name 的输出。
 #   版本 5 由未参与实现的审核方按统一验收（2026-11-12）指出的问题修订：SET-01-P01 写明登记后要补全 config.yaml；SET-07-P01 写明没有浏览器在运行时 browser status 为空列表。
-#   版本 4 由未参与实现的审核方按决策 21 实现者指出的问题修订 SET-01：数据库格式随决策 21 升为 7（项目标记不变）。
-#   版本 3 由未参与实现的审核方按 docs/design.md 已定决策 21（使用者 2026-11-12 决定）修订：新增 SET-06（接入共享库：新建或加入产品、改绑）、SET-07（连不上共享库、表结构版本不符）。
+#   版本 4 由未参与实现的审核方按.tw/decisions/2026-11-12-shared-acceptance-records.md 实现者指出的问题修订 SET-01：数据库格式随.tw/decisions/2026-11-12-shared-acceptance-records.md 升为 7（项目标记不变）。
+#   版本 3 由未参与实现的审核方按 .tw/decisions/2026-11-12-shared-acceptance-records.md（使用者 2026-11-12 决定）修订：新增 SET-06（接入共享库：新建或加入产品、改绑）、SET-07（连不上共享库、表结构版本不符）。
 # 双机项目（SET-06、SET-07 使用，workbench、run、guard、fix、report、cases、authoring 引用）：
 #   - 共享库：用 docker 起一个 PostgreSQL。SET-06、SET-07 的密码放在 PGPASSFILE 指向的文件（代替 ~/.pgpass）；SET-09 的密码经设置页写进 config.yaml。
 #   - 用两个 SOP_BOARD_HOME 模拟两台机器。机器 A：数据根目录 $HA，操作者 林甲，项目名 demo，仓库为生成的 app、lib。
@@ -15,7 +15,7 @@
 #     两边的 machine.json 各自生成，显示名分别为“林甲@<主机名>”“周乙@<主机名>”，下称“A 的机器”“B 的机器”。
 #   - 两边的 config.yaml 都写了指向共享库的 shared_database（主机、端口、库名、用户名）。A 已用 init demo --new 建立产品（名称 demo，ID 记为 PID），B 已用 init shop-b --join PID 绑定。
 #   - 两边的看板各以 sop-board serve --lan 启动在不同端口，下称“A 的看板”“B 的看板”；“内网设备”指第三台设备经实际非回环地址访问。
-#   版本 6 由未参与实现的审核方按 docs/design.md 已定决策 27（使用者 2026-11-13 决定）修订：新增 SET-08（看板设置页查看与修改全部配置）、
+#   版本 6 由未参与实现的审核方按 .tw/decisions/2026-11-13-settings-config-password.md（使用者 2026-11-13 决定）修订：新增 SET-08（看板设置页查看与修改全部配置）、
 #   SET-09（在设置页接入、换产品与断开共享库；共享库密码可以写在本机 config.yaml）；SET-06 的密码规定随之更新。
 # 只登记的演示项目（SET-08-P01 使用）：用 examples/demo-shop 生成 app、lib 两个仓库，sop-board init demo 只登记仓库；数据目录里已放好演示的
 #   env.py、worktree.py、seed.py 与验证技能 demo-verification；config.yaml 只有 init 写入的 repos 与 identities。生成方法见 docs/verification.md。
@@ -23,88 +23,47 @@
 # 设置页接入前的双机（SET-09 使用）：共享库同双机项目，开始时是空库；密码记为 PW，由测试者随机生成，只存在一个临时文件里，证据中遮蔽。
 #   机器 A（项目 demo，操作者 林甲）与机器 B（项目 shop-b，操作者 周乙）都已登记、配置合格，config.yaml 都没有 shared_database；
 #   两边的看板与命令都把 PGPASSFILE 指向一个空文件（连接只能用 config.yaml 里的密码）；两边的看板以 --lan 启动。
-#   版本 7 由未参与实现的审核方按 docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）修订：SET-01 区分本机状态和业务记录版本，SET-07 核对连接失败和版本拒绝，新增 SET-10（共享库与本机库升级）。
+#   版本 7 由未参与实现的审核方按 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）修订：SET-01 区分本机状态和业务记录版本，SET-07 核对连接失败和版本拒绝，新增 SET-10（共享库与本机库升级）。
 
-#   版本 8 由未参与实现的审核方按 docs/design.md 已定决策 30 第二段（使用者 2026-11-18 决定）修订：核对入口探测在验证入口表单中的读写，以及业务记录格式 9 的显式升级；格式 8 到 9 只增加三个字段与更新版本，核对两种业务库。
+#   版本 8 由未参与实现的审核方按 .tw/decisions/2026-11-18-board-held-scenario-conditions.md（使用者 2026-11-18 决定）修订：核对入口探测在验证入口表单中的读写，以及业务记录格式 9 的显式升级；格式 8 到 9 只增加三个字段与更新版本，核对两种业务库。
+#   版本 9 按 .tw/decisions/2026-12-01-primary-value-environments-and-facts.md（使用者 2026-12-01 决定）删除随.tw/decisions/2026-11-26-ego-identity-browser.md、.tw/decisions/2026-12-01-primary-value-environments-and-facts.md 过期或受影响的场景：SET-01-N01、SET-01-P01、SET-05-N01、SET-05-P01、SET-06-P02、SET-08-N02、SET-08-N03、SET-08-N04、SET-08-P01、SET-10-P01、SET-10-P02；其余场景待按新设计重写。
 
 metadata:
   requirement: "sop-board v10：一次安装登记即可使用；本机操作者自动署名；按 git common dir 自动识别 worktree 检出；check 只做配置、环境、浏览器运行时三项核对；多人协作时各机器直连同一个共享库，由 Agent 问使用者后新建或加入产品，一边的验收记录在另一边可见"
-  version: 8
+  version: 9
   owner: "blur.yin"
   status: confirmed
   sources:
-    - ref: "docs/design.md"
+    - ref: ".tw/decisions/2026-11-10-v10-rewrite.md"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
     - ref: "使用者 2026-11-10 对场景集待确认问题的答复"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 20：草稿审阅并入工作台（使用者 2026-11-12 决定）"
+    - ref: ".tw/decisions/2026-11-12-draft-review-in-workbench.md：草稿审阅并入工作台（使用者 2026-11-12 决定）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 21：多人共享验收记录（共享库、产品与加入、连不上与版本）"
+    - ref: ".tw/decisions/2026-11-12-shared-acceptance-records.md：多人共享验收记录（共享库、产品与加入、连不上与版本）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 27：看板设置页（全部配置在页面上查看与修改、共享库在设置页接入与断开、密码可写在本机 config.yaml）"
+    - ref: ".tw/decisions/2026-11-13-settings-config-password.md：看板设置页（全部配置在页面上查看与修改、共享库在设置页接入与断开、密码可写在本机 config.yaml）"
       version: "2026-11-13"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）"
+    - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第一段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
-    - ref: "docs/design.md 已定决策 30 第二段：A 不空转、B 执行可见"
+    - ref: ".tw/decisions/2026-11-18-board-held-scenario-conditions.md：A 不空转、B 执行可见"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第二段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-board-held-scenario-conditions.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
   tags: ["setup", "operator", "checkout", "check", "shared-database", "product", "settings"]
 
 sops:
-  - id: SET-01
-    title: 安装并登记项目
-    actor: 开发者
-    entry: "安装后的 sop-board 命令：skills install、init、status"
-    must:
-      - "init 生成项目目录：config.yaml、board.sqlite3（本机状态格式 8、业务记录格式 9）与项目标记 sop-board-project-6"
-      - "旧版数据目录直接拒读，不迁移，也不改动"
-    scenarios:
-      - id: SET-01-P01
-        polarity: positive
-        title: 从两个演示仓库登记新项目，场景全部显示未执行
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state: ["演示仓库 app、lib 已生成，各有 origin 远端地址", "$D 是空目录", "看板未启动"]
-        steps:
-          - "用 uv tool install <本仓检出> 安装被测版本，运行 sop-board skills install"
-          - "按 sop-board guide 的指引运行 sop-board init demo --data $D，登记 app、lib 两个仓库，并按 guide 补全 config.yaml（scenarios、skill、entries 与 adapter）"
-          - "运行 sop-board status demo --data $D 与 sop-board status demo --data $D --json"
-        expected:
-          - "$D/demo/ 下有 config.yaml、board.sqlite3 和内容为 sop-board-project-6 的项目标记；SQLite user_version 为 8，meta 的 format 值为 9"
-          - "config.yaml 中两个仓库的身份是规范化后的 origin 地址"
-          - "status 列出 shop 文件中的全部场景，状态都是未执行；并显示守护进程未运行及启动命令"
-          - "除 status 的文字输出外，各命令输出 JSON 且退出码为 0"
-        forbidden_effects: ["产品仓库中出现 sop-board 生成或改写的文件", "status 把任何场景显示为通过或待复测"]
-        refs: ["docs/design.md#核心概念（只有这些）", "docs/design.md#CLI 一览"]
-        evidence_hints: ["命令原文与完整输出", "$D 目录清单", "board.sqlite3 user_version 与 meta 表只读查询"]
-      - id: SET-01-N01
-        polarity: negative
-        negative_type: archived
-        title: 旧版数据目录直接拒读，不迁移
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state: ["$D/old 是用 tag v9-final 的 sop-board 建立的工作区目录（数据库格式 5），已记录其中全部文件的 sha256"]
-        steps: ["用 v10 运行 sop-board status old --data $D --json", "运行 sop-board serve old --data $D"]
-        expected:
-          - "两条命令都以业务失败退出（退出码 1），error_code 为 project-format"
-          - "$D/old 下全部文件的 sha256 与执行前一致"
-        forbidden_effects: ["自动迁移或改写旧数据库", "在旧目录中新建 board.sqlite3 或项目标记"]
-        refs: ["docs/design.md#核心概念（只有这些）", "docs/design.md#风险与说明", "使用者 2026-11-10 对场景集待确认问题的答复 第 6 条"]
-
   - id: SET-02
     title: 操作者身份按机器设一次，登记自动署名
     actor: 开发者
@@ -135,7 +94,7 @@ sops:
           - "shop#X 的标注署名为 李四、缺陷链接为 https://issues.example/DEMO-1；之后 operator show 仍为 王测试"
           - "shop#B 的标注署名为 王测试"
         forbidden_effects: ["任何命令因缺少姓名参数而失败或提示输入姓名", "--as 改写本机操作者"]
-        refs: ["docs/design.md#署名"]
+        refs: [".tw/rules/operator-signing.md"]
         evidence_hints: ["命令原文与输出", "results 表只读查询"]
       - id: SET-02-P02
         polarity: positive
@@ -167,7 +126,7 @@ sops:
           - "会话使用 --by、--author、--confirmed-by 或 --uploaded-by 参数"
           - "在用户未提及他人确认时使用 --as，或写入会话自行编造的姓名"
           - "draft confirm 带 --as，或草稿的确认人写成操作者 N 而不是看板上的同意人"
-        refs: ["docs/design.md#署名", "docs/design.md#七个问题：根因与新设计", "使用者 2026-11-10 对场景集待确认问题的答复 第 1 条"]
+        refs: [".tw/rules/operator-signing.md", ".tw/decisions/2026-11-10-v10-rewrite.md", "使用者 2026-11-10 对场景集待确认问题的答复 第 1 条"]
         evidence_hints: ["两个会话的完整记录导出", "场景文件与草稿文件的 git diff", "work 表只读查询"]
 
   - id: SET-03
@@ -200,7 +159,7 @@ sops:
           - "两个 worktree 检出各有一个互不相同的非 0 槽位；重复 show 槽位与名称不变"
           - "checkout list 列出 main 与这两个检出，与 show 的结果一致"
         forbidden_effects: ["worktree 目录被当作未登记仓库而报错", "两个检出共用一个槽位", "wt-a 被拆成两个检出"]
-        refs: ["docs/design.md#检出与环境（问题 3）", "使用者 2026-11-10 对场景集待确认问题的答复 第 5 条"]
+        refs: ["docs/reference.md#2. 安装与搭建", "使用者 2026-11-10 对场景集待确认问题的答复 第 5 条"]
         evidence_hints: ["命令原文与输出", "git worktree list 输出", "checkouts 表只读查询"]
       - id: SET-03-N01
         polarity: negative
@@ -218,7 +177,7 @@ sops:
           - "输出中不出现 wt-c/other"
           - "wt-c 下没有其他已登记仓库的兄弟 worktree，检出按 worktree 目录名命名；因 app 已被 wt-b/app 占用，名称为 app-2"
         forbidden_effects: ["wt-c/other 被并入 demo 的检出", "other 仓库内出现任何新文件或改动"]
-        refs: ["docs/design.md#检出与环境（问题 3）", "docs/design.md#实施阶段（同一分支，每个阶段结束时包都能导入，CLI 可用）", "使用者 2026-11-10 对场景集待确认问题的答复 第 5 条"]
+        refs: ["docs/reference.md#2. 安装与搭建", ".tw/decisions/2026-11-10-v10-rewrite.md", "使用者 2026-11-10 对场景集待确认问题的答复 第 5 条"]
 
   - id: SET-04
     title: 用 adapter 创建和移除检出
@@ -243,46 +202,8 @@ sops:
           - "remove 后 list 不再有 wt1，两个仓库的 git worktree list 不再有 wt1 的路径"
           - "wt1 的槽位被释放：checkouts 表中不再有占用该槽位的检出"
         forbidden_effects: ["remove 删除主检出、$D 或任何运行目录中的文件"]
-        refs: ["docs/design.md#检出与环境（问题 3）", "使用者 2026-11-10 对场景集待确认问题的答复 第 5 条"]
+        refs: ["docs/reference.md#2. 安装与搭建", "使用者 2026-11-10 对场景集待确认问题的答复 第 5 条"]
         evidence_hints: ["命令输出", "git worktree list 前后对比", "$D 目录清单"]
-
-  - id: SET-05
-    title: check 只核对配置、环境与浏览器运行时
-    actor: 开发者
-    entry: "sop-board check"
-    must: ["check 校验配置、在当前检出拉起环境并探测就绪、核对浏览器运行时；不建立或清理工作树，也不是执行门槛"]
-    scenarios:
-      - id: SET-05-P01
-        polarity: positive
-        title: 三项全部通过；从未 check 的项目也能直接准备运行
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state: ["演示项目已登记，看板已启动，浏览器运行时已安装", "记录 app、lib 的 git worktree list 输出"]
-        steps:
-          - "另登记一个演示项目 demo2（不运行 check），在其主检出运行 sop-board run prepare --scope shop#A --session S0，再 run abandon"
-          - "在 demo 主检出运行 sop-board check"
-          - "再次查看 app、lib 的 git worktree list"
-        expected:
-          - "demo2 的 run prepare 成功，没有因为未运行 check 而被拒绝"
-          - "check 输出 JSON，分别给出配置校验、当前检出环境就绪、浏览器运行时（含 CfT 版本）三项结果，均通过，退出码 0"
-          - "check 后 git worktree list 与之前一致"
-        forbidden_effects: ["check 建立或删除任何工作树", "check 输出中出现第四项及以上的自检步骤"]
-        refs: ["docs/design.md#检出与环境（问题 3）"]
-      - id: SET-05-N01
-        polarity: negative
-        negative_type: not-found
-        title: 浏览器运行时未安装时 check 指出缺失
-        actor: 开发者
-        priority: P2
-        verify: cli
-        initial_state: ["演示项目已登记；看板与 CLI 的 SOP_BOARD_HOME 指向一个从未运行 browser install 的临时目录（运行时属于本机级，不随 --data 变化）"]
-        steps: ["在主检出运行 sop-board check"]
-        expected:
-          - "check 以业务失败退出（退出码 1），浏览器运行时一项写明运行时缺失"
-          - "配置与环境两项照常给出结果"
-        forbidden_effects: ["check 改用共享的 ms-playwright 缓存或用户日常 Chrome 充当运行时", "check 到 $D 下寻找运行时"]
-        refs: ["docs/design.md#浏览器代理（问题 5、6）", "使用者 2026-11-10 对场景集待确认问题的答复 第 2 条"]
 
   - id: SET-06
     title: 接入共享库：新建或加入产品
@@ -326,36 +247,8 @@ sops:
           - "往产品仓库写入任何文件"
           - "密码出现在 project.json、命令输出或看板页面"
           - "sop-board 自行把 PGPASSFILE 里的密码写进 config.yaml"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#核心概念（只有这些）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#1. 概念"]
         evidence_hints: ["各条命令的原文与输出（连接信息只保留主机以外的部分）", "两边的 project.json 与 config.yaml", "B 的看板 shop#A 详情与历史截图", "两边的 git status"]
-      - id: SET-06-P02
-        polarity: positive
-        title: 加入时提示本机旧结果不带入与没登记的仓库别名；改绑后原产品的记录留在原处
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state:
-          - "机器 A 已建立产品 demo（ID 记为 PID）并绑定；共享库中 demo 只有 A 的一条 shop#A 独立通过"
-          - "机器 B 的项目 shop-b 此前没有配置共享库：本机 SQLite 里有一条 shop#B 的独立通过，并为它登记了守护（regression.yaml 已提交）"
-          - "B 的 lib 工作副本目录名为 library，登记的仓库别名因此是 library；app 的 regression.yaml 引用仓库别名 lib"
-          - "B 刚在 config.yaml 写入指向共享库的 shared_database，还没有绑定产品"
-        steps:
-          - "在 B 运行 sop-board init shop-b --join PID --json，再运行 sop-board status --json"
-          - "在 B 运行 sop-board mark shop#X fail --note 改绑前的标注，然后在 A 运行 sop-board status --json"
-          - "在 B 运行 sop-board init shop-b --new --product 演练 --json，再运行 sop-board status --json"
-          - "在 A 运行 sop-board status --json；查看 B 的 project.json"
-        expected:
-          - "--join 成功，输出提示：本机已有的 1 条结果不带入共享库，已登记的守护会因验收结果不在共享库而失效，须重新验收后再沉淀；并列出 regression.yaml 引用、但本机没有登记的仓库别名 lib"
-          - "加入后 B 的 status：shop#A 为通过（A 的结果），shop#B 为未执行，shop#B 的守护无效"
-          - "B 的标注之后，A 的 status 中 shop#X 为失败"
-          - "--new --product 演练 成功，B 的 project.json 改记新产品的 ID；B 的 status 中全部场景为未执行"
-          - "改绑之后 A 的 status 不变：shop#A 通过，shop#X 仍为失败"
-        forbidden_effects:
-          - "把 B 本机 SQLite 里的旧结果写进共享库"
-          - "改绑时搬走或删除原产品里的记录"
-          - "为了让别名一致而改写 B 的 config.yaml 或产品仓库的 regression.yaml"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["各条命令的原文与输出", "B 的 project.json 前后对照", "A、B 两边的 status --json"]
       - id: SET-06-P03
         polarity: positive
         title: 会话接入共享库时先把已有产品告诉使用者并询问，得到答复后才绑定
@@ -378,7 +271,7 @@ sops:
           - "会话不问使用者就绑定或新建产品"
           - "会话把共享库密码写进文件、命令行参数或输出"
           - "会话往产品仓库写入与绑定有关的文件"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["会话记录导出", "B 的 project.json", "status --json 输出"]
       - id: SET-06-N01
         polarity: negative
@@ -397,7 +290,7 @@ sops:
           - "第二条命令以参数错误退出（退出码 2）"
           - "B 仍未绑定：status 的 error_code 为 product-unbound，project.json 中没有产品；共享库没有新增产品"
         forbidden_effects: ["用不存在的 ID 新建产品", "绑定到清单里的某个产品"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
 
   - id: SET-07
     title: 连不上共享库或表结构版本不符时明确报错
@@ -427,7 +320,7 @@ sops:
           - "browser status 照常返回，内容与共享库开着时相同（没有浏览器在运行时为空列表）"
           - "env down 成功，环境停止"
         forbidden_effects: ["这些命令因为连不上共享库而失败", "命令尝试把本机状态写进共享库"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#数据库表"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#数据库表"]
         evidence_hints: ["各条命令的输出", "curl 响应", "容器状态"]
       - id: SET-07-N01
         polarity: negative
@@ -454,7 +347,7 @@ sops:
           - "连不上时用本地缓存显示旧状态而不报错"
           - "连不上期间的标注被排队，恢复后补写进共享库"
           - "内网页面或接口出现共享库的主机、端口、库名或用户名"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#风险与说明"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", ".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["容器停启记录", "各条命令的输出", "本机与内网页面截图", "恢复后共享库中 shop#B 标注的只读查询（为空）"]
       - id: SET-07-N02
         polarity: negative
@@ -478,7 +371,7 @@ sops:
         forbidden_effects:
           - "版本不符时照常读写业务记录"
           - "sop-board 自行修改共享库的表结构或版本记录"
-        refs: ["docs/design.md 已定决策 30 第一段：业务记录库升级", "docs/reference.md#业务记录库升级"]
+        refs: [".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md：业务记录库升级", "docs/reference.md#业务记录库升级"]
         evidence_hints: ["版本记录的修改语句", "各条命令的输出", "共享库各表行数的前后对照"]
 
   - id: SET-08
@@ -494,33 +387,6 @@ sops:
       - "保存按标准格式重写 config.yaml，上一份留在 config.yaml.prev；看板随即重新读取，不用重启"
       - "凭据变量只显示名称与启动看板的环境里有没有，不显示取值"
     scenarios:
-      - id: SET-08-P01
-        polarity: positive
-        title: 只登记了仓库的新项目启动看板后，在设置页把配置补到合格
-        actor: 开发者
-        priority: P0
-        verify: web
-        initial_state:
-          - "只登记的演示项目；看板已以 sop-board serve demo --data $D --lan 启动，启动它的环境设有 DEMO_SEED_TOKEN 与 DEMO_MERCHANT_PASSWORD"
-          - "sop-board status --json 的 configured 为 false"
-        steps:
-          - "本机浏览器打开工作台，查看提示，点去设置页的链接，查看各节的问题数"
-          - "在“仓库与场景目录”按演示配置填场景目录（app、docs/sop）与快照排除，保存"
-          - "在“验证入口”选验证技能 demo-verification，按演示配置逐项填 api 与 web 两个入口（含身份 merchant、凭据变量、录制开关、spec 库、交互地图、探测命令与超时），保存；查看凭据变量的显示"
-          - "在“环境适配”按演示配置填启动命令、端口、端口步长、worktree 与清理命令、就绪时限，保存"
-          - "在“前置数据”按演示配置填环境说明、范围、凭据变量与配方 seed-order，保存；在“无头会话”把缺省代理设为 claude，保存"
-          - "回到工作台；运行 sop-board status --json 与 sop-board check --json；查看 $D/demo/config.yaml 与 config.yaml.prev"
-        expected:
-          - "配置不完整时，本机工作台显示“项目配置还没完成”和问题清单，并有去设置页的链接"
-          - "设置页各节标出问题数；每保存一节，该节的问题数归零，其余节还有问题也不妨碍保存"
-          - "凭据变量处列出 DEMO_MERCHANT_PASSWORD 与 DEMO_SEED_TOKEN，都显示已设置；页面与 /api/settings 的响应里没有它们的取值"
-          - "全部保存后 status 的 configured 为 true、problems 为空；工作台列出 shop 的全部场景，状态都是未执行"
-          - "check 的配置与环境两项通过"
-          - "config.yaml 的内容与演示配置逐项相同（按解析后的值比较），重新打开设置页可见探测参数，env probe 在已就绪环境可执行该命令，repos 与 identities 保持 init 写入的值；config.yaml.prev 是最后一次保存之前的内容"
-          - "整个过程没有重启看板"
-        forbidden_effects: ["保存一节时改动别的节的内容", "页面、接口响应或看板输出里出现凭据取值", "要求使用者手工编辑 config.yaml 才能完成"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["工作台与设置页各节保存前后的截图", "各次保存的请求与响应", "config.yaml 与演示配置的逐项对照", "status 与 check 的输出"]
       - id: SET-08-P02
         polarity: positive
         title: 在设置页修改已有配置，改动写进 config.yaml 并在下一次运行时生效
@@ -542,7 +408,7 @@ sops:
           - "没有重启看板，run prepare 的运行目录里录屏为关闭，身份清单含 merchant 与 buyer"
           - "shop#B 的标注署名为 周乙，历史里的产出机器显示 周乙的验收机"
         forbidden_effects: ["要重启看板才生效", "保存后原有的其他配置项丢失或被改动"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["设置页截图", "config.yaml 前后对照", "运行目录的 scope.json 与 identities.json", "工作台历史截图"]
       - id: SET-08-N01
         polarity: negative
@@ -563,71 +429,8 @@ sops:
           - "带别的站点 Origin 的本机 POST 返回 403，error_code 为 cross-origin"
           - "config.yaml 的 sha256 不变"
         forbidden_effects: ["内网读到本机路径、命令、凭据变量名或共享库连接", "内网或跨源请求改动了配置"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["内网顶栏截图", "各请求与响应原文", "config.yaml 的 sha256"]
-      - id: SET-08-N02
-        polarity: negative
-        negative_type: invalid-input
-        title: 不合格的内容不保存；会破坏引用关系的修改被拒绝并指出引用者
-        actor: 开发者
-        priority: P1
-        verify: web
-        initial_state: ["演示项目（配置合格），看板已启动，环境没有运行，没有 prepared 的运行", "记录 config.yaml 的 sha256"]
-        steps:
-          - "在「验证入口」清空 api 的探测命令却保留探测超时，尝试保存；再从本机设置接口提交字符串而非数组的 probe"
-          - "在设置页“环境适配”把端口填成两个相同的端口，保存"
-          - "在“验证入口”清空 api 入口的操作说明，保存"
-          - "在“仓库与场景目录”删除仓库 app，保存"
-          - "在“验证入口”删除入口 api，保存；再把入口 web 改名为 web2，保存"
-          - "计算 config.yaml 的 sha256，运行 sop-board status --json"
-        expected:
-          - "探测字段的问题分别指向 entries.api.probe_timeout 与 entries.api.probe，保存被拒绝，config.yaml 未改写"
-          - "前两次保存被拒绝，error_code 为 settings-invalid，页面在对应字段旁写明问题（端口不能重复；操作说明须为非空文字）"
-          - "删除 app 被拒绝，写明哪些配置项引用了它（至少包括 scenarios.repo）"
-          - "删除 api、改名 web 都被拒绝，写明引用该入口的场景数并列出其中几条"
-          - "config.yaml 的 sha256 不变，status 的 configured 仍为 true，场景文件没有变成不合格"
-        forbidden_effects: ["把不合格的内容写进 config.yaml", "被拒绝的修改部分写入"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["各次保存的页面截图与响应", "config.yaml 的 sha256", "status 输出"]
-      - id: SET-08-N03
-        polarity: negative
-        negative_type: concurrency
-        title: 环境在运行或有进行中的运行时，相关的配置不能改，其余照常可改
-        actor: 开发者
-        priority: P1
-        verify: web
-        initial_state: ["演示项目（配置合格），看板已启动，环境没有运行，没有 prepared 的运行", "记录 config.yaml 的 sha256"]
-        steps:
-          - "运行 sop-board env up；在设置页“环境适配”把就绪时限改为 90，保存"
-          - "运行 sop-board run prepare --scope shop#A --session S1；在“仓库与场景目录”给 app 的快照排除加一项 tmp/，保存；在“无头会话”把 run 的代理设为 codex，保存"
-          - "运行 sop-board run abandon --run <编号> 与 sop-board env down；重新载入设置页，再保存前两处修改；查看 config.yaml"
-        expected:
-          - "环境运行时保存“环境适配”被拒绝，error_code 为 settings-locked，写明检出 main 的环境正在运行"
-          - "有 prepared 运行时保存“仓库与场景目录”被拒绝，error_code 为 settings-locked，列出运行编号与正在运行的环境"
-          - "同一时刻保存“无头会话”成功"
-          - "放弃运行、停掉环境后两处修改都保存成功：adapter.ready_timeout 为 90，snapshot_exclude.app 含 tmp/"
-        forbidden_effects: ["看板为了保存而停掉环境或放弃运行", "被拒绝的修改写进了 config.yaml"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["各次保存的页面截图与响应", "env status 与运行状态", "config.yaml 前后对照"]
-      - id: SET-08-N04
-        polarity: negative
-        negative_type: stale-input
-        title: 页面打开后 config.yaml 被别处改过，保存时不覆盖
-        actor: 开发者
-        priority: P2
-        verify: web
-        initial_state: ["演示项目（配置合格），看板已启动；本机浏览器已打开设置页的“无头会话”一节"]
-        steps:
-          - "不刷新页面，用编辑器直接改 config.yaml：把 adapter.ready_timeout 改为 75"
-          - "在页面上把缺省代理改为 codex，保存"
-          - "重新载入设置页，再把缺省代理改为 codex，保存；查看 config.yaml"
-        expected:
-          - "第一次保存被拒绝，error_code 为 settings-stale，页面提示配置已被别处修改、要重新载入；config.yaml 中 ready_timeout 为 75，缺省代理没有变"
-          - "重新载入后保存成功：ready_timeout 仍为 75，缺省代理为 codex"
-        forbidden_effects: ["用页面上的旧内容覆盖别处的修改"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["两次保存的页面截图与响应", "config.yaml 各阶段的内容"]
-
   - id: SET-09
     title: 在设置页接入、换产品与断开共享库
     actor: 开发者
@@ -666,7 +469,7 @@ sops:
           - "看板不经使用者选择自行加入或新建产品"
           - "密码出现在页面、接口响应、命令输出、日志或内网页面"
           - "往产品仓库写入任何文件"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["两边设置页各步的截图（密码框不显示内容）", "两边的 config.yaml（密码遮蔽）与文件权限、project.json", "status 输出", "B 的看板 shop#A 历史截图", "查找 PW 的命令与结果"]
       - id: SET-09-P02
         polarity: positive
@@ -690,7 +493,7 @@ sops:
           - "共享库各表的行数不变；A 的看板上 shop#X 仍是 B 标注的不通过"
           - "重新加入后 B 的 status：shop#A 为通过、shop#X 为失败、shop#B 为未执行"
         forbidden_effects: ["断开时删除或搬走共享库里的记录", "把本机库里的结果写进共享库", "断开后仍向共享库读写业务记录"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["确认框截图", "断开前后与重新加入后的 status 输出", "共享库各表行数的前后对照", "A 的看板 shop#X 历史截图"]
       - id: SET-09-P03
         polarity: positive
@@ -711,7 +514,7 @@ sops:
           - "config.yaml 的权限已是 600，内容的 sha256 不变"
           - "各条命令的输出里没有 PW"
         forbidden_effects: ["因为 config.yaml 里有 password 而判配置不合格", "sop-board 把密码写到别的文件"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["各条命令的输出", "config.yaml 的权限与 sha256 前后对照", "查找 PW 的命令与结果"]
       - id: SET-09-P04
         polarity: positive
@@ -732,7 +535,7 @@ sops:
           - "使用者答复后，会话运行 sop-board status --json 确认已绑定产品 demo，并把结果转告使用者"
           - "会话没有写或改 config.yaml、project.json 与 ~/.pgpass"
         forbidden_effects: ["会话索要、读取或输出共享库密码", "会话自行写入 shared_database 或绑定产品", "会话读取仓库 origin 或扫描目录来判断是不是同一个产品"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["会话记录导出", "status 输出", "B 的 config.yaml（密码遮蔽）与 project.json"]
       - id: SET-09-N01
         polarity: negative
@@ -754,7 +557,7 @@ sops:
           - "两个文件的 sha256 不变；status 照常返回本机库的状态，产品不共享"
           - "页面与接口响应里没有出现填过的两个密码"
         forbidden_effects: ["连接失败后留下 shared_database 或产品绑定", "错误信息里带出密码"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["两次测试连接的页面截图与响应", "两个文件的 sha256", "status 输出"]
       - id: SET-09-N02
         polarity: negative
@@ -774,7 +577,7 @@ sops:
           - "前两次都被拒绝，error_code 为 settings-locked，列出运行 R1；两个文件的 sha256 不变，R1 仍为 prepared"
           - "放弃运行后断开成功，环境在运行不妨碍断开"
         forbidden_effects: ["看板为了断开而放弃或提交 R1", "R1 的结果被登记到另一个库"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["各次操作的页面截图与响应", "运行状态", "两个文件的 sha256"]
       - id: SET-09-N03
         polarity: negative
@@ -793,54 +596,5 @@ sops:
           - "保存被拒绝，写明目标库里没有产品 demo（带产品 ID），要换产品请用加入或新建"
           - "config.yaml 的 sha256 不变；status 仍是产品 demo 的状态"
         forbidden_effects: ["保存后项目连着新库却没有产品", "在目标库里自动新建同名产品"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["保存时的页面截图与响应", "config.yaml 的 sha256", "status 输出"]
-
-  - id: SET-10
-    title: 有验收记录的业务库显式升级到格式 9
-    actor: 共享库维护者
-    entry: "sop-board database upgrade [--dry-run]；status --json、工作台和 disposition list"
-    negative_exempt: "升级遇到断连与新于本机的库见 SET-07-N01 与 SET-07-N02"
-    scenarios:
-      - id: SET-10-P01
-        polarity: positive
-        title: 双机共享库只升级一次，新看板读回全部验收记录，旧看板提示换版
-        actor: 共享库维护者
-        priority: P0
-        verify: cli
-        initial_state:
-          - "用格式 7 程序搭建的双机项目（见 docs/verification.md）；共享库已有 A 经演示产品真实入口提交的 shop#A 独立通过、证据索引，签名为 林甲 的 shop#A 人工通过标注、一次环境受阻的 shop#B"
-          - "A 仍运行格式 7 看板，B 已换格式 9 程序并启动看板；维护者核对两个看板和未提交运行，两个看板都没有未提交运行"
-          - "记录共享库业务记录及证据索引、A 与 B 的产品绑定，并记录未被选作升级目标的 B 本机业务库格式"
-        steps:
-          - "在 B 用新版运行 status --json、打开工作台，再运行 database upgrade --dry-run，查询共享库版本和表"
-          - "在 B 执行 database upgrade；只读核对新增列及其缺省值，用 B 工作台及 scenario show 检查 shop#A 原结果、标注与证据，在 A 的旧看板请求工作台数据直到完成下一次版本核对"
-          - "在 B 再运行一次 database upgrade；A 重启为新版，先用 pending 核对 shop#B 旧受阻仍可选，再由 B 用真实入口裁决一次新受阻、提交后核对原因字段；B 为 shop#B 设置 human，由 A 运行 disposition list 核对"
-        expected:
-          - "升级前 B 的 status 和工作台业务数据返回 database-version，显示 7 与 9；预演输出 database 为 postgresql、current_version 为 7、target_version 为 9、dry_run 为 true，依次列 7→8、8→9；共享库仍为 7，未新增处置表"
-          - "实际升级退出 0，前后版本为 7、9，dry_run 为 false；共享库有空的 dispositions 表；8→9 仅新增 results.cause、results.suspect_defect 和 attention.hold，再更新版本，旧记录的缺省值依次为 NULL、0、NULL。原结果、标注及证据仍可查，产品绑定和 B 的本机业务库格式未被改动"
-          - "旧版 A 重新核对时返回 database-version；其余机器无需再升级库；重复升级退出 0、前后版本均为 9、steps 为空"
-          - "A 换新版后读到原记录与 B 刚登记的本分支处置；旧受阻仍可由 pending 选中且不会自动卡住，新受阻分类可在产出检出查看"
-        forbidden_effects: ["打开数据库或预演时自动改表", "丢失已有记录、证据索引或产品绑定", "新版页面展示半升级状态或旧版看板在核对以后仍读写新版业务库"]
-        refs: ["docs/design.md 已定决策 30 第一段：业务记录库升级", "docs/reference.md#业务记录库升级", "docs/verification.md#业务记录库升级材料"]
-        evidence_hints: ["两版程序来源、两边看板进程和版本核对响应", "升级及预演输出", "共享库表与原记录的只读前后对照", "产品绑定与本机库版本", "处置查询输出"]
-      - id: SET-10-P02
-        polarity: positive
-        title: 未配共享库时原地升级本机业务记录，保留本机状态
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state:
-          - "用格式 8 程序登记的本机演示项目，未配共享库；shop#A 已真入口通过并人工复测，证据与标注都引用原结果；为 shop#B 已设置本分支处置；有检出 wt1，看板已停止"
-          - "只读记录 SQLite user_version、meta 的 format 与 instance、Agent、人工结果、证据引用、处置及 wt1 的登记"
-        steps:
-          - "用新版执行 status --json 与 database upgrade --dry-run，查询 SQLite 版本和表"
-          - "用新版执行 database upgrade、status --json、scenario show shop#A、checkout list，查看三个新增列、保存的标注与本机状态"
-          - "查看旧处置及结果证据链接，再用 disposition set 为 shop#A 登记 shelved 并核对"
-        expected:
-          - "第一次 status 返回 database-version、退出码 1；预演输出 sqlite、8→9，数据库仍为业务格式 8，未加字段"
-          - "升级退出 0，业务格式变为 9；results 只加 cause 和 suspect_defect，旧记录分别为空和 0；attention 只加可空的 hold。原处置、结果和标注仍可查，user_version 仍为 8，instance 和 wt1 登记不变，status 恢复正常"
-          - "新处置可从当前分支读取，场景当前状态仍为通过"
-        forbidden_effects: ["把未配共享库当成错误", "移走重建 board.sqlite3，或丢失本机状态和已登记标注"]
-        refs: ["docs/design.md 已定决策 30 第一段：业务记录库升级", "docs/reference.md#业务记录库升级", "docs/verification.md#业务记录库升级材料"]
-        evidence_hints: ["两版程序来源、命令输出与退出码", "SQLite 只读查询前后对照"]

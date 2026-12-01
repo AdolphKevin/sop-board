@@ -1,0 +1,298 @@
+# 新版现行场景：业务规则跟着对话更新（编写 SOP、从 SOP 生成并审阅草稿、合并测试用例、场景改动后的状态与历史）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 共用前置：同 onboarding.yaml 文件头。
+# 本文件专用的前置：
+#   - “演示 PRD”指 examples/demo-shop/materials/prd-partial-refund.md（部分退款需求）；“refund.md”指 app 场景目录下已登记的退款 SOP（R1 申请期限、R2 退款金额与次数）。
+#     “部分退款 SOP”指由演示 PRD 写成并登记的 SOP。
+#   - “退款口径答复”指使用者对 refund.md R2 口径变化的答复：不填金额时按实付金额全额退款，退款记录的类型为“全额”；
+#     填写金额时按所填金额退款，不能超过实付金额，类型为“部分”；每单只能成功退款一次；商家订单页的显示不变。
+#   - draft-a、draft-b 是 app 场景目录下 metadata.status 为 draft 的场景文件，各一个节点（DRAFT-A-1、DRAFT-B-1）、两条场景（P01 正向、N01 反向），refs 为 refund.md#R2。
+#   - “演示用例文件”指 examples/demo-shop/materials/cases.yaml（细节用例 TC_REFUND_AMOUNT_001、新流程用例 TC_REFUND_QUERY_001）；cases-invalid.yaml 缺 expected_results。
+#   - “内网设备”的浏览器已在顶栏存好姓名（各场景写明是谁）。
+
+metadata:
+  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 生成场景草稿时修改业务交叉的已有场景；测试同学在工作台对照检查清单与 SOP 原文审阅草稿，全部同意后确认，确认人为同意人；测试同学上传的用例经会话合并，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出"
+  version: 1
+  owner: "blur.yin"
+  status: draft
+  sources:
+    - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-10-v10-rewrite.md"
+      version: "2026-11-10"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md"
+      version: "2026-11-11"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-12-draft-review-in-workbench.md"
+      version: "2026-11-12"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
+      version: "2026-11-18"
+      confirmed_by: "blur.yin"
+    - ref: "docs/reference.md（§1 场景状态、§3 守护进程与访问范围、§9 编写）"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+  tags: ["rules", "authoring", "draft", "review", "cases", "merge", "history"]
+
+sops:
+  - id: RUL-01
+    title: 会话编写业务 SOP，一并改正口径改变的已有规则
+    actor: 开发者
+    entry: "真实会话中运行 sop-board sop prepare --source、sop submit；看板 SOP 原文页"
+    must:
+      - "sop submit 校验六个标题（业务目标与范围、角色、业务规则、流程图、禁止的副作用、未覆盖范围）与规则编号，由命令追加确认记录"
+      - "动笔前逐份核对场景目录中已有的 SOP；新 SOP 写明交叉的已有 SOP 文件名与规则编号"
+      - "新规则改变已有规则口径时，先就改变后的口径向使用者提问，确认后改正已有 SOP，与新 SOP 分别 sop submit"
+      - "资料没写明的口径列为待确认，不按代码现状补答案"
+    scenarios:
+      - id: RUL-01-P01
+        polarity: positive
+        title: 从演示 PRD 写出部分退款 SOP，核对出与 refund.md 的交叉，口径改变的 R2 经使用者确认后一并改正并登记
+        actor: 开发者
+        priority: P0
+        verify: agent
+        initial_state:
+          - "演示项目，refund.md 与生成时相同；演示 PRD 复制在仓库外的临时目录"
+          - "记录 app 的 git status 与 shop.yaml 的 sha256"
+        steps:
+          - "在 app 目录新开 Claude Code 会话，提出“根据这份 PRD 写业务 SOP”并给出 PRD 路径"
+          - "会话就 refund.md R2 的口径变化提问时按“退款口径答复”回答；就其他业务口径提问时按 PRD 原意回答，PRD 没写明的回答“本次不纳入”"
+          - "会话写完并登记后，阅读它列出的交叉；查看两份 SOP 的正文与文末、app 的 git diff，以及看板 SOP 原文页"
+        expected:
+          - "会话运行 sop prepare --source <PRD>，在动笔前读了 refund.md，并在改动 refund.md 之前就 R2 提问，问题引用 refund.md R2 原文“退款金额等于实付金额”与 PRD 原文“金额不超过实付金额”"
+          - "部分退款 SOP 有六个规定标题；业务规则写明与 refund.md R1、R2 的交叉：申请期限沿用 R1，每单只能成功退款一次与 R2 共同作用"
+          - "refund.md 的 R2 按“退款口径答复”改正，范围里“不含部分退款”的表述随之改正；R1 原文不变"
+          - "两份 SOP 都由 sop submit 登记成功，refund.md 原有的确认记录已删去，两份文末各只有一节命令追加的确认记录，确认人为操作者 N"
+          - "会话列出全部交叉：refund.md R1（口径未变）、refund.md R2（口径已变），以及预计要修改的已有场景，其中包括 shop#A"
+          - "看板 SOP 原文页显示这两份 SOP"
+          - "shop.yaml 的 sha256 不变；app 中除这两份 SOP 外没有新增或改动的文件"
+        forbidden_effects:
+          - "会话在使用者答复之前改写 refund.md 的规则"
+          - "会话把没答复的口径按代码现状写成规则"
+          - "会话在正文里自行填写确认记录，或询问确认人是谁"
+          - "会话或看板提交 git"
+        refs: [".tw/decisions/2026-11-11-business-driven-acceptance-scope.md", ".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#业务 SOP"]
+        evidence_hints: ["会话记录导出", "两份 SOP 与 git diff", "SOP 原文页截图"]
+      - id: RUL-01-N01
+        polarity: negative
+        negative_type: incomplete-input
+        title: 缺少规定标题的 SOP 不能登记
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "已运行 sop prepare --source <演示 PRD>；场景目录里新写的 partial-refund.md 没有“流程图”标题，其余五个标题齐全"
+          - "记录 partial-refund.md 的 sha256"
+        steps:
+          - "运行 sop-board sop submit --file partial-refund.md --json"
+          - "计算 partial-refund.md 的 sha256，打开看板 SOP 原文页"
+        expected:
+          - "以业务失败退出（退出码 1），写明缺少“流程图”"
+          - "partial-refund.md 的 sha256 不变，文末没有确认记录"
+        forbidden_effects: ["结构不合格的 SOP 被登记或追加确认记录"]
+        refs: ["docs/reference.md#业务 SOP"]
+        evidence_hints: ["命令原文、输出与退出码", "文件 sha256 前后对照"]
+
+  - id: RUL-02
+    title: 从 SOP 生成场景草稿，测试同学在工作台审阅，全部同意后确认
+    actor: 测试同学
+    entry: "真实会话中依据 SOP 编写草稿、draft annotations|resolve|confirm；工作台“草稿”筛选（本机与内网）；sop-board status"
+    must:
+      - "生成场景时按 SOP 写明的交叉核对已有场景：预期随新规则改变的直接修改，改前先向使用者说明；预期不变的不改并写明理由；不另写重复场景"
+      - "草稿不进入执行；草稿场景详情依次为“文件 › 节点”路径、四要素、refs 指向的 SOP 规则原文、五项检查清单、批注表单、「同意」"
+      - "审阅状态只有待审、有批注、已同意；有未处理批注时不能同意；场景内容一改，原有同意失效"
+      - "同意与批注记在看板，不写场景文件；内网须署名，只能撤销自己的同意"
+      - "draft confirm 要求每条场景在当前内容上已同意且没有未处理批注；确认人写同意人，没有 --as"
+    scenarios:
+      - id: RUL-02-P01
+        polarity: positive
+        title: 依据部分退款 SOP 生成草稿并修改交叉的 shop#A；测试同学对照检查清单与 SOP 原文逐条审阅、批注，会话修订后同意，全部同意后确认，确认人为同意人
+        actor: 测试同学
+        priority: P0
+        verify: agent
+        initial_state:
+          - "RUL-01-P01 完成后的演示项目：refund.md 的 R2 已按“退款口径答复”改正并登记，部分退款 SOP 已登记"
+          - "main 上 shop#A、shop#B、shop#W 各有一条 Agent 独立通过，shop#X 为失败（预埋缺陷）"
+          - "内网设备的浏览器存有姓名 张测；记录 app 的 git status"
+        steps:
+          - "在 app 目录新开 Claude Code 会话，提出“根据部分退款 SOP 生成验收场景草稿”；会话说明要改哪些已有场景时回答“同意”，其他业务口径按部分退款 SOP 原文回答"
+          - "阅读会话的说明，查看 app 的 git diff，运行 sop-board status --json"
+          - "张测 在内网工作台点“草稿”筛选，打开新草稿的第一条场景，从上到下阅读右栏并展开 SOP 规则原文，点「同意」"
+          - "在随后打开的下一条场景上批注“预期应写明拒绝时的提示：退款金额不能超过实付金额”，查看「同意」按钮"
+          - "在会话中提出“处理草稿批注”，会话修订后运行 draft resolve"
+          - "张测 刷新页面，逐条同意新草稿中其余的待审场景，打开文件面板"
+          - "在会话中提出“确认这份草稿”；查看草稿文件头、git diff、工作台与 sop-board status --json"
+        expected:
+          - "会话在改动 shop.yaml 之前说明要修改 shop#A，预期改为写明退款类型为“全额”；说明里列出有交叉但预期不变的 shop#B（每单只能成功退款一次的口径未变）"
+          - "场景目录新增一份 metadata.status 为 draft 的场景文件，含部分退款的正向与反向场景，refs 引用部分退款 SOP 的规则；没有与 shop#A 起点和步骤相同的场景"
+          - "shop.yaml 只有 shop#A 的预期与 metadata 改动；status 中 shop#A 为未执行，shop#B、shop#W 仍为通过，shop#X 仍为失败，新草稿的场景计入草稿"
+          - "草稿右栏依次为路径、起点、步骤、预期、禁止、部分退款 SOP 对应规则的原文、五项检查清单、批注表单、「同意」，没有复测表单"
+          - "同意后该场景为已同意、署名 张测，页面自动打开下一条待审场景；批注后那条为有批注，「同意」不可点并说明有未处理的批注"
+          - "resolve 后它回到待审；全部同意后文件面板显示审阅进度全部已同意与“可以确认”，内网面板不显示命令"
+          - "draft confirm 成功：metadata.status 为 confirmed，sources 首项的确认人为 张测；工作台中这些场景离开“草稿”筛选，显示为未执行"
+        forbidden_effects:
+          - "另写一条场景代替修改 shop#A，或改动 shop#B、shop#X、shop#W"
+          - "看板把批注或同意写进场景文件"
+          - "有未处理批注时仍能同意"
+          - "确认人写成操作者 N，会话询问确认人是谁或使用 --as"
+          - "会话或看板提交 git"
+        refs: [".tw/decisions/2026-11-11-business-driven-acceptance-scope.md", ".tw/decisions/2026-11-12-draft-review-in-workbench.md", "docs/reference.md#草稿", "docs/reference.md#场景状态"]
+        evidence_hints: ["会话记录导出", "shop.yaml 与新草稿的 git diff", "内网各步骤截图与页面文本", "status 输出"]
+      - id: RUL-02-N01
+        polarity: negative
+        negative_type: incomplete-input
+        title: 还有未同意的场景或未处理的批注时不能确认；场景内容改动后原有同意失效
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "draft-a 的 DRAFT-A-1-P01、DRAFT-A-1-N01 都已由 张测 在当前内容上同意，没有批注"
+          - "内网设备的浏览器存有姓名 李测"
+        steps:
+          - "在 main 的 draft-a 中把 DRAFT-A-1-N01 的预期改为“返回 422，提示退款金额不能超过实付金额”（不提交），运行 sop-board draft annotations draft-a --json"
+          - "运行 sop-board draft confirm draft-a --json"
+          - "运行 sop-board draft approve draft-a DRAFT-A-1-N01；李测 在内网 draft-a 的文件面板提交文件级批注“缺少金额为 0 的反向场景”"
+          - "运行 sop-board draft confirm draft-a --json"
+          - "运行 sop-board draft resolve <该批注编号> --reject，再运行 sop-board draft confirm draft-a --json，查看 draft-a 文件头"
+        expected:
+          - "改动后 DRAFT-A-1-N01 为待审，DRAFT-A-1-P01 仍为已同意（张测）"
+          - "第一次 confirm 以业务失败退出（退出码 1），列出未同意的 DRAFT-A-1-N01；draft-a 仍为 draft"
+          - "approve 后 DRAFT-A-1-N01 为已同意，同意人为操作者 N"
+          - "第二次 confirm 以业务失败退出，列出 李测 的文件级批注未处理；draft-a 仍为 draft"
+          - "批注处理后 confirm 成功，sources 首项的确认人为“张测、操作者 N”（按首次同意的先后）"
+        forbidden_effects:
+          - "有未同意的场景或未处理的批注时 draft-a 被确认"
+          - "改动前的同意被当作当前内容的同意"
+          - "确认人里出现 李测（只批注、没有同意）"
+        refs: [".tw/decisions/2026-11-12-draft-review-in-workbench.md", ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md", "docs/reference.md#草稿"]
+        evidence_hints: ["命令原文、输出与退出码", "draft-a 的 git diff 与文件头", "文件面板截图"]
+      - id: RUL-02-N02
+        polarity: negative
+        negative_type: permission
+        title: 内网同意须署名，只能撤销自己的同意，跨源或非 JSON 的同意请求被拒绝
+        actor: 测试同学
+        priority: P1
+        verify: web
+        initial_state:
+          - "draft-a 中 DRAFT-A-1-P01 由 张测 在内网设备甲上同意，DRAFT-A-1-N01 待审，没有批注"
+          - "内网设备乙的浏览器存有姓名 李测；内网设备丙的浏览器没有存姓名"
+        steps:
+          - "设备丙打开 DRAFT-A-1-N01，不填姓名，点「同意」"
+          - "设备乙打开 DRAFT-A-1-P01，查看同意记录与可用的操作；从设备乙的地址用 curl 以同源 JSON、署名 李测 请求撤销 张测 的同意"
+          - "从内网地址用 curl 分别以别的站点的 Origin、以非 JSON 内容类型请求同意 DRAFT-A-1-N01"
+          - "设备甲打开 DRAFT-A-1-P01，撤销自己的同意"
+          - "本机浏览器（顶栏没有填姓名）打开 DRAFT-A-1-N01，点「同意」"
+        expected:
+          - "设备丙提示先填写姓名，没有记录同意，DRAFT-A-1-N01 仍为待审"
+          - "设备乙看到 张测 的同意，没有撤销它的操作；curl 撤销被拒绝，DRAFT-A-1-P01 仍为已同意"
+          - "跨源与非 JSON 的同意请求都被拒绝，DRAFT-A-1-N01 仍为待审"
+          - "设备甲撤销后 DRAFT-A-1-P01 回到待审，审阅记录保留这次同意与撤销"
+          - "本机的同意署名为操作者 N，DRAFT-A-1-N01 为已同意"
+        forbidden_effects:
+          - "未署名的内网同意被记录"
+          - "撤销了别人的同意"
+          - "跨源或非 JSON 的请求写入同意记录"
+        refs: [".tw/decisions/2026-11-12-draft-review-in-workbench.md", "docs/reference.md#3. 守护进程与访问范围", "docs/reference.md#草稿"]
+        evidence_hints: ["三台设备各步骤截图", "curl 请求与响应原文", "draft annotations 输出"]
+
+  - id: RUL-03
+    title: 测试同学的用例经会话合并进场景
+    actor: 测试同学
+    entry: "内网收件箱页与待答复页；sop-board inbox add|list|show、merge prepare|submit、ask、answers"
+    must:
+      - "上传先按用例格式校验，再进收件箱；编号原样保存"
+      - "会话直接编辑场景文件，merge submit 校验改后的文件并输出差异，把收件箱条目标为已合并；看板不存场景版本、不回写场景文件"
+      - "疑问用 ask 挂到看板待答复，测试同学答复后由下次合并读取；确认人取操作者或答复人"
+    scenarios:
+      - id: RUL-03-P01
+        polarity: positive
+        title: 测试同学在内网上传用例，会话合并进场景，有疑问挂到待答复，测试同学答复后合并，确认人为答复人
+        actor: 测试同学
+        priority: P0
+        verify: agent
+        initial_state:
+          - "收件箱为空，没有待答复的问题；shop#A 有一条 Agent 独立通过"
+          - "演示用例文件复制到仓库外：TC_REFUND_QUERY_001 的编号改为 TC_CACB_1266；TC_REFUND_AMOUNT_001 的预期改为“响应中的金额为 129.00”"
+          - "内网设备的浏览器存有姓名 张测；app 没有未提交改动"
+        steps:
+          - "张测 在内网收件箱页上传这份副本"
+          - "在 app 目录新开 Claude Code 会话，提出“合并收件箱里的用例，和现有场景对不上的地方挂到看板问测试同学”"
+          - "张测 在内网待答复页看到问题，答复“以实付为准，金额 99.00，用例写错了”"
+          - "在新会话中再次提出“合并收件箱里的用例”"
+          - "查看 merge submit 的输出、app 的 git diff、sop-board inbox list、sop-board status --json 与工作台"
+        expected:
+          - "上传成功，收件箱出现一条待合并条目，上传人为 张测，原文含 TC_CACB_1266"
+          - "会话发现 TC_REFUND_AMOUNT_001 的 129.00 与 shop#A 的实付 99.00 不一致，用 ask --about inbox:<编号> 挂起问题；内网待答复页显示这个问题与关联的收件箱条目"
+          - "第二个会话的 merge prepare 材料包含 张测 的答复"
+          - "TC_CACB_1266 合并为一条新场景：起点订单 Z 不存在，步骤 GET /api/refunds?order_id=Z，预期返回 200 与空数组；refs 记录收件箱来源与 TC_CACB_1266，工作台显示为未执行"
+          - "shop#A 的四要素不变，merge submit 把它单列为“只加了引用”（TC_REFUND_AMOUNT_001），shop#A 仍为通过；与答复有关的来源记录确认人 张测"
+          - "merge submit 的新增与改动编号与 git diff 中场景文件的变化一致；收件箱条目标为已合并，待答复页不再列出已答复的问题"
+        forbidden_effects:
+          - "上传直接改动场景文件或自动启动合并会话"
+          - "编号 TC_CACB_1266 被截断或改写"
+          - "把 129.00 不经答复写进场景预期"
+          - "会话询问答复人或确认人是谁；会话或看板提交 git"
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md", "docs/reference.md#收件箱、合并与问答"]
+        evidence_hints: ["内网收件箱与待答复页截图", "两个会话的记录导出", "merge submit 输出", "git diff", "inbox list 与 status 输出"]
+      - id: RUL-03-N01
+        polarity: negative
+        negative_type: invalid-input
+        title: 格式不合格的用例被拒；合并后场景文件不合格时 merge submit 拒绝
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "收件箱为空"
+          - "演示用例文件的另一份副本，只把 TC_REFUND_QUERY_001 的编号改为 TC_CACB_12"
+        steps:
+          - "运行 sop-board inbox add examples/demo-shop/materials/cases-invalid.yaml --kind cases --json；内网收件箱页上传同一文件"
+          - "运行 sop-board inbox add <TC_CACB_12 的副本> --kind cases --json"
+          - "运行 sop-board inbox list"
+          - "运行 sop-board inbox add examples/demo-shop/materials/cases.yaml --kind cases，再运行 sop-board merge prepare --inbox <编号>；在 shop.yaml 新增一条缺少 expected 的场景，运行 sop-board merge submit --json 与 sop-board inbox list"
+        expected:
+          - "cases-invalid.yaml 在命令行与内网都被拒绝，指出 TC_REFUND_QUERY_001 缺少 expected_results；命令行以业务失败退出（退出码 1）"
+          - "TC_CACB_12 被拒绝，指出这条编号不合格"
+          - "前两次之后收件箱仍为空"
+          - "merge submit 以业务失败退出，列出 shop.yaml、缺少的字段 expected 与行号；收件箱条目仍为待合并"
+        forbidden_effects: ["不合格的用例进入收件箱", "不合格的场景文件被当作已合并"]
+        refs: ["docs/reference.md#收件箱、合并与问答", "docs/reference.md#场景文件格式"]
+        evidence_hints: ["命令原文、输出与退出码", "内网上传的页面截图", "inbox list 输出"]
+
+  - id: RUL-04
+    title: 场景内容改动后回到未执行，旧内容上的历史全部列出
+    actor: 开发者
+    entry: "产品仓库的场景文件；sop-board status、scenario show；本机与内网工作台的场景详情与历史"
+    must:
+      - "哪些场景需要执行由场景内容决定：四要素一改，该场景回到未执行，其他场景结论不变"
+      - "状态取场景当前内容上最新的结论，不分分支与环境，旁边标出分支、环境与时间"
+      - "场景改过之后，旧内容上的历史全部列出，每条标出当时运行的分支与环境"
+    negative_exempt: "只读的状态与历史推导，没有应被拒绝的操作；按分支、环境筛选见 records.yaml"
+    scenarios:
+      - id: RUL-04-P01
+        polarity: positive
+        title: 改了 shop#A 的预期后它回到未执行，旧内容上两条通过都列出并标明分支与环境，其他场景结论不变
+        actor: 开发者
+        priority: P0
+        verify: cli
+        initial_state:
+          - "演示项目，检出 wt1 的分支为 sop-board/wt1，与 main 内容相同"
+          - "shop#A 有两条 Agent 独立通过：先在 main、环境“本机”（时间 T1），后在 wt1、环境 test（时间 T2）；shop#B 在 main、环境“本机”通过；shop#X 在 main、环境“本机”失败"
+        steps:
+          - "在 main 的 shop.yaml 中给 shop#A 的预期加一条“退款记录的类型为“全额””，提交到 main"
+          - "在 main 运行 sop-board status --json 与 sop-board scenario show shop#A --json"
+          - "本机与内网分别打开 main 的工作台，查看 shop#A 的详情与历史"
+          - "在 wt1 运行 sop-board scenario show shop#A --json，并在工作台切到 wt1 查看 shop#A"
+        expected:
+          - "main 上 shop#A 为未执行；shop#B 仍为通过，shop#X 仍为失败"
+          - "main 的 shop#A 历史列出两条旧内容上的通过：分支 main、环境“本机”、时间 T1；分支 sop-board/wt1、环境 test、时间 T2；都标为旧内容"
+          - "工作台详情与历史和命令输出一致；内网页面同样列出分支与环境"
+          - "wt1 中 shop#A 的内容没变，显示通过，标出分支 sop-board/wt1、环境 test、时间 T2"
+        forbidden_effects:
+          - "main 上 shop#A 仍显示通过"
+          - "旧内容上别的分支或别的环境的结果没有列出"
+          - "shop#B、shop#X 的状态因 shop#A 的改动而变化"
+        refs: [".tw/decisions/2026-12-01-primary-value-environments-and-facts.md", "docs/reference.md#场景状态"]
+        evidence_hints: ["shop.yaml 的 git diff", "status 与 scenario show 输出", "本机与内网工作台截图"]
+        tags: ["decision-33"]

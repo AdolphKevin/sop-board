@@ -1,7 +1,7 @@
 # v10 现行场景：按检出导出报告与证据包（含 Agent 独立通过的人工确认率、复核覆盖、未决、误判明细与待人工复核）
-# 预期依据：docs/design.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
-#   版本 2 按 docs/design.md 已定决策 13（补回人工复核，2026-11-10 blur.yin 批准）与 docs/reference.md §10 的统计口径，由未参与实现的审核方在实现前修订。
-#   版本 3 由未参与实现的审核方按 docs/design.md 已定决策 18（使用者 2026-11-11 决定）修订：删除守护通过与同快照配对；报告列出每条结果取证时的快照与最近一次守护运行，
+# 预期依据：.tw/decisions/2026-11-10-v10-rewrite.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
+#   版本 2 按 .tw/decisions/2026-11-10-v10-workbench-and-human-review.md（补回人工复核，2026-11-10 blur.yin 批准）与 docs/reference.md §10 的统计口径，由未参与实现的审核方在实现前修订。
+#   版本 3 由未参与实现的审核方按 .tw/decisions/2026-11-11-business-driven-acceptance-scope.md（使用者 2026-11-11 决定）修订：删除守护通过与同快照配对；报告列出每条结果取证时的快照与最近一次守护运行，
 #   “混合结果”中 shop#A 现为通过并待人工复核。
 # 共用前置：演示项目同 setup.yaml 文件头（项目 demo，数据目录 $D，场景 shop#X/A/B/W）；看板已以 sop-board serve demo --data $D --lan 启动；已有检出 wt1。
 #   “混合结果”：main 上 shop#X 失败且有测试同学的不通过标注（缺陷链接 https://issues.example/DEMO-2），shop#A 通过且有有效守护，
@@ -13,46 +13,47 @@
 #   shop#A、shop#B、shop#W 通过，shop#X 失败；之后 张测 在当前快照上依次标注：shop#A 通过；shop#W 不通过（缺陷链接 https://issues.example/DEMO-4，
 #   说明“退款状态未显示”）；shop#B 阻塞（说明“缺商家测试账号”）。没有守护，也没有其他结果。由此确认率样本恰为 R5 的 shop#A、shop#B、shop#W 三条。
 #   比率写作“分子/分母”，只核对分子与分母的数值，不限定百分比的取整与排版。
-#   版本 4 由未参与实现的审核方按 docs/design.md 已定决策 22（使用者 2026-11-12 决定）修订：新增 RPT-01-P03（未执行范围写明最近一次未执行的人、时间与原因）。
+#   版本 4 由未参与实现的审核方按 .tw/decisions/2026-11-12-environment-by-product.md（使用者 2026-11-12 决定）修订：新增 RPT-01-P03（未执行范围写明最近一次未执行的人、时间与原因）。
 #   “库存演示项目”“只搭商城”与 stock#K 见 environment.yaml 文件头。
-#   版本 5 由未参与实现的审核方按 docs/design.md 已定决策 21（使用者 2026-11-12 决定）修订：报告与看板使用同一套状态推导（结论按分支归属、本分支优先），
+#   版本 5 由未参与实现的审核方按 .tw/decisions/2026-11-12-shared-acceptance-records.md（使用者 2026-11-12 决定）修订：报告与看板使用同一套状态推导（结论按分支归属、本分支优先），
 #   “混合结果”中 wt1 的那条结果由 shop#B 改为 shop#A，RPT-01-N01 随之改写；新增 RPT-01-P04、RPT-01-N02（别人机器上的证据）。
 #   “双机项目”见 setup.yaml 文件头，“双机结果”见 workbench.yaml 文件头。
-#   版本 6 由未参与实现的审核方按 docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）修订：RPT-01-P03 覆盖有处置场景单列、计数和人工结果留存。
+#   版本 6 由未参与实现的审核方按 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）修订：RPT-01-P03 覆盖有处置场景单列、计数和人工结果留存。
 
-#   版本 7 由未参与实现的审核方按 docs/design.md 已定决策 30 第二段（使用者 2026-11-18 决定）修订：核对导出报告保留未执行与受阻类别，并显示卡住和疑似缺陷；报告中的受阻、疑似缺陷及待人处理来自已提交的业务记录。
+#   版本 7 由未参与实现的审核方按 .tw/decisions/2026-11-18-board-held-scenario-conditions.md（使用者 2026-11-18 决定）修订：核对导出报告保留未执行与受阻类别，并显示卡住和疑似缺陷；报告中的受阻、疑似缺陷及待人处理来自已提交的业务记录。
+#   版本 8 按 .tw/decisions/2026-12-01-primary-value-environments-and-facts.md（使用者 2026-12-01 决定）删除随.tw/decisions/2026-11-26-ego-identity-browser.md、.tw/decisions/2026-12-01-primary-value-environments-and-facts.md 过期或受影响的场景：RPT-01-N01、RPT-01-P01、RPT-01-P04；其余场景待按新设计重写。
 
 metadata:
   requirement: "sop-board v10：report [--file F] [--zip] 导出某个检出的 Markdown 报告（场景状态、每条结果取证时的代码版本、证据、独立性、标注、最近一次守护运行、Agent 独立通过的人工确认率与复核覆盖、未决计数、误判明细、待人工复核、未执行范围及最近一次未执行的人、时间与原因）和证据 zip；报告与看板使用同一套状态推导，本分支有结论的场景只用本分支的，没有的用其他分支的并标出来源，逐条写明结果的产出机器与分支；别人机器上的证据取得到就核对后放入，取不到就写明在哪台机器上；内网报告页不显示执行者"
-  version: 7
+  version: 8
   owner: "blur.yin"
   status: confirmed
   sources:
-    - ref: "docs/design.md"
+    - ref: ".tw/decisions/2026-11-10-v10-rewrite.md"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 13：补回人工复核（待人工复核、Agent 独立通过的人工确认率、复核覆盖与误判明细）"
+    - ref: ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md：补回人工复核（待人工复核、Agent 独立通过的人工确认率、复核覆盖与误判明细）"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 18：验收范围由业务变化决定（代码改动不改变场景状态，删除守护通过与同快照配对）"
+    - ref: ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md：验收范围由业务变化决定（代码改动不改变场景状态，删除守护通过与同快照配对）"
       version: "2026-11-11"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 22：环境按产品来（未执行不形成结论，报告列出最近一次未执行）"
+    - ref: ".tw/decisions/2026-11-12-environment-by-product.md：环境按产品来（未执行不形成结论，报告列出最近一次未执行）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 21：多人共享验收记录（本分支优先、产出机器与分支、别人机器上的证据）"
+    - ref: ".tw/decisions/2026-11-12-shared-acceptance-records.md：多人共享验收记录（本分支优先、产出机器与分支、别人机器上的证据）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）"
+    - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第一段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
-    - ref: "docs/design.md 已定决策 30 第二段：A 不空转、B 执行可见"
+    - ref: ".tw/decisions/2026-11-18-board-held-scenario-conditions.md：A 不空转、B 执行可见"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第二段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-board-held-scenario-conditions.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
   tags: ["report", "review"]
@@ -63,25 +64,6 @@ sops:
     actor: 开发者
     entry: "sop-board report [--file F] [--zip]；看板报告页 /p/demo/report"
     scenarios:
-      - id: RPT-01-P01
-        polarity: positive
-        title: main 的报告如实列出各类结论与未执行范围，证据包含所引证据
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state: ["演示项目处于“混合结果”"]
-        steps: ["在 main 运行 sop-board report --file shop --zip", "阅读 Markdown 报告，解压证据 zip 并计算各文件 sha256"]
-        expected:
-          - "报告逐条列出 shop 场景的状态：shop#X 失败（含 张测 的不通过标注与缺陷链接）、shop#A 通过、shop#W 通过、shop#B 未执行"
-          - "shop#A 的结果注明取证时的快照，与报告开头的当前快照不同；shop#A 一节另列最近一次守护运行（通过），并注明它不是真实入口执行"
-          - "shop#W 一条写明独立性为独立验收并引用截图证据"
-          - "报告单列未执行范围，包含 shop#B，不含 shop#A"
-          - "报告的 Agent 独立通过的人工确认率分母为 0（shop#X 的不通过标注针对的是 Agent 失败，不是样本），复核覆盖为 0/2；误判明细为空"
-          - "报告的待人工复核一节列出 shop#A 与 shop#W"
-          - "zip 中包含报告所引的证据文件，sha256 与报告引用一致"
-        forbidden_effects: ["未执行或守护运行被写成经真实入口执行的结果", "报告把守护运行列为一种场景状态（如“守护通过”）或出现“保留通过”", "报告或 zip 中出现凭据明文"]
-        refs: ["docs/design.md#保留能力的简化形态", "docs/reference.md#10. 报告与看板页面"]
-        evidence_hints: ["报告全文", "zip 清单与摘要"]
       - id: RPT-01-P02
         polarity: positive
         title: 报告列出人工确认率、复核覆盖、未决与误判明细，内网报告页不显示执行者
@@ -105,7 +87,7 @@ sops:
           - "阻塞标注计入人工确认率的分子或分母，或计入复核覆盖的分子"
           - "人工不通过之后 shop#W 仍按 Agent 通过显示为通过"
           - "内网报告页或内网下载的报告出现执行者会话编号"
-        refs: ["docs/design.md#场景状态（按检出推导，不存储）", "docs/design.md#保留能力的简化形态", "docs/reference.md#10. 报告与看板页面", "docs/reference.md#3. 守护进程与访问范围", "docs/standard.md#9. 开发与测试每周共同复盘"]
+        refs: ["docs/reference.md#场景状态", "docs/reference.md#9. 编写", "docs/reference.md#10. 报告与看板页面", "docs/reference.md#3. 守护进程与访问范围", "docs/standard.md#9. 开发与测试每周共同复盘"]
         evidence_hints: ["两份报告全文", "本机与内网报告页的页面文本与下载文件", "results 表只读查询（时间、复测人、缺陷链接、of_result、产品快照）"]
       - id: RPT-01-P03
         polarity: positive
@@ -134,43 +116,8 @@ sops:
           - "shop#W 因最近一次未执行被列为未执行或受阻"
           - "内网报告出现凭据变量名"
           - "有处置的场景在第二轮报告中消失，或因人工通过被并入普通通过计数"
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#10. 报告与看板页面"]
+        refs: ["docs/reference.md#9. 编写", ".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#10. 报告与看板页面"]
         evidence_hints: ["本机报告全文", "内网下载的报告全文"]
-      - id: RPT-01-P04
-        polarity: positive
-        title: B 的报告写明结果的产出机器与分支，A 的看板可达时证据包含 A 机器上的证据
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state: ["双机项目处于“双机结果”；A 的看板以 --lan 运行"]
-        steps: ["在 B 运行 sop-board report --zip --json，阅读 report.md", "解压证据 zip 并计算各文件 sha256"]
-        expected:
-          - "报告逐条列出 shop#A 通过、shop#W 通过、shop#X 失败、shop#B 未执行，每条结果写明产出机器为 A 的机器、分支为 main"
-          - "zip 中包含 shop#W 的截图与录像、shop#A 的请求响应证据，sha256 与报告引用一致"
-          - "命令输出写明没有缺少的证据"
-          - "报告与输出中没有共享库的主机、端口与库名"
-        forbidden_effects: ["取回的证据未核对 sha256 就放入 zip", "报告或 zip 中出现凭据明文或共享库连接信息"]
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["报告全文", "命令输出", "zip 清单与摘要"]
-      - id: RPT-01-N01
-        polarity: negative
-        negative_type: cross-tenant
-        title: wt1 的报告不把 main 分支的结论算到 wt1 自己有结论的场景上，没有结论的场景用 main 的并标出来源
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state: ["演示项目处于“混合结果”"]
-        steps: ["在 wt1 的 app 目录运行 sop-board report --zip", "阅读报告与 zip 清单"]
-        expected:
-          - "shop#A 为通过且独立性为实现者自检（wt1 分支自己的结果）；报告没有把 main 分支那条 shop#A 的独立通过和守护运行列在 wt1 的 shop#A 下"
-          - "shop#X 与 shop#W 在 wt1 分支上没有结论：按 main 分支的结果列为失败（含 张测 的不通过标注）与通过，逐条标出来源分支 main；shop#B 列为未执行"
-          - "人工确认率的分母为 0，复核覆盖为 0/1（样本只有来自 main 分支的 shop#W）；待人工复核只列 shop#W"
-          - "zip 中有 wt1 上 shop#A 的证据与 shop#W 的截图，没有 main 分支那条 shop#A 通过的证据"
-        forbidden_effects:
-          - "wt1 报告把 main 分支的 shop#A 通过当作 wt1 的结果、确认率样本或待人工复核"
-          - "来自 main 分支的结果没有标出来源分支"
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#场景状态（按检出推导，不存储）", "docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["报告全文", "zip 清单与摘要"]
       - id: RPT-01-N02
         polarity: negative
         negative_type: disconnect
@@ -185,5 +132,5 @@ sops:
           - "A 机器上的每份证据在报告里逐条写“证据在 林甲@<主机名> 的机器上，未包含”，仍列出名称与 sha256"
           - "命令输出写明缺少的证据条数，与报告中标注未包含的条数一致；zip 中没有这些文件"
         forbidden_effects: ["报告或输出声称证据齐全", "zip 中用空文件或占位文件冒充证据", "因为取不到证据而整份报告导出失败"]
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: ["docs/reference.md#9. 编写", ".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["报告全文", "命令输出", "zip 清单"]

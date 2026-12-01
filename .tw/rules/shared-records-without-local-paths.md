@@ -3,7 +3,7 @@ title: "共享的业务记录不带任何一台机器的本机路径，引用证
 scope: ["self:src/sop_board/fixes.py", "self:src/sop_board/runs.py", "self:src/sop_board/guards.py", "self:src/sop_board/ledger.py", "self:src/sop_board/browsers.py", "self:src/sop_board/redaction.py", "self:src/sop_board/launcher.py"]
 source: ["统一验收 2026-11-12 FIX-03-N01：共享库 fixes.problems 保存了产出机器的 /private/tmp/…/evidence/… 路径"]
 verified: {"self": {"commit": "83f39631741f5400975471513ac1c54ddaa049bc", "date": "2026-11-14"}}
-guards: ["self:docs/sop/fix.yaml#FIX-03-N01", "self:docs/sop/run.yaml#RUN-04-N06"]
+guards: ["self:docs/sop/run.yaml#RUN-04-N06"]
 tags: ["共享库", "本机路径", "证据路径", "fixes.problems", "problems.json", "内网遮蔽", "崩溃报告", "空格"]
 related: ["decisions/2026-11-12-shared-acceptance-records.md"]
 ---

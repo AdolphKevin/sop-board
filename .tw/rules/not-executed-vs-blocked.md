@@ -3,7 +3,7 @@ title: "未执行与受阻按性质划分：本机暂时不具备记未执行、
 scope: ["self:src/sop_board/prompts/**", "self:src/sop_board/runs.py", "self:src/sop_board/skills/**", "self:docs/standard.md"]
 source: ["使用者 blur.yin，2026-11-12（原已定决策 22）", "self:docs/standard.md", "self:docs/sop/run.yaml"]
 verified: {"self": {"commit": "3234991a6f9850199fc69c631636146aee8f4cae", "date": "2026-11-26"}}
-guards: ["self:docs/sop/run.yaml#RUN-05-P01", "self:docs/sop/run.yaml#RUN-05-P02", "self:docs/sop/run.yaml#RUN-05-N01", "self:docs/sop/run.yaml#RUN-05-N02", "self:docs/sop/browser.yaml#BRW-06-N01"]
+guards: ["self:docs/sop/run.yaml#RUN-05-P01", "self:docs/sop/run.yaml#RUN-05-P02", "self:docs/sop/run.yaml#RUN-05-N01", "self:docs/sop/run.yaml#RUN-05-N02"]
 tags: ["未执行", "not-executed", "受阻", "blocked", "等人处理", "缺凭据", "凭据变量", "本机未搭建", "服务异常退出", "人机验证", "真实账号登录", "入口缺口"]
 related: ["decisions/2026-11-12-environment-by-product.md", "decisions/2026-11-11-declared-test-accounts.md", "decisions/2026-12-01-acceptance-environments.md"]
 ---

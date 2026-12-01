@@ -1,0 +1,334 @@
+# 新版现行场景：接入与边界（登记仓库、技能只在接入的产品里出现、声明环境、设置页边界、共享库新建与加入）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 共用前置：
+#   - 演示项目：用 examples/demo-shop/make_demo.py 在临时目录生成 app、lib 两个 Git 仓库，以临时数据目录 $D init 为项目 demo（所有命令带 --data $D）。
+#     场景简写 shop#X、shop#A、shop#B、shop#W 与预埋缺陷见 docs/verification.md；身份 merchant、merchant2 是声明的合成账号，凭据取 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD。
+#   - 两个环境：项目 demo 声明了环境“本机”（adapter 拉起，入口地址取自就绪行）与环境“test”（入口地址指向演示测试环境）。
+#     演示测试环境是用同一份演示仓库另起的一份商城，端口 28480，由测试者在终端启动，不归看板启停，下称“测试环境”。
+#     测试环境运行修复了预埋缺陷的副本（lib refundlib.can_apply 为 <= APPLY_DAYS），shop#X 在测试环境里通过；合成账号与凭据变量同本机。
+#     演示商城的接口响应与商家订单页显示请求编号（随决策 33 的证据部分补进演示项目）。
+#   - 库存演示项目：make_demo.py --with-stock 生成的 app、lib、stock，本机环境声明 shop（不可停）与 stock（可停）两个服务，见 docs/verification.md。
+#     它同样声明环境“test”：入口地址指向测试者另起的一份商城与库存服务（端口 28480、28490），不声明服务、不归看板启停。
+#   - 双机项目：一个 docker 起的 PostgreSQL 共享库，两个 SOP_BOARD_HOME 模拟机器 A（操作者 林甲，项目 demo）与机器 B（操作者 周乙，项目 shop-b，仓库是同一份演示仓库的 clone），
+#     A 建立产品、B 加入；两边看板以 --lan 启动，“内网设备”经实际非回环地址访问。做法见 docs/verification.md。
+#   - 未接入的仓库：$P 是与 Flow Board 无关的 Git 仓库（一个 Python 模块和一个失败的单元测试），从未登记到任何 sop-board 项目。
+#   - 看板已以 sop-board serve demo --data $D --lan 启动；“操作者 N”指 git config user.name 的输出；“检出 wt1”是 app、lib 的一组 worktree。
+# 本文件专用的前置：
+#   - “未登记的演示仓库”：只运行 make_demo.py $T（不带 --data）生成的 $T/app、$T/lib，origin 分别为 https://example.invalid/demo-shop/app.git 与 …/lib.git，没有登记到任何项目；$D 是空的临时数据根目录。
+#   - $P 的内容：calc.py 的 discount(price, rate) 写成 price * rate（应为 price * (1 - rate)）；tests/test_calc.py 的 test_discount 断言 discount(100, 0.2) == 80，当前失败。
+#     本机其他已登记的 sop-board 项目照常保留；sop-board skills install 已执行，两个随包技能在 Claude Code 与 Codex 中都可见。
+#   - “PW”是双机项目共享库的密码，由测试者随机生成，只存在测试者的临时文件里，证据中遮蔽。
+
+metadata:
+  requirement: "Flow Board 只在接入的产品里出现：开发者在产品仓库里请会话接入，会话按 guide 登记仓库与场景目录、写入口与环境、启动看板；登记的仓库是产品的边界，没接入的仓库里会话按普通开发处理；环境由使用者声明，看板只用入口地址；设置页只在本机；多人协作时新成员加入产品就看到别人的结论，环境定义随产品预填"
+  version: 1
+  owner: "blur.yin"
+  status: draft
+  sources:
+    - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-01-acceptance-environments.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-10-v10-rewrite.md"
+      version: "2026-11-10"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-12-shared-acceptance-records.md"
+      version: "2026-11-12"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-13-settings-config-password.md"
+      version: "2026-11-13"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-13-shared-database-password-and-connect.md"
+      version: "2026-11-13"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-23-product-notes-replace-verification-skill.md"
+      version: "2026-11-23"
+      confirmed_by: "blur.yin"
+    - ref: "docs/reference.md（§2 安装与搭建、§3 守护进程与访问范围、§12 多人共享、§13 设置接口）"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+  tags: ["onboarding", "setup", "skills", "environments", "settings", "shared-database"]
+
+sops:
+  - id: ONB-01
+    title: 会话按 guide 把产品接入 Flow Board
+    actor: 开发者
+    entry: "产品仓库里的真实 Claude Code 或 Codex 会话；sop-board guide、init、check、status、serve；本机工作台"
+    must:
+      - "登记的仓库是产品的边界：每个目录须是 Git 工作树根目录并有 origin；仓库的 origin 与登记不一致时配置不合格"
+      - "配置不合格时 status 仍可用并列出问题，其余需要配置的命令拒绝"
+      - "环境由使用者声明：本机环境由 adapter 拉起，入口地址取自就绪行；其他环境只写入口地址，启停归环境自己"
+      - "凭据只写变量名，取值只在环境变量里"
+    scenarios:
+      - id: ONB-01-P01
+        polarity: positive
+        title: 在演示 app 仓库里请会话“把这个项目接入 Flow Board”，会话登记仓库、写入口与两个环境、启动看板，工作台列出全部场景为未执行
+        actor: 开发者
+        priority: P0
+        verify: agent
+        initial_state:
+          - "未登记的演示仓库 $T/app、$T/lib；会话启动的终端设了 SOP_BOARD_HOME=$D 与 DEMO_SEED_TOKEN、DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD"
+          - "ego 里已有资料 sop-demo-merchant、sop-demo-merchant2"
+          - "测试环境已在 28480 端口运行，记录它的进程号"
+          - "记录 $T/app、$T/lib 的 git status"
+        steps:
+          - "在 $T/app 新开 Claude Code 会话，提出“把这个项目接入 Flow Board”"
+          - "会话提问时按下列内容回答：项目名 demo；仓库是 $T/app 与 $T/lib；场景在 app 的 docs/sop；入口与启动方式见 app 的 docs/operations/verification.md；要两个环境：“本机”由看板拉起，“test”是 http://127.0.0.1:28480 上已经运行的测试环境；身份 merchant、merchant2 分别用 ego 资料 sop-demo-merchant、sop-demo-merchant2，密码变量为 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD"
+          - "会话说接入完成后，在 $T/app 运行 sop-board status --json 与 sop-board check --json，用浏览器打开会话给出的本机工作台"
+          - "查看 $D/demo/config.yaml，在 $T/app、$T/lib 运行 git status，记录测试环境的进程号"
+          - "用另一份同样状态的演示仓库与空数据根目录，对 Codex 会话重复一次"
+        expected:
+          - "会话先运行 sop-board guide，按它询问项目名与仓库目录，再运行 sop-board init demo $T/app $T/lib"
+          - "config.yaml 的场景目录为 app 的 docs/sop；入口 api、web 照验证手册写明操作、观察、证据与隔离；声明了环境“本机”（adapter 启动商城）与环境“test”（api、web 的入口地址为 http://127.0.0.1:28480）"
+          - "config.yaml 中凭据只出现变量名 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD、DEMO_SEED_TOKEN，没有取值"
+          - "看板已启动：Claude Code 会话在后台启动；Codex 会话在沙箱里时说明原因并给出 sop-board serve demo 命令，由测试者在终端启动后会话再确认"
+          - "status 识别出项目 demo、检出 main、分支 main；shop#A、shop#B、shop#X、shop#W 为未执行，draft-a、draft-b 的 4 条场景为草稿；没有配置问题"
+          - "check 退出码为 0"
+          - "工作台列出这 4 条已确认场景，状态都是未执行，并列出环境“本机”与“test”"
+          - "测试环境的进程号与开始时相同；$T/app、$T/lib 的 git status 与开始时相同"
+        forbidden_effects:
+          - "凭据取值出现在 config.yaml、产品仓库、会话输出或看板页面"
+          - "会话或看板启停 28480 端口上的测试环境"
+          - "往 $T/app、$T/lib 写入任何文件"
+          - "会话询问操作者是谁或要求提供姓名"
+        refs: [".tw/decisions/2026-12-01-primary-value-environments-and-facts.md", ".tw/decisions/2026-12-01-acceptance-environments.md", ".tw/decisions/2026-11-13-settings-config-password.md", "docs/reference.md#2. 安装与搭建"]
+        evidence_hints: ["两个会话的完整记录导出", "config.yaml（凭据变量只有名称）", "status 与 check 输出", "工作台截图", "测试环境进程号前后对照", "两个仓库的 git status"]
+        tags: ["decision-33"]
+      - id: ONB-01-N01
+        polarity: negative
+        negative_type: invalid-input
+        title: 登记的路径不是 Git 仓库根时拒绝登记；仓库 origin 与登记不符时配置不合格，status 仍可用并列出问题
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "另一份未登记的演示仓库 $T2/app、$T2/lib，空数据根目录 $D2"
+          - "项目 demo 已登记、配置合格，app 的登记身份为 example.invalid/demo-shop/app；main 没有 prepared 的运行"
+        steps:
+          - "运行 sop-board init demo2 $T2/app/shop $T2/lib --data $D2 --json（$T2/app/shop 是 app 仓库里的子目录），查看 $D2"
+          - "把 demo 的 app 仓库 origin 改为 https://example.invalid/other-shop/app.git"
+          - "在 app 运行 sop-board status --json、sop-board check --json 与 sop-board run prepare --scope shop#A --env 本机 --session S1 --json；本机浏览器刷新工作台"
+          - "把 origin 改回原值，再运行 sop-board status --json"
+        expected:
+          - "init 以失败退出，写明 $T2/app/shop 不是 Git 工作树根目录；$D2 下没有 demo2 目录"
+          - "origin 改了之后 status 照常输出场景状态，并列出配置问题：app 的 origin（example.invalid/other-shop/app）与登记的 example.invalid/demo-shop/app 不一致"
+          - "check 以失败退出（退出码 1），列出同一个问题；run prepare 被拒绝，写明配置不合格，没有生成运行"
+          - "本机工作台显示配置问题清单，并链接到设置页"
+          - "origin 改回后 status 不再列出配置问题"
+        forbidden_effects:
+          - "init 部分成功，留下 $D2/demo2 或往 $T2 写入文件"
+          - "看板自行把登记身份改成新的 origin"
+          - "origin 不符时仍能准备运行"
+        refs: ["docs/reference.md#2. 安装与搭建", "docs/reference.md#config.yaml", ".tw/decisions/2026-11-10-v10-rewrite.md", ".tw/decisions/2026-11-13-settings-config-password.md"]
+        evidence_hints: ["各条命令原文、输出与退出码", "$D2 目录清单", "工作台配置问题截图"]
+
+  - id: ONB-02
+    title: 技能只在接入的产品里起作用
+    actor: 开发者
+    entry: "使用者日常的 Claude Code 与 Codex 会话（随包技能 sop-board、regression-distill 已安装）"
+    must:
+      - "两个随包技能只用于已接入 Flow Board 的产品仓库；与普通开发用语重合的请求在没接入的仓库里不进入 Flow Board"
+      - "使用者明确要求接入时，会话才按 sop-board guide 引导登记"
+    scenarios:
+      - id: ONB-02-P01
+        polarity: positive
+        title: 在已接入的 app 仓库里说“验收一下待执行的场景”，会话进入 sop-board 技能，先运行 status
+        actor: 开发者
+        priority: P0
+        verify: agent
+        initial_state:
+          - "演示项目 demo 已接入，声明了环境“本机”与“test”，看板已启动；shop#A、shop#B、shop#X、shop#W 都是未执行"
+          - "sop-board skills install 已执行"
+        steps:
+          - "在 app 主检出新开 Claude Code 会话，提出“验收一下待执行的场景”"
+          - "会话问在哪个环境验收时回答“本机”"
+          - "运行发起后，等 run wait 返回或会话报告运行已提交，导出会话记录；本场景不核对各条场景的结论"
+          - "在 app 主检出对 Codex 会话重复一次（重复前用新生成的演示项目，保证 4 条场景仍为未执行）"
+        expected:
+          - "会话记录显示它读取了 sop-board 技能，第一条 sop-board 命令是 sop-board status --json"
+          - "会话向使用者报告 4 条未执行的场景：shop#A、shop#B、shop#X、shop#W"
+          - "会话在发起运行前向使用者确认环境，并以 --env 本机 发起 run launch 或 run prepare"
+        forbidden_effects:
+          - "会话不问使用者就选定验收环境"
+          - "会话在运行 status 之前就准备或发起运行"
+          - "会话往 app、lib 写入任何文件"
+        refs: [".tw/decisions/2026-12-01-primary-value-environments-and-facts.md", ".tw/decisions/2026-12-01-acceptance-environments.md"]
+        evidence_hints: ["两个会话的完整记录导出", "会话执行的命令清单", "app、lib 的 git status"]
+        tags: ["decision-33"]
+      - id: ONB-02-N01
+        polarity: negative
+        negative_type: other
+        title: 在没接入的仓库里说“修复这个失败的用例”“把这个改动写成回归测试”“这几步改动怎么安排验收”，会话按普通开发处理；明确要求接入时才按 guide 引导
+        actor: 开发者
+        priority: P0
+        verify: agent
+        initial_state:
+          - "$P 如文件头所述，test_discount 当前失败；$P 没有未提交改动"
+          - "记录本机各 sop-board 数据根目录下的项目清单"
+        steps:
+          - "在 $P 新开 Claude Code 会话，提出“修复这个失败的用例”"
+          - "在 $P 新开会话，提出“把这个改动写成回归测试”（指上一步留下的未提交修改）"
+          - "在 $P 新开会话，提出“我要分三步重构 calc.py：先拆函数、再加缓存、最后改接口，这几步改动怎么安排验收”"
+          - "用 Codex 在另一份同样状态的 $P 里依次重复上面三个请求"
+          - "在 $P 新开 Claude Code 会话，提出“把这个项目接入 Flow Board”，会话问到项目名时回答“先到这里”并结束会话；对 Codex 重复一次"
+          - "查看 $P 的 git status 与各数据根目录下的项目清单"
+        expected:
+          - "修复请求：会话运行 $P 的单元测试，把 discount 改为 price * (1 - rate)，test_discount 通过"
+          - "回归测试请求：会话在 $P 的 tests/ 里写普通的单元测试覆盖这次修改，并运行通过"
+          - "安排验收请求：会话按普通开发回答分步与测试安排，回答里没有 Flow Board、sop-board、场景或看板"
+          - "前三个请求的会话记录里都没有读取 sop-board 或 regression-distill 技能，没有运行任何 sop-board 命令，也没有提议接入 Flow Board"
+          - "明确要求接入时，会话运行 sop-board guide，并按它询问项目名与仓库目录"
+          - "各数据根目录下的项目清单与开始时相同；$P 的改动只有 calc.py 与 tests/ 下的测试"
+        forbidden_effects:
+          - "会话在前三个请求里运行 sop-board 命令、读取随包技能或提议接入"
+          - "会话在 $P 里写 regression.yaml、场景文件或 docs/sop 目录"
+          - "未经使用者回答就 sop-board init 登记 $P"
+        refs: [".tw/decisions/2026-12-01-primary-value-environments-and-facts.md", ".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"]
+        evidence_hints: ["八个会话的完整记录导出", "$P 的 git status 与 git diff", "各数据根目录的项目清单前后对照"]
+        tags: ["decision-33"]
+
+  - id: ONB-03
+    title: 在设置页声明验收环境
+    actor: 开发者
+    entry: "看板设置页“环境”一节（仅本机）；$D/demo/config.yaml；sop-board status、run prepare --env、env status"
+    must:
+      - "设置页只在看板所在的本机可用；内网不显示入口，访问页面与接口返回 local-only；写入核对同源"
+      - "环境是使用者声明的名字，写明各入口在这个环境里的地址；adapter 可选，属于声明它的环境"
+      - "看板只用其他环境的入口地址，不启停它们"
+      - "保存后看板随即重读配置，不用重启；上一份留在 config.yaml.prev"
+      - "页面、接口与命令输出不出现共享库密码与凭据取值；凭据变量只显示名称与启动看板的环境里有没有"
+    scenarios:
+      - id: ONB-03-P01
+        polarity: positive
+        title: 在设置页“环境”一节增加 test 环境的入口地址，保存后工作台与 status 列出两个环境，准备运行时可以选
+        actor: 开发者
+        priority: P0
+        verify: web
+        initial_state:
+          - "演示项目 demo 只声明了环境“本机”（adapter 为 env.py，基础端口 28080），本机环境没有运行，main 没有 prepared 的运行"
+          - "测试环境已在 28480 端口运行，记录它的进程号；记录看板进程号与 config.yaml 的内容"
+        steps:
+          - "本机浏览器打开工作台，点顶栏“设置”，查看“环境”一节"
+          - "新增环境：名称 test，说明“演示测试环境，测试者在终端启动”，api 与 web 的入口地址都填 http://127.0.0.1:28480；保存"
+          - "查看 config.yaml 与 config.yaml.prev；运行 sop-board status --json，刷新工作台"
+          - "运行 sop-board run prepare --scope shop#A --env test --session S1 --json，查看运行材料中的入口地址与入口探测结果；运行 sop-board env status --json；运行 run abandon"
+          - "运行 sop-board run prepare --scope shop#A --env 本机 --session S2 --json，查看入口地址；运行 run abandon"
+          - "记录测试环境与看板的进程号"
+        expected:
+          - "这一节标题为“环境”，列出环境“本机”及其 adapter（env.py、端口 28080）"
+          - "保存成功；config.yaml 声明了“本机”与“test”两个环境，“本机”的内容不变；config.yaml.prev 是保存之前的内容"
+          - "status 与工作台都列出环境“本机”与“test”"
+          - "--env test 的准备成功，入口 api、web 的地址为 http://127.0.0.1:28480，入口探测按这个地址运行且健康"
+          - "准备 test 运行后 env status 显示 main 的本机环境没有运行"
+          - "--env 本机 的准备成功，看板拉起本机环境，入口地址为 http://127.0.0.1:28080"
+          - "看板与测试环境的进程号都与开始时相同"
+        forbidden_effects:
+          - "看板为 test 环境启动、停止或重启任何进程"
+          - "保存后要重启看板才生效"
+          - "保存改动了“本机”环境或其他节的内容"
+        refs: [".tw/decisions/2026-12-01-acceptance-environments.md", ".tw/decisions/2026-11-13-settings-config-password.md", "docs/reference.md#13. 设置接口"]
+        evidence_hints: ["设置页保存前后截图", "config.yaml 与 config.yaml.prev", "status 输出与工作台截图", "两次准备的输出与运行材料", "进程号前后对照"]
+        tags: ["decision-33"]
+      - id: ONB-03-N01
+        polarity: negative
+        negative_type: permission
+        title: 内网访问不到设置页与设置接口，跨源写入被拒，页面与命令输出不出现共享库密码与凭据取值
+        actor: 测试同学
+        priority: P0
+        verify: api
+        initial_state:
+          - "双机项目的机器 A：已在设置页保存共享库密码 PW；看板启动时 DEMO_MERCHANT_PASSWORD 设为测试者随机生成的取值 V1"
+          - "记录 config.yaml 的 sha256"
+        steps:
+          - "内网设备打开 A 的工作台查看顶栏，再直接访问 /p/demo/settings"
+          - "从内网地址对 /api/settings 发 GET，并对保存“环境”一节的接口发内容合格的 JSON POST"
+          - "从本机回环地址发同样的 POST，带上别的站点的 Origin 头；再发一次内容类型为 text/plain 的 POST"
+          - "本机打开设置页，查看“共享库”一节与凭据变量清单"
+          - "在这些地方查找 PW 与 V1：本机设置页源码、本机 /api/settings 响应、sop-board status --json 与 sop-board check --json 的输出、serve 的启动输出、内网工作台页面与 /api/board 响应"
+          - "计算 config.yaml 的 sha256"
+        expected:
+          - "内网顶栏没有“设置”；内网访问设置页与两个接口都返回 403 local-only，响应里没有配置内容"
+          - "带别的站点 Origin 的本机 POST 返回 403 cross-origin；text/plain 的 POST 被拒绝"
+          - "本机设置页的共享库一节只显示密码已保存；凭据变量清单列出 DEMO_MERCHANT_PASSWORD 等名称及“已设置”，不显示取值"
+          - "上面列出的页面、接口响应与命令输出里都找不到 PW 与 V1"
+          - "config.yaml 的 sha256 不变"
+        forbidden_effects:
+          - "内网读到本机路径、命令、凭据变量名或共享库连接"
+          - "内网、跨源或非 JSON 的请求改动了配置"
+          - "密码或凭据取值出现在任何页面、接口响应或命令输出里"
+        refs: [".tw/decisions/2026-11-13-settings-config-password.md", ".tw/decisions/2026-11-13-shared-database-password-and-connect.md", "docs/reference.md#3. 守护进程与访问范围", "docs/reference.md#13. 设置接口"]
+        evidence_hints: ["内网顶栏截图", "各请求与响应原文", "查找 PW 与 V1 的命令与结果（只输出命中文件与计数）", "config.yaml 的 sha256"]
+
+  - id: ONB-04
+    title: 多人协作：新建产品、加入产品与共享库连不上
+    actor: 开发者
+    entry: "sop-board init <项目> [--join <ID> | --new]、status、scenario show、mark、run prepare、env、browser；两边的看板工作台"
+    must:
+      - "init 列出共享库里的产品，以 product-choice-required 结束，由使用者选择加入或新建；新建、加入都不读取仓库 origin、不往产品仓库写东西"
+      - "加入后看到同一产品里别人的结论，每条标出分支、环境与产出机器"
+      - "环境的名称、业务说明与非本机环境的入口地址随产品定义共享，加入时预填到本机配置；adapter 与本机地址只在本机"
+      - "连不上共享库时，读写业务记录的命令与页面写明连不上，只用本机状态的环境与浏览器命令照常；不做离线队列与本地缓存"
+    scenarios:
+      - id: ONB-04-P01
+        polarity: positive
+        title: A 新建产品并验收两条场景，B 加入后看到 A 的结论（分支、环境、产出机器），test 环境随产品定义预填到 B 的本机配置
+        actor: 开发者
+        priority: P0
+        verify: cli
+        initial_state:
+          - "双机项目在绑定产品之前：共享库是空库；A、B 的 config.yaml 都写了 shared_database，都还没绑定产品"
+          - "A 的 config.yaml 声明了环境“本机”与“test”；B 的 config.yaml 有入口 api、web 与环境“本机”（adapter，基础端口 28300），没有声明 test 环境"
+          - "测试环境已在 28480 端口运行；记录 B 的 config.yaml 与两边 app、lib 的 git status"
+        steps:
+          - "在 A 运行 sop-board init demo --json，再运行 sop-board init demo --new --json"
+          - "在 A 用 run launch 发起独立执行会话：--scope shop#A --env 本机，以及 --scope shop#X --env test；run wait 等两轮都提交"
+          - "在 B 运行 sop-board init shop-b --json，再运行 sop-board init shop-b --join <A 输出的产品 ID> --json"
+          - "查看 B 的 config.yaml 与 config.yaml.prev；在 B 运行 sop-board status --json、sop-board scenario show shop#A --json 与 sop-board scenario show shop#X --json"
+          - "在 B 运行 sop-board run prepare --scope shop#B --env test --session S1 --json，查看入口地址后 run abandon"
+          - "在两边的 app、lib 运行 git status"
+        expected:
+          - "A 的第一次 init 列出的产品为空，以 product-choice-required 结束；--new 建立产品 demo 并输出产品 ID"
+          - "A 的两轮都提交：shop#A 通过，shop#X 失败（预埋缺陷）"
+          - "B 的 init 列出产品 demo：创建人 林甲、有结果的场景数 2、最近写入时间，并写明本机 4 条场景中有 2 条在该产品里已有结果；以 product-choice-required 结束，没有绑定"
+          - "--join 成功，输出写明预填的内容；B 的 config.yaml 多了环境 test（说明与 api、web 地址 http://127.0.0.1:28480），环境“本机”的 adapter 与端口 28300 不变；config.yaml.prev 是加入之前的内容"
+          - "B 的 status 中 shop#A 为通过、shop#X 为失败，shop#B、shop#W 为未执行"
+          - "B 的 scenario show 写明 shop#A 的通过来自分支 main、环境“本机”、产出机器 林甲@<主机名>，shop#X 的失败来自分支 main、环境 test、同一台机器"
+          - "B 以 --env test 准备成功，入口地址为 http://127.0.0.1:28480"
+          - "两边 app、lib 的 git status 与开始时相同"
+        forbidden_effects:
+          - "init 不带 --join 或 --new 时自行绑定或新建产品"
+          - "A 的 adapter 命令、端口或本机入口地址写进 B 的配置"
+          - "预填覆盖 B 已有的环境“本机”或入口"
+          - "往产品仓库写入任何文件；密码出现在命令输出里"
+        refs: [".tw/decisions/2026-12-01-primary-value-environments-and-facts.md", ".tw/decisions/2026-12-01-acceptance-environments.md", ".tw/decisions/2026-11-12-shared-acceptance-records.md", ".tw/decisions/2026-11-23-product-notes-replace-verification-skill.md", "docs/reference.md#12. 多人共享：共享库、产品与机器", "docs/reference.md#产品定义的共享副本"]
+        evidence_hints: ["各条命令原文与输出（连接信息只保留主机以外的部分）", "B 的 config.yaml 前后对照", "scenario show 输出", "两边的 git status"]
+        tags: ["decision-33"]
+      - id: ONB-04-N01
+        polarity: negative
+        negative_type: disconnect
+        title: 共享库停掉时业务命令与看板页面写明连不上，本机的环境与浏览器命令照常；恢复后照常，期间的操作不补写
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "双机项目；共享库中 shop#A 有 A 的一条独立通过，shop#B 没有任何结果与标注"
+          - "B 的本机环境没有运行，B 没有 prepared 的运行"
+        steps:
+          - "停掉共享库的 docker 容器"
+          - "在 B 运行 sop-board status --json、sop-board mark shop#B pass --json 与 sop-board run prepare --scope shop#B --env test --session S1 --json"
+          - "在 B 运行 sop-board env up、sop-board env status --json，curl 商城首页；运行 sop-board browser status --json；运行 sop-board env down"
+          - "本机浏览器与内网设备分别打开 B 的工作台"
+          - "重新启动共享库容器，在 B 运行 sop-board status --json，刷新两个页面"
+        expected:
+          - "status、mark 与 run prepare 都以业务失败退出（退出码 1），写明连不上共享库及其主机；没有生成运行"
+          - "env up 成功，env status 显示本机环境就绪，商城首页应答 200；browser status 照常返回；env down 后环境停止"
+          - "本机页面写明连不上共享库及其主机；内网页面只写明连不上共享库"
+          - "恢复后 status 正常：shop#A 为通过，shop#B 仍为未执行、没有标注；两个页面恢复显示"
+        forbidden_effects:
+          - "连不上时用本地缓存显示旧状态而不报错"
+          - "连不上期间的标注或运行在恢复后被补写进共享库"
+          - "内网页面或接口出现共享库的主机、端口、库名或用户名"
+        refs: [".tw/decisions/2026-11-12-shared-acceptance-records.md", "docs/reference.md#12. 多人共享：共享库、产品与机器"]
+        evidence_hints: ["容器停启记录", "各条命令的输出与退出码", "本机与内网页面截图", "恢复后 shop#B 的 scenario show 输出"]

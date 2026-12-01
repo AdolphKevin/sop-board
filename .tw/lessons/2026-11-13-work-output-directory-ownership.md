@@ -1,8 +1,7 @@
 ---
 title: "创建工作输出时避开已有目录，失败只清理本次新建的目录"
 scope: ["self:src/sop_board/workdirs.py", "self:src/sop_board/runs.py", "self:src/sop_board/fixes.py", "self:src/sop_board/guards.py", "self:src/sop_board/authoring.py", "self:src/sop_board/launcher.py"]
-source: ["self:docs/sop/browser.yaml#BRW-07-P02", "审核方独立验收缺陷 DEFECT-run-dir-deleted，2026-11-13"]
-guards: ["self:docs/sop/browser.yaml#BRW-07-P02"]
+source: ["审核方独立验收缺陷 DEFECT-run-dir-deleted，2026-11-13"]
 verified: {"self": {"commit": "c0b61cfac0fee48a6493a02ee3658fb2e6d73d95", "date": "2026-11-13"}}
 tags: ["数据丢失", "数据库重建", "运行目录", "prepare", "目录冲突"]
 ---

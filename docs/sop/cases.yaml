@@ -1,12 +1,12 @@
 # v10 现行场景：测试用例上传到收件箱、会话直接改文件合并、ask 与答复
-# 预期依据：docs/design.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
+# 预期依据：.tw/decisions/2026-11-10-v10-rewrite.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
 # 共用前置：演示项目同 setup.yaml 文件头（项目 demo，数据目录 $D，场景文件 shop）；看板已以 sop-board serve demo --data $D --lan 启动。
 #   “演示用例文件”指 examples/demo-shop 提供的测试用例 YAML（test_cases 格式），含一条与 shop 现有场景对应的细节用例和一条新流程用例；
 #   “内网”指另一台设备经 --lan 的实际非回环地址访问。
-#   版本 2 由未参与实现的审核方按 docs/design.md 已定决策 21（使用者 2026-11-12 决定）修订：新增 CAS-04（收件箱与问答在同一产品的各台机器上可见）。
+#   版本 2 由未参与实现的审核方按 .tw/decisions/2026-11-12-shared-acceptance-records.md（使用者 2026-11-12 决定）修订：新增 CAS-04（收件箱与问答在同一产品的各台机器上可见）。
 #   “双机项目”见 setup.yaml 文件头。
-#   版本 3 由未参与实现的审核方按2026-11-13 真实会话独立验收的发现修订（docs/design.md#保留能力的简化形态）：新增 CAS-02-N02（只加了引用的场景单独列出）。
-#   版本 4 由未参与实现的审核方按 docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）修订：CAS-01-P01 与 CAS-01-N01 核对四位编号上传、原样保存与两位编号拒绝。
+#   版本 3 由未参与实现的审核方按2026-11-13 真实会话独立验收的发现修订（docs/reference.md#9. 编写）：新增 CAS-02-N02（只加了引用的场景单独列出）。
+#   版本 4 由未参与实现的审核方按 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）修订：CAS-01-P01 与 CAS-01-N01 核对四位编号上传、原样保存与两位编号拒绝。
 
 metadata:
   requirement: "sop-board v10：测试同学从内网上传用例进收件箱；会话 merge prepare 后直接编辑仓库中的用例与场景文件，merge submit 校验并输出场景差异；疑问用 ask 挂到看板待答复，答复在下次合并读取；多人协作时收件箱与问答在同一产品的各台机器上可见"
@@ -14,19 +14,19 @@ metadata:
   owner: "blur.yin"
   status: confirmed
   sources:
-    - ref: "docs/design.md"
+    - ref: ".tw/decisions/2026-11-10-v10-rewrite.md"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
     - ref: "使用者 2026-11-10 对场景集待确认问题的答复"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 21：多人共享验收记录（收件箱、提问与答复共享）"
+    - ref: ".tw/decisions/2026-11-12-shared-acceptance-records.md：多人共享验收记录（收件箱、提问与答复共享）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）"
+    - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第一段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
   tags: ["cases", "inbox", "merge", "questions"]
@@ -53,7 +53,7 @@ sops:
           - "两条收件箱记录的原文都含 TC_CACB_1266 与保留的三位编号"
           - "app 的 git status 与上传前相同"
         forbidden_effects: ["四位编号被截断或改写", "上传直接改动场景或用例文件", "上传自动启动合并会话"]
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#看板：三栏场景工作台（问题 2）", "使用者 2026-11-10 对场景集待确认问题的答复 第 1 条"]
+        refs: ["docs/reference.md#9. 编写", "docs/reference.md#10. 报告与看板页面", "使用者 2026-11-10 对场景集待确认问题的答复 第 1 条"]
       - id: CAS-01-N01
         polarity: negative
         negative_type: invalid-input
@@ -65,7 +65,7 @@ sops:
         steps: ["在内网上传一份缺少 expected_results 字段的用例文件", "本机对同一文件运行 sop-board inbox add <文件> --kind cases --json", "另复制一份完整演示用例文件到仓库外，仅将一条编号改为 TC_CACB_12，从内网和命令行分别上传"]
         expected: ["内网上传被拒绝，页面列出缺少的字段与位置", "inbox add 以业务失败退出，列出相同的字段问题", "两位编号在两处均被拒绝，指出该条 id，命令行返回 cases-invalid、退出码 1", "收件箱仍为空"]
         forbidden_effects: ["不合格文件进入收件箱"]
-        refs: ["docs/design.md#保留能力的简化形态", "使用者 2026-11-10 对场景集待确认问题的答复 第 1 条"]
+        refs: ["docs/reference.md#9. 编写", "使用者 2026-11-10 对场景集待确认问题的答复 第 1 条"]
 
   - id: CAS-02
     title: 会话直接编辑文件完成合并
@@ -94,7 +94,7 @@ sops:
           - "收件箱条目标为已合并"
           - "board.sqlite3 中没有场景内容的副本表或场景版本记录"
         forbidden_effects: ["看板写入或改写场景文件", "会话询问确认人是谁", "会话或看板替开发者提交"]
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#署名"]
+        refs: ["docs/reference.md#9. 编写", ".tw/decisions/2026-11-10-v10-rewrite.md", ".tw/rules/operator-signing.md"]
         evidence_hints: ["会话记录", "git diff", "merge submit 输出", "工作台截图"]
       - id: CAS-02-N01
         polarity: negative
@@ -107,7 +107,7 @@ sops:
         steps: ["运行 sop-board merge submit --json", "运行 sop-board inbox list"]
         expected: ["merge submit 以业务失败退出，列出文件、字段与行号", "收件箱条目仍为未合并"]
         forbidden_effects: ["不合格的文件被当作已合并"]
-        refs: ["docs/design.md#保留能力的简化形态"]
+        refs: ["docs/reference.md#9. 编写"]
       - id: CAS-02-N02
         polarity: negative
         negative_type: incomplete-input
@@ -127,7 +127,7 @@ sops:
           - "差异里单独列出 shop#A 为“只加了引用”，带用例编号 TC_REFUND_AMOUNT_001，并提示细节用例应并进 expected，或向使用者说明预期为什么不用改"
           - "shop#A 不在改动编号里，仍为通过"
         forbidden_effects: ["只加了引用的场景被列为改动", "差异里不提只加了引用的场景"]
-        refs: ["docs/design.md#保留能力的简化形态"]
+        refs: ["docs/reference.md#9. 编写"]
 
   - id: CAS-03
     title: 会话向测试同学提问，答复在下次合并读取
@@ -151,7 +151,7 @@ sops:
           - "answers 输出答复原文与答复人 张测"
           - "merge prepare 的材料包含该答复；合并后相关场景的确认人为 张测"
         forbidden_effects: ["会话询问答复人是谁", "答复被直接写进场景文件而不经合并"]
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#署名"]
+        refs: ["docs/reference.md#9. 编写", ".tw/rules/operator-signing.md"]
         evidence_hints: ["会话记录", "内网页面截图", "answers 输出", "git diff"]
 
   - id: CAS-04
@@ -185,5 +185,5 @@ sops:
         forbidden_effects:
           - "上传的用例或答复只在 B 的机器上可见"
           - "同一条收件箱条目或问题在两边各出现一份"
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: ["docs/reference.md#9. 编写", ".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["B 的看板内网页面截图", "A 的 inbox list 与 answers 输出", "共享库收件箱与问题的只读查询"]

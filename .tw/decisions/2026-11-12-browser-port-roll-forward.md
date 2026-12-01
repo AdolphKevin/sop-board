@@ -1,7 +1,7 @@
 ---
 title: "浏览器调试端口被占用时顺延到下一个空闲端口，就绪以 chrome.log 里本次的监听地址为准"
 scope: ["self:src/sop_board/browsers.py", "self:src/sop_board/runs.py", "self:src/sop_board/guards.py"]
-source: ["使用者同意（2026-11-12，原已定决策 24）", "使用者决定（2026-11-26，原已定决策 32）", "self:docs/sop/browser.yaml"]
+source: ["使用者同意（2026-11-12，原已定决策 24）", "使用者决定（2026-11-26，原已定决策 32）"]
 status: "rejected"
 tags: ["已定决策 24", "浏览器", "调试端口", "端口占用", "顺延", "9401", "多个看板", "cw2", "browser status", "run.env", "PW_CDP_ENDPOINT", "PW_IDENTITIES", "default_port", "守护命令 browser"]
 related: ["decisions/2026-11-26-ego-identity-browser.md", "decisions/2026-11-11-browser-handover.md", "decisions/2026-11-13-one-environment-per-machine.md"]

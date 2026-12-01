@@ -2,7 +2,6 @@
 title: "被测服务写进检出的生成文件要用 .gitignore 或 snapshot_exclude 排除在产品快照之外"
 scope: ["self:src/sop_board/gitops.py", "self:src/sop_board/runs.py", "self:src/sop_board/guards.py", "self:examples/demo-shop/**"]
 source: ["2026-11-10 演示项目自检：三条 API 场景独立通过后待沉淀为 0，结果的 product_changed 是 lib/refundlib/__pycache__ 下的 .pyc"]
-guards: ["self:docs/sop/guard.yaml#GRD-01-P01"]
 verified: {"self": {"commit": "51bd8882bd514d6263526c6ec4fcb4009816a976", "date": "2026-11-11"}}
 tags: ["快照", "product_changed", "守护运行", "环境重启", "__pycache__", ".gitignore", "snapshot_exclude", "演示项目"]
 ---

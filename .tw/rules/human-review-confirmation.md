@@ -3,7 +3,7 @@ title: "待人工复核与人工确认率只认经真实入口的 Agent 独立�
 scope: ["self:src/sop_board/status.py", "self:src/sop_board/reports.py", "self:src/sop_board/web.py", "self:src/sop_board/assets/board.js"]
 source: ["使用者决定（2026-11-10，原已定决策 13）", "self:docs/reference.md"]
 verified: {"self": {"commit": "617395063356f4fb4c30868942012a5035b2d816", "date": "2026-11-12"}}
-guards: ["self:docs/sop/workbench.yaml#WB-04-P01", "self:docs/sop/workbench.yaml#WB-04-N01", "self:docs/sop/workbench.yaml#WB-02-P03", "self:docs/sop/report.yaml#RPT-01-P02"]
+guards: ["self:docs/sop/workbench.yaml#WB-02-P03", "self:docs/sop/report.yaml#RPT-01-P02"]
 tags: ["待人工复核", "人工复核", "复测标注", "人工确认率", "复核覆盖", "误判", "误判明细", "Agent 正确率", "mark"]
 related: ["decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-12-01-primary-value-environments-and-facts.md"]
 ---

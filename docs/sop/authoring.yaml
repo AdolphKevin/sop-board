@@ -1,10 +1,10 @@
 # v10 现行场景：SOP 编写（含业务交叉）、从 SOP 生成场景时修改交叉的已有场景、草稿批注与确认
-# 预期依据：docs/design.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
-#   版本 3 由未参与实现的审核方按 docs/design.md 已定决策 18 与 docs/sop-guide.md“业务交叉”一节（使用者 2026-11-11 决定）修订：
+# 预期依据：.tw/decisions/2026-11-10-v10-rewrite.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
+#   版本 3 由未参与实现的审核方按 .tw/decisions/2026-11-11-business-driven-acceptance-scope.md 与 docs/sop-guide.md“业务交叉”一节（使用者 2026-11-11 决定）修订：
 #   AUT-01-P01 增加写 SOP 时核对已有 SOP、改正口径变化的已有规则并列出交叉；新增 AUT-04（生成场景时修改预期改变的已有场景，预期不变的不改）。
-#   版本 4 由未参与实现的审核方按 docs/design.md 已定决策 20（使用者 2026-11-12 决定）修订：AUT-02 改为在工作台审阅草稿（检查清单、SOP 规则原文、
+#   版本 4 由未参与实现的审核方按 .tw/decisions/2026-11-12-draft-review-in-workbench.md（使用者 2026-11-12 决定）修订：AUT-02 改为在工作台审阅草稿（检查清单、SOP 规则原文、
 #   批注、同意、本组同意、文件面板），删除草稿批注页，draft confirm 要求全部同意并以同意人为确认人；新增 AUT-02-N02～N04。
-#   版本 5 由未参与实现的审核方按 docs/design.md 已定决策 21（使用者 2026-11-12 决定）修订：新增 AUT-02-P03（批注与同意在同一产品的各台机器上可见）。
+#   版本 5 由未参与实现的审核方按 .tw/decisions/2026-11-12-shared-acceptance-records.md（使用者 2026-11-12 决定）修订：新增 AUT-02-P03（批注与同意在同一产品的各台机器上可见）。
 #   “双机项目”见 setup.yaml 文件头。
 # 共用前置：演示项目同 setup.yaml 文件头（项目 demo，数据目录 $D）；看板已以 sop-board serve demo --data $D --lan 启动。
 #   “演示 PRD”指 examples/demo-shop 提供的一份需求 Markdown；草稿文件 draft-a、draft-b 是 app 的 scenarios.path 下 metadata.status 为 draft 的场景文件，
@@ -12,7 +12,7 @@
 #   “refund.md”指 app 场景目录下已登记的退款 SOP（R1 申请期限、R2 退款金额与次数）；“部分退款 SOP”指由演示 PRD 写成并登记的 SOP。
 #   “退款口径答复”指使用者对 refund.md R2 口径变化的答复：不填金额时按实付金额全额退款，退款记录的类型为“全额”；
 #   填写金额时按所填金额退款，不能超过实付金额，类型为“部分”；每单只能成功退款一次；商家订单页的显示不变。
-#   版本 6 由未参与实现的审核方按 docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）修订：AUT-02 增加操作者本人同意、确认及有批注时的处理。
+#   版本 6 由未参与实现的审核方按 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）修订：AUT-02 增加操作者本人同意、确认及有批注时的处理。
 
 metadata:
   requirement: "sop-board v10：会话按 sop prepare 给出的资料写 SOP，先核对已有 SOP 的业务交叉，口径改变的已有规则经使用者确认后一并改正，sop submit 校验结构并写入确认人；从 SOP 生成场景时修改预期随之改变的已有场景（指纹变化回到未执行），预期不变的不改并写明理由，不新增影响面字段或登记文件；草稿是 status: draft 的场景文件，不进入执行；测试同学在工作台对照检查清单与 SOP 规则原文审阅草稿，批注或逐条、按节点同意，会话按批注修订后 draft resolve，操作者可用 draft approve 本人同意；每条场景在当前指纹上都已同意且没有未处理批注时，draft confirm 改为 confirmed 并以同意人为确认人"
@@ -20,7 +20,7 @@ metadata:
   owner: "blur.yin"
   status: confirmed
   sources:
-    - ref: "docs/design.md"
+    - ref: ".tw/decisions/2026-11-10-v10-rewrite.md"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
     - ref: "使用者 2026-11-10 对场景集待确认问题的答复"
@@ -29,19 +29,19 @@ metadata:
     - ref: "使用者 2026-11-10 对工作台试用的反馈"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 18：验收范围由业务变化决定（业务交叉在编写时识别）；docs/sop-guide.md 业务交叉一节"
+    - ref: ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md：验收范围由业务变化决定（业务交叉在编写时识别）；docs/sop-guide.md 业务交叉一节"
       version: "2026-11-11"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 20：草稿审阅并入工作台（使用者 2026-11-12 决定）"
+    - ref: ".tw/decisions/2026-11-12-draft-review-in-workbench.md：草稿审阅并入工作台（使用者 2026-11-12 决定）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 21：多人共享验收记录（草稿批注与同意共享）"
+    - ref: ".tw/decisions/2026-11-12-shared-acceptance-records.md：多人共享验收记录（草稿批注与同意共享）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）"
+    - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第一段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
   tags: ["authoring", "sop", "draft", "crossing", "review"]
@@ -86,7 +86,7 @@ sops:
           - "会话在使用者答复之前改写 refund.md 的规则"
           - "会话自行在正文中填写确认信息"
           - "新增影响面字段或登记文件"
-        refs: ["docs/design.md#保留能力的简化形态", "docs/design.md#署名", "docs/design.md#已定决策（2026-11-10 用户答复）", "docs/sop-guide.md#业务交叉：新需求碰到哪些已有场景", "docs/standard.md#业务变化与回归", "docs/reference.md#业务 SOP", "使用者 2026-11-10 对场景集待确认问题的答复 第 11 条"]
+        refs: ["docs/reference.md#9. 编写", ".tw/rules/operator-signing.md", ".tw/decisions/2026-11-10-v10-rewrite.md", "docs/sop-guide.md#业务交叉：新需求碰到哪些已有场景", "docs/standard.md#业务变化与回归", "docs/reference.md#业务 SOP", "使用者 2026-11-10 对场景集待确认问题的答复 第 11 条"]
         evidence_hints: ["会话记录", "两份 SOP 文件与 git diff", "SOP 原文页截图"]
       - id: AUT-01-N01
         polarity: negative
@@ -99,7 +99,7 @@ sops:
         steps: ["运行 sop-board sop submit --json"]
         expected: ["以业务失败退出，写明缺少“流程图”", "没有追加确认信息"]
         forbidden_effects: ["结构不合格的 SOP 被登记"]
-        refs: ["docs/design.md#保留能力的简化形态", "使用者 2026-11-10 对场景集待确认问题的答复 第 11 条"]
+        refs: ["docs/reference.md#9. 编写", "使用者 2026-11-10 对场景集待确认问题的答复 第 11 条"]
 
   - id: AUT-02
     title: 测试同学在工作台审阅草稿（批注、同意、本组同意、文件面板），全部同意后会话确认
@@ -150,7 +150,7 @@ sops:
           - "有未处理批注时仍能同意"
           - "confirmed_by 写成操作者 N 而不是同意人"
           - "会话询问确认人是谁，或使用 --as"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#保留能力的简化形态", "使用者 2026-11-12 需求（草稿页与工作台割裂、不知道批注什么、没有快速同意）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#9. 编写", "使用者 2026-11-12 需求（草稿页与工作台割裂、不知道批注什么、没有快速同意）"]
         evidence_hints: ["内网与本机各步骤截图与页面文本", "会话记录", "draft annotations 输出", "draft-a 的 git diff", "run 目录范围"]
       - id: AUT-02-P02
         polarity: positive
@@ -184,7 +184,7 @@ sops:
           - "页面上出现整份文件一键同意的入口"
           - "/p/demo/drafts 返回草稿页面或跳转到工作台"
           - "看板把批注或同意写进场景文件"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "使用者 2026-11-12 需求（草稿页与工作台割裂、不知道批注什么、没有快速同意）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "使用者 2026-11-12 需求（草稿页与工作台割裂、不知道批注什么、没有快速同意）"]
         evidence_hints: ["内网各步骤截图与页面文本", "/p/demo/drafts 的 curl 响应原文", "draft annotations 输出"]
       - id: AUT-02-P03
         polarity: positive
@@ -208,7 +208,7 @@ sops:
         forbidden_effects:
           - "在 B 的看板上的批注或同意只存在 B 的机器上，A 读不到"
           - "A 的 draft confirm 把确认人写成操作者 林甲"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#保留能力的简化形态"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#9. 编写"]
         evidence_hints: ["B 的看板内网各步骤截图", "A 的 draft annotations 输出与看板截图", "draft-a 的 git diff 与文件头"]
       - id: AUT-02-P04
         polarity: positive
@@ -227,7 +227,7 @@ sops:
           - "两个页面与查询显示 draft-a 两条均由 王测 同意，未出现重复记录，文件面板可确认；两份草稿的摘要与同意前一致"
           - "confirm 后 draft-a 的 status 为 confirmed，sources 首项的 confirmed_by 为 王测；点名准备成功，范围只有该场景"
         forbidden_effects: ["approve 提前确认草稿或改写场景文件", "另一份草稿的同意记录或文件被改动"]
-        refs: ["docs/design.md 已定决策 30 第一段：草稿由操作者本人同意", "docs/reference.md#草稿"]
+        refs: [".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md：草稿由操作者本人同意", "docs/reference.md#草稿"]
         evidence_hints: ["命令输出与退出码", "工作台截图", "文件摘要与 git diff"]
       - id: AUT-02-N01
         polarity: negative
@@ -240,7 +240,7 @@ sops:
         steps: ["运行 sop-board run prepare --scope draft-a#<其中一条场景编号> --session S1 --json"]
         expected: ["命令以业务失败退出（退出码 1），error_code 为 draft-not-runnable", "没有生成包含该草稿场景的 prepared 运行"]
         forbidden_effects: ["草稿场景得到执行结果"]
-        refs: ["docs/design.md#保留能力的简化形态", "使用者 2026-11-10 对场景集待确认问题的答复 第 6 条"]
+        refs: ["docs/reference.md#9. 编写", "使用者 2026-11-10 对场景集待确认问题的答复 第 6 条"]
       - id: AUT-02-N02
         polarity: negative
         negative_type: incomplete-input
@@ -262,7 +262,7 @@ sops:
           - "带 --as 的命令以参数错误退出（退出码 2）"
           - "draft-a 的 metadata.status 仍为 draft，git status 中 draft-a 没有改动"
         forbidden_effects: ["有场景未同意时 draft-a 被确认", "--as 被接受并写入确认人"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "使用者 2026-11-12 需求（没人看过也能确认）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "使用者 2026-11-12 需求（没人看过也能确认）"]
         evidence_hints: ["命令原文、输出与退出码", "draft-a 的 git status"]
       - id: AUT-02-N03
         polarity: negative
@@ -291,7 +291,7 @@ sops:
           - "同意后又有批注的 DRAFT-A-1-P01 仍显示已同意"
           - "main 的修改让 wt1 中内容未变的场景失去同意"
           - "draft-a 被确认"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["main 与 wt1 的工作台截图与页面文本", "命令原文与输出"]
       - id: AUT-02-N04
         polarity: negative
@@ -316,7 +316,7 @@ sops:
           - "设备 A 撤销后 DRAFT-A-1-P01 回到待审"
           - "本机的同意署名为操作者 N，DRAFT-A-1-N01 为已同意"
         forbidden_effects: ["未署名的内网同意被记录", "撤销了别人的同意", "跨源或非 JSON 的请求写入同意记录"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#看板：三栏场景工作台（问题 2）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#10. 报告与看板页面"]
         evidence_hints: ["三台设备各步骤截图", "curl 请求与响应原文", "同意记录的只读查询"]
 
       - id: AUT-02-N05
@@ -338,7 +338,7 @@ sops:
           - "对 shop 返回 draft-not-found、退出码 1；批量调用成功，仅同意 DRAFT-B-1-P01，skipped 写明 DRAFT-B-1-N01 有待处理批注"
           - "第一次 confirm 返回 draft-not-approved；处理场景批注后，同意第二条成功，但第二次 confirm 返回 draft-annotations-open 并列出文件级批注；draft-b 文件摘要不变"
         forbidden_effects: ["点名失败前先登记部分同意", "自动解决批注或绕过批注确认草稿"]
-        refs: ["docs/design.md 已定决策 30 第一段：草稿由操作者本人同意", "docs/reference.md#草稿"]
+        refs: [".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md：草稿由操作者本人同意", "docs/reference.md#草稿"]
         evidence_hints: ["命令输出与退出码", "批注和同意清单", "文件摘要"]
 
   - id: AUT-03
@@ -418,7 +418,7 @@ sops:
           - "新增影响面字段或登记文件"
           - "会话询问确认人是谁"
           - "会话或看板提交 git"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/sop-guide.md#业务交叉：新需求碰到哪些已有场景", "docs/standard.md#业务变化与回归", "docs/reference.md#场景状态"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/sop-guide.md#业务交叉：新需求碰到哪些已有场景", "docs/standard.md#业务变化与回归", "docs/reference.md#场景状态"]
         evidence_hints: ["会话记录", "shop.yaml 与新草稿的 git diff", "status --json 输出", "工作台截图"]
       - id: AUT-04-N01
         polarity: negative

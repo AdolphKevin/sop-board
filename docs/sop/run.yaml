@@ -1,70 +1,71 @@
 # v10 现行场景：运行的准备与提交、代码改动不改变场景状态、独立性三类、run launch 启动器
-# 预期依据：docs/design.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
-#   版本 2 由未参与实现的审核方按 docs/design.md 已定决策 18（使用者 2026-11-11 决定）修订：RUN-02 由“产品变化后按影响判定保留通过”改为“代码改动不改变场景状态”，
+# 预期依据：.tw/decisions/2026-11-10-v10-rewrite.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
+#   版本 2 由未参与实现的审核方按 .tw/decisions/2026-11-11-business-driven-acceptance-scope.md（使用者 2026-11-11 决定）修订：RUN-02 由“产品变化后按影响判定保留通过”改为“代码改动不改变场景状态”，
 #   新增 RUN-02-P02（执行期间的改动只作版本记录）与 RUN-02-N02（kept 不再接受）。
 # 共用前置：演示项目同 setup.yaml 文件头（项目 demo，数据目录 $D，场景 shop#X/A/B/W，shop#X 被预埋缺陷打败）；
 #   看板已以 sop-board serve demo --data $D --lan 启动；port_step 为 100，已有检出 wt1。
 #   “执行者”指按 run 目录提示词经演示项目真实入口执行场景、写出结果的会话或测试者。
-#   版本 3 由未参与实现的审核方按 docs/design.md 已定决策 22（使用者 2026-11-12 决定）修订：新增 RUN-05（未执行与受阻按性质划分、故障场景用 env stop 模拟并自动恢复）。
+#   版本 3 由未参与实现的审核方按 .tw/decisions/2026-11-12-environment-by-product.md（使用者 2026-11-12 决定）修订：新增 RUN-05（未执行与受阻按性质划分、故障场景用 env stop 模拟并自动恢复）。
 #   RUN-05 中的“库存演示项目”“只搭商城”与 stock#K、stock#S 见 environment.yaml 文件头。
-#   版本 4 由未参与实现的审核方按 docs/design.md 已定决策 21（使用者 2026-11-12 决定）修订：RUN-01 的“按检出隔离”改为按分支归属；
+#   版本 4 由未参与实现的审核方按 .tw/decisions/2026-11-12-shared-acceptance-records.md（使用者 2026-11-12 决定）修订：RUN-01 的“按检出隔离”改为按分支归属；
 #   新增 RUN-03-P02、RUN-03-N02（--implemented-by）与 RUN-06（共享库中断后重新提交只登记一次）。“双机项目”见 setup.yaml 文件头。
-#   版本 5 由未参与实现的审核方按 docs/design.md 已定决策 23（使用者 2026-11-12 需求）修订：新增 RUN-07（分步实现时按情况决定验收时机、如实标注、统一验收的范围）。
-#   版本 6 由未参与实现的审核方按2026-11-13 真实会话独立验收的发现修订（docs/design.md#独立性（取代交接仪式） 的“范围核对与启动结果”）：
+#   版本 5 由未参与实现的审核方按 .tw/decisions/2026-11-12-acceptance-timing-by-situation.md（使用者 2026-11-12 需求）修订：新增 RUN-07（分步实现时按情况决定验收时机、如实标注、统一验收的范围）。
+#   版本 6 由未参与实现的审核方按2026-11-13 真实会话独立验收的发现修订（docs/reference.md#独立性 的“范围核对与启动结果”）：
 #   新增 RUN-04-N02（范围不合格时 run launch 直接拒绝、不启动会话；场景所在文件不合格返回 scenario-file-invalid）与 RUN-04-N03（启动的会话没有产生运行）；
 #   按使用者 2026-11-13 决定新增 RUN-04-N04（启动的会话准备了运行却没提交就退出）。
-#   版本 7 按 docs/design.md 已定决策 28（使用者 2026-11-13 决定）修订，由起草该决策的会话在实现前写成：取消“同一检出同时只能有一个 prepared 的运行”，
-#   改为按身份分开的多个运行（新增 RUN-01-P02，RUN-01-N01 改为 scenario-in-run 与 pending 跳过别的运行里的场景）。merchant2 见 browser.yaml 文件头。
-#   版本 8 按决策 28 统一验收（2026-11-13）的结果、经使用者当日确认修订：RUN-01-N01 原起点让 R1 租下全部身份，wt1 再要身份必然 browser-busy，#   与“身份租约整机独占”矛盾；改为 R1 带 --identity merchant、wt1 带 --identity merchant2，预期不变。
-#   版本 9 按 docs/design.md 已定决策 29（使用者 2026-11-14 决定）修订，由起草该决策的会话在实现前写成：新增 RUN-01-P03（同一会话重复准备返回同一个运行）、
+#   版本 7 按 .tw/decisions/2026-11-13-one-environment-per-machine.md（使用者 2026-11-13 决定）修订，由起草该决策的会话在实现前写成：取消“同一检出同时只能有一个 prepared 的运行”，
+#   改为按身份分开的多个运行（新增 RUN-01-P02，RUN-01-N01 改为 scenario-in-run 与 pending 跳过别的运行里的场景）。merchant2 见 docs/verification.md。
+#   版本 8 按.tw/decisions/2026-11-13-one-environment-per-machine.md 统一验收（2026-11-13）的结果、经使用者当日确认修订：RUN-01-N01 原起点让 R1 租下全部身份，wt1 再要身份必然 browser-busy，#   与“身份租约整机独占”矛盾；改为 R1 带 --identity merchant、wt1 带 --identity merchant2，预期不变。
+#   版本 9 按 .tw/decisions/2026-11-14-unattended-hardening.md（使用者 2026-11-14 决定）修订，由起草该决策的会话在实现前写成：新增 RUN-01-P03（同一会话重复准备返回同一个运行）、
 #   RUN-01-N02（范围超出自己的运行）、RUN-04-N05（会话异常退出后接续）、RUN-04-N06（接续也异常退出后收尾）、RUN-05-N03（入口整体不可用时中止本轮）
 #   与 RUN-08（修复中途不开始新的一轮）；RUN-01-N01 的报错写明准备运行的会话；RUN-04-N04 由“看板不替它放弃”改为看板自动放弃并登记待人处理，仍不自动提交。
-#   版本 10 按决策 29 独立验收（2026-11-14）的发现修订：RUN-08-P02 的起点原来是环境在运行，第 1 步不需要启动环境，“修复没改文件时不拦”不论实现对错都会通过；
+#   版本 10 按.tw/decisions/2026-11-14-unattended-hardening.md 独立验收（2026-11-14）的发现修订：RUN-08-P02 的起点原来是环境在运行，第 1 步不需要启动环境，“修复没改文件时不拦”不论实现对错都会通过；
 #   改为起点环境没有运行，第 1 步必须启动环境。
-#   版本 11 由未参与实现的审核方按 docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）修订：RUN-01-P04 覆盖自动范围排除处置与点名执行；RUN-04 核对单次代理选择；RUN-06-P01 核对提交和等待的保留意见。
+#   版本 11 由未参与实现的审核方按 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）修订：RUN-01-P04 覆盖自动范围排除处置与点名执行；RUN-04 核对单次代理选择；RUN-06-P01 核对提交和等待的保留意见。
 
-#   版本 12 由未参与实现的审核方按 docs/design.md 已定决策 30 第二段（使用者 2026-11-18 决定）修订：核对入口预检、原因类别与卡住范围、逐条登记、续跑与收尾、执行进度与本机统计；通过与失败登记后固定，暂记裁决提交才登记并可推动续跑；补验放弃与启动停止参数。RUN-04-N08（首个会话在首次裁决前异常退出时接续一次）由协调方补写，对应的续跑判断也由协调方修改，这一条的验收须由未参与的执行者完成。
+#   版本 12 由未参与实现的审核方按 .tw/decisions/2026-11-18-board-held-scenario-conditions.md（使用者 2026-11-18 决定）修订：核对入口预检、原因类别与卡住范围、逐条登记、续跑与收尾、执行进度与本机统计；通过与失败登记后固定，暂记裁决提交才登记并可推动续跑；补验放弃与启动停止参数。RUN-04-N08（首个会话在首次裁决前异常退出时接续一次）由协调方补写，对应的续跑判断也由协调方修改，这一条的验收须由未参与的执行者完成。
+#   版本 13 按 .tw/decisions/2026-12-01-primary-value-environments-and-facts.md（使用者 2026-12-01 决定）删除随.tw/decisions/2026-11-26-ego-identity-browser.md、.tw/decisions/2026-12-01-primary-value-environments-and-facts.md 过期或受影响的场景：RUN-01-P01、RUN-01-P02、RUN-02-N01、RUN-02-N02、RUN-02-P01、RUN-02-P02、RUN-07-N01、RUN-07-P01、RUN-08-N01、RUN-08-P01、RUN-08-P02；其余场景待按新设计重写。
 
 metadata:
   requirement: "sop-board v10：会话经 CLI 准备并提交运行，结果按指纹登记，记录取证时的快照、产出机器、检出与分支；代码改动不改变场景状态，执行期间的改动只作版本记录；独立性分独立验收、实现者自检、未声明三类；run launch 由守护进程启动新会话作为独立执行；本机暂时不具备条件的场景记未执行、不改变状态，意外故障记受阻；需要依赖故障的场景用 env stop 模拟，提交时自动恢复；跨机器验收用 --implemented-by 声明实现者；共享库中断后重新提交只登记一次；分几步实现时，会话按情况决定每一步何时验收并如实标注，统一验收时把被后续步骤重做的已通过场景明确列入；同一检出可以有多个 prepared 的运行，按身份分开，pending 不重复取别的运行里的场景；同一会话重复准备返回同一个运行；准备时探测入口；受阻与未执行分类并按条件转待人处理；通过与失败立即登记，受阻、跳过与未执行暂记至提交；会话有进展且有余项时续跑，一次启动最多三个会话；自动收尾保留已登记结论，列出本机暂记的场景及原因；进度、超时与用时可查；另一会话的修复已改动代码而未提交时不开始新的一轮；入口整体不可用连续挡住两条场景时执行会话中止本轮"
-  version: 12
+  version: 13
   owner: "blur.yin"
   status: confirmed
   sources:
-    - ref: "docs/design.md"
+    - ref: ".tw/decisions/2026-11-10-v10-rewrite.md"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
     - ref: "使用者 2026-11-10 对场景集待确认问题的答复"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 18：验收范围由业务变化决定（代码改动不改变场景状态，删除保留通过与守护通过，守护是回归网）"
+    - ref: ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md：验收范围由业务变化决定（代码改动不改变场景状态，删除保留通过与守护通过，守护是回归网）"
       version: "2026-11-11"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 22：环境按产品来（未执行与受阻的分界、故障模拟与自动恢复）"
+    - ref: ".tw/decisions/2026-11-12-environment-by-product.md：环境按产品来（未执行与受阻的分界、故障模拟与自动恢复）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 21：多人共享验收记录（结论按分支归属、跨机器的独立性、提交可重试）"
+    - ref: ".tw/decisions/2026-11-12-shared-acceptance-records.md：多人共享验收记录（结论按分支归属、跨机器的独立性、提交可重试）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 23：验收时机按情况决定"
+    - ref: ".tw/decisions/2026-11-12-acceptance-timing-by-situation.md：验收时机按情况决定"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 28：一台机器一套环境，多个 Agent 轮流和并行使用（同一环境里按身份并行多个运行）"
+    - ref: ".tw/decisions/2026-11-13-one-environment-per-machine.md：一台机器一套环境，多个 Agent 轮流和并行使用（同一环境里按身份并行多个运行）"
       version: "2026-11-13"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 29：无人值守加固（重复准备、启动接续与收尾、修复中途不开始新的一轮、入口不可用时中止本轮）"
+    - ref: ".tw/decisions/2026-11-14-unattended-hardening.md：无人值守加固（重复准备、启动接续与收尾、修复中途不开始新的一轮、入口不可用时中止本轮）"
       version: "2026-11-14"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）"
+    - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第一段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
-    - ref: "docs/design.md 已定决策 30 第二段：A 不空转、B 执行可见"
+    - ref: ".tw/decisions/2026-11-18-board-held-scenario-conditions.md：A 不空转、B 执行可见"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第二段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-board-held-scenario-conditions.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
   tags: ["run", "snapshot", "independence", "launcher", "not-executed", "fault", "parallel", "unattended"]
@@ -80,58 +81,6 @@ sops:
       - "--scope pending 展开时跳过本检出其他 prepared 运行里的场景；明确指定的场景已在别的 prepared 运行里时返回 scenario-in-run，写明是哪个运行"
       - "同一会话对同一检出再次准备、范围是它已准备的运行的子集时，返回那个运行（resumed: true），不新建运行、不重新取身份、不重启环境；范围超出时返回 scenario-in-run，写明是本会话自己的运行与两条出路"
     scenarios:
-      - id: RUN-01-P01
-        polarity: positive
-        title: 首次执行全部未执行场景，失败与通过各自登记
-        actor: 执行会话
-        priority: P0
-        verify: cli
-        initial_state: ["main 上 shop 的场景都是未执行", "draft-a（metadata.status: draft）在仓库中", "隔离配置 scenario_timeout 为 2 秒"]
-        steps:
-          - "在 main 运行 sop-board run prepare --scope pending --session S1，查看 runs/<编号>/ 目录"
-          - "载入 run.env；run begin shop#A，重复一次。等待超过 2 秒，运行 env status 和 fixtures run seed-order --param order_id=<本轮唯一订单号> --param paid=99 --param days=3，在 run wait --run <编号> --timeout 1 查看进度"
-          - "经真实入口做 shop#A 并写证据；用 run verdict shop#A --implementer I1 登记。查看工作台、run wait --run <编号> --timeout 1 与 env status"
-          - "执行其余场景。每条从真实入口留证，写完整行；其他逐条裁决，最后执行 shop#B 并留给 run submit 补登"
-          - "运行 sop-board run submit --run <编号> --implementer I1"
-          - "运行 sop-board status --json，在工作台查看 shop#X 与 shop#A，在 main 运行 git status；另用未设上限的隔离项目准备一次运行，查看 brief 的缺省止损"
-        expected:
-          - "run 目录中的范围包含 shop 的全部场景，不含 draft-a 的场景，并记录产品快照"
-          - "提交后 shop#X 为失败、shop#A 与 shop#B 为通过，结果带指纹与快照，证据可在工作台打开"
-          - "重复 begin 保留 shop#A 的开始时间；在裁决前 run wait 退出 3，进度 total=4、adjudicated=0、current=shop#A，开始、最近活动时刻可见。env 和 fixtures 的输出均有该场景的超时提醒，会话仍在执行"
-          - "裁决 shop#A 时仍提醒超时；提交前工作台已显示通过及证据，运行保持 prepared，进度为已裁决 1、pass=1，当前场景与开始时刻为空；随后 env status 不再提醒 shop#A。未配置时 brief 的上限为 900 秒"
-          - "运行状态变为 submitted，进度为已裁决 4；shop#B 补登一次"
-          - "git status 无任何由看板产生的改动"
-        forbidden_effects: ["看板改写场景文件", "登记范围以外的场景结果", "草稿场景进入执行"]
-        refs: ["docs/design.md#核心概念（只有这些）", "docs/design.md#保留能力的简化形态"]
-        evidence_hints: ["run 目录清单", "submit 输出", "results 表只读查询"]
-      - id: RUN-01-P02
-        polarity: positive
-        title: 两个会话在同一检出分开身份同时执行，pending 不重复取场景；另一检出用第二个身份并行
-        actor: 执行会话
-        priority: P0
-        verify: cli
-        initial_state:
-          - "演示项目 web 入口声明了 merchant 与 merchant2 两个合成测试账号；main 与 wt1 的环境都在运行"
-          - "main 与 wt1 上 shop 的场景都是未执行；没有 prepared 的运行"
-        steps:
-          - "在 main 运行 sop-board run prepare --scope shop#W --identity merchant --session S1，得到运行 R1，读取 run.env"
-          - "在 main 运行 sop-board run prepare --scope pending --session S2，得到运行 R2，查看 pending.json"
-          - "在 wt1 运行 sop-board run prepare --scope shop#W --session S3 --json（不写 --identity）"
-          - "在 wt1 运行 sop-board run prepare --scope shop#W --identity merchant2 --session S3，得到运行 R3，读取 run.env；用 ps 查看 CfT 进程"
-          - "三位执行者同时执行各自范围内的场景，分别 run submit；在 main 与 wt1 运行 sop-board status --json"
-        expected:
-          - "R1 的 run.env 中 PW_IDENTITIES 只有 merchant"
-          - "R2 的范围是 shop#X、shop#A、shop#B，不含 shop#W；R2 不持有任何浏览器租约"
-          - "第 3 步以业务失败退出（退出码 1），错误为 browser-busy，写明 merchant 正被 main 的运行 R1 持有"
-          - "R3 的 run.env 中 PW_IDENTITIES 只有 merchant2，endpoint 指向 merchant2 自己的浏览器，与 merchant 的浏览器不是同一个进程"
-          - "三个运行都提交成功：main 的 shop#W 来自 R1，shop#X、shop#A、shop#B 来自 R2；wt1 的 shop#W 来自 R3"
-        forbidden_effects:
-          - "两个运行同时持有同一个身份"
-          - "同一个场景同时出现在 R1 与 R2 的范围里"
-          - "一个运行的提交覆盖或作废另一个运行"
-          - "R3 的 run.env 列出 merchant"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#浏览器代理（问题 5、6）", "docs/reference.md#5. 运行"]
-        evidence_hints: ["三份运行目录的 pending.json、run.env（凭据脱敏）与 identities.json", "第 3 步的输出", "ps 输出", "两边的 status --json"]
       - id: RUN-01-P03
         polarity: positive
         title: 同一会话重复 run prepare 返回同一个运行，不新建运行、不重新取身份
@@ -152,7 +101,7 @@ sops:
           - "merchant 的持有者始终是 R1；环境的启动时间不变"
           - "提交成功，shop#A、shop#W 各登记一条结果"
         forbidden_effects: ["返回 scenario-in-run 或 nothing-to-run", "新建第二个运行或第二个运行目录", "重启环境或重新取得身份租约"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#5. 运行"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#5. 运行"]
         evidence_hints: ["四次准备的输出", "本机运行记录只读查询", "运行目录清单与修改时间", "browser status 与 env status 输出", "submit 输出"]
       - id: RUN-01-N01
         polarity: negative
@@ -172,7 +121,7 @@ sops:
           - "R1 仍为 prepared，范围与快照不变；main 没有新建运行"
           - "wt1 的 run prepare 成功"
         forbidden_effects: ["覆盖或作废 R1", "同一个场景同时出现在 main 的两个运行里", "wt1 被 main 的运行阻挡"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#数据库表", "使用者 2026-11-10 对场景集待确认问题的答复 第 6 条"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#数据库表", "使用者 2026-11-10 对场景集待确认问题的答复 第 6 条"]
       - id: RUN-01-N02
         polarity: negative
         negative_type: concurrency
@@ -188,7 +137,7 @@ sops:
           - "以业务失败退出（退出码 1），error_code 为 scenario-in-run：写明 shop#A 在本会话自己准备的运行 R1 里，并给出两条出路（继续执行并 run submit，或 run abandon --run R1 后重新准备）"
           - "R1 仍为 prepared，范围不变；没有新建运行"
         forbidden_effects: ["把 R1 的范围扩大到 shop#B", "为 shop#B 另建一个运行", "作废或放弃 R1"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#5. 运行"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#5. 运行"]
 
       - id: RUN-01-P04
         polarity: positive
@@ -207,101 +156,8 @@ sops:
           - "点名准备的范围只有 shop#B，输出和 brief.md 标出由人验收及“测试同学核对退款流水”"
           - "shop#B 登记为通过，disposed 仍有 shop#B（human/pass）和 shop#X（shelved/not-run），两项计数各为 1，total 为准备前的总场景数"
         forbidden_effects: ["自动范围包含 shop#B 或 shop#X", "点名执行取消处置，或把已通过的 shop#B 并入普通通过计数"]
-        refs: ["docs/design.md 已定决策 30 第一段：处置", "docs/reference.md#处置", "docs/reference.md#准备"]
+        refs: [".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md：处置", "docs/reference.md#处置", "docs/reference.md#准备"]
         evidence_hints: ["两次自动和一次点名准备的输出、范围文件与 brief.md", "退款接口响应", "提交和状态输出"]
-
-  - id: RUN-02
-    title: 代码改动不改变场景状态
-    actor: 执行会话
-    entry: "sop-board status [--json]、run prepare --scope pending、run submit，工作台详情与历史"
-    must:
-      - "哪些场景需要执行由场景内容（指纹）决定：场景内容没变、最新结果为通过的场景，在产品代码提交或未提交改动后仍为通过，不进入 pending 范围"
-      - "产品快照只记录每条结果取证时的代码版本；快照变化时 run prepare 照旧重启环境"
-      - "执行期间变化的路径记在结果的 product_changed 上，只作版本记录，不影响状态、独立性、待沉淀与待人工复核"
-      - "每个范围内场景都经真实入口实际执行；results.jsonl 的表外字段（包括 kept）不合格"
-      - "运行中途场景文件被改时，只作废指纹变化的场景"
-    scenarios:
-      - id: RUN-02-P01
-        polarity: positive
-        title: 提交与未提交的代码改动后，已通过场景保持通过，pending 只含失败场景，run prepare 重启环境
-        actor: 执行会话
-        priority: P0
-        verify: cli
-        initial_state:
-          - "main 上 shop#A、shop#B、shop#W 各有一条 Agent 独立验收通过（执行者 T1、实现者 I1），shop#X 为失败；没有守护，也没有人工标注"
-          - "main 环境在运行，记录其进程号；运行 sop-board status --json，记录快照、counts、review_queue 与 distill_queue"
-        steps:
-          - "在 lib 的 refundlib/__init__.py 末尾加一行注释并提交；在 app 的 shop/server.py 末尾加一行注释，不提交"
-          - "运行 sop-board status --json，在工作台查看 shop#A 与 shop#W 的状态、原因与徽标"
-          - "运行 sop-board run prepare --scope pending --session S2，记录环境进程号，查看 run 目录的文件清单、pending.json 与 prompt.md"
-        expected:
-          - "status --json 的快照与改动前不同；counts、review_queue 与 distill_queue 与改动前相同；queues.retest 为空"
-          - "shop#A、shop#B、shop#W 仍为通过，各自仍带“待人工复核”与“待沉淀”；状态原因中没有“产品已变化”“守护未覆盖”一类表述"
-          - "run prepare 重启了环境（进程号变化）"
-          - "pending.json 的范围只有 shop#X，原因为 failed；不含 shop#A、shop#B、shop#W"
-          - "run 目录中没有 previous-results.json、changes.json，prompt.md 中没有影响判定、保留通过或 impact.json 的要求"
-        forbidden_effects:
-          - "代码改动使 shop#A、shop#B 或 shop#W 转为待复测，或失去“待人工复核”“待沉淀”"
-          - "内容未变的已通过场景进入 pending 范围"
-          - "run 目录出现 previous-results.json 或 changes.json，或要求写 impact.json"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#场景状态（按检出推导，不存储）", "docs/reference.md#场景状态", "docs/reference.md#5. 运行", "docs/standard.md#业务变化与回归"]
-        evidence_hints: ["改动前后的 status --json 输出", "git log 与 git status", "环境进程号记录", "run 目录清单、pending.json 与 prompt.md"]
-      - id: RUN-02-P02
-        polarity: positive
-        title: 执行期间产品有变化的通过照常是独立通过，变化的路径只作版本记录
-        actor: 执行会话
-        priority: P1
-        verify: cli
-        initial_state: ["main 上 shop#B 未执行", "main 没有 prepared 运行", "运行 sop-board status --json，记录 review、distill 与 stats 中复核覆盖的分母"]
-        steps:
-          - "运行 sop-board run prepare --scope shop#B --session T1"
-          - "执行者经演示项目入口执行 shop#B；执行期间在 lib 的 refundlib/__init__.py 末尾加一行注释并提交"
-          - "执行者按实际结果写出 shop#B 的通过结果与证据，运行 sop-board run submit --run <编号> --implementer I1"
-          - "运行 sop-board status --json，GET /api/board，在工作台查看 shop#B 的状态、徽标与历史；只读查询 results 表中这条结果"
-        expected:
-          - "submit 输出的 product_changed 列出 lib 的 refundlib/__init__.py，independence 为独立验收"
-          - "results 表中这条结果的 product_changed 记有该路径，快照为 run prepare 时的快照"
-          - "shop#B 为通过，带“待沉淀”与“待人工复核”；历史中这条结果的独立性为独立验收"
-          - "status --json 的 review 与 distill 各比执行前多 1，review_queue 与 distill_queue 包含 shop#B；/api/board 中 stats.agent_review_coverage 的 denominator 比执行前多 1"
-        forbidden_effects: ["shop#B 显示为待复测", "这条通过不计为独立通过，或不进入待沉淀、待人工复核与确认率样本"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#场景状态", "docs/reference.md#5. 运行", "docs/reference.md#10. 报告与看板页面"]
-        evidence_hints: ["执行期间的 git log", "submit 输出", "status --json 与 /api/board 前后对照", "results 表只读查询"]
-      - id: RUN-02-N01
-        polarity: negative
-        negative_type: stale-input
-        title: 运行中途改了一条场景，只作废这一条
-        actor: 执行会话
-        priority: P1
-        verify: cli
-        initial_state: ["main 已 run prepare，范围为 shop#A 与 shop#B"]
-        steps:
-          - "执行者经演示入口执行 shop#A 与 shop#B，分别保留实测证据，先裁决 shop#B"
-          - "把场景文件中 shop#A 的一条 expected 改写并保存，写入 shop#A 原指纹的实测结果，运行 run verdict shop#A，再 run submit"
-          - "运行 sop-board status --json 并查看证据历史"
-        expected:
-          - "shop#B 在提交前已经登记，提交后保持原结果编号和证据"
-          - "shop#A 的 run verdict 将其列为 voided，未登记结果；提交输出仍列出它因指纹变化被作废"
-          - "shop#A 按新指纹显示为未执行"
-        forbidden_effects: ["shop#A 的结果被登记到新指纹上", "整轮运行被作废"]
-        refs: ["docs/design.md#实施阶段（同一分支，每个阶段结束时包都能导入，CLI 可用）", "docs/design.md#核心概念（只有这些）"]
-      - id: RUN-02-N02
-        polarity: negative
-        negative_type: invalid-input
-        title: 结果行声明保留旧通过（kept）时提交被拒绝，不复制旧证据
-        actor: 执行会话
-        priority: P1
-        verify: cli
-        initial_state: ["main 上 shop#A 有一条带证据的独立通过", "main 已运行 sop-board run prepare --scope shop#A shop#B --session S3，得到运行 R"]
-        steps:
-          - "执行者经演示项目入口实际执行 shop#B 并写出通过结果与证据；shop#A 不执行，写一行 {\"scenario\": \"shop#A\", \"status\": \"pass\", \"kept\": true, \"actual\": \"沿用上次通过\", \"executed_at\": <当前时间>, \"evidence\": [], \"note\": \"改动不影响退款接口\"}"
-          - "运行 sop-board run submit --run R --json"
-          - "只读查询 results 表中运行 R 的结果与带 reused_from 的行"
-        expected:
-          - "submit 以业务失败退出（退出码 1），problems 指出 shop#A 一行的 kept 是不接受的字段"
-          - "本次提交不登记任何结果：results 表中没有运行 R 的结果（shop#A 与 shop#B 都没有），也没有新增带 reused_from 的行；运行 R 仍为 prepared"
-        forbidden_effects: ["shop#A 不经实际执行就登记为通过", "复制 shop#A 此前的证据作为本运行的证据"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#5. 运行"]
-        evidence_hints: ["results.jsonl 原文", "submit 输出", "results 表只读查询"]
 
   - id: RUN-03
     title: 独立性按执行者与实现者分三类
@@ -329,7 +185,7 @@ sops:
           - "第二次为实现者自检，第三次为未声明"
           - "独立性只出现在各场景的历史中"
         forbidden_effects: ["未声明计为独立验收", "独立性显示在历史以外的位置"]
-        refs: ["docs/design.md#独立性（取代交接仪式）", "docs/design.md#看板：三栏场景工作台（问题 2）"]
+        refs: ["docs/reference.md#独立性", "docs/reference.md#10. 报告与看板页面"]
       - id: RUN-03-N01
         polarity: negative
         negative_type: incomplete-input
@@ -341,7 +197,7 @@ sops:
         steps: ["运行 sop-board run prepare --scope shop#A --json（不带 --session）"]
         expected: ["命令失败并要求提供 --session", "没有新建运行"]
         forbidden_effects: ["以空执行者或占位名创建运行"]
-        refs: ["docs/design.md#独立性（取代交接仪式）"]
+        refs: ["docs/reference.md#独立性"]
 
       - id: RUN-03-P02
         polarity: positive
@@ -360,7 +216,7 @@ sops:
           - "两边的看板 shop#B 都为通过，带“待沉淀”与“待人工复核”；历史写明产出机器为 B 的机器、实现者为 林甲、独立性为独立验收"
           - "两边 status --json 的 distill_queue 与 review_queue 都包含 shop#B"
         forbidden_effects: ["这条通过记为未声明或实现者自检", "只在 B 的看板上算独立通过"]
-        refs: ["docs/design.md#独立性（取代交接仪式）", "docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: ["docs/reference.md#独立性", ".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["submit 输出", "两边 shop#B 历史截图", "两边的 status --json"]
       - id: RUN-03-N02
         polarity: negative
@@ -380,7 +236,7 @@ sops:
           - "第二条命令以参数错误退出（退出码 2），说明两个参数只能给一个"
           - "运行 R 仍为 prepared，shop#B 没有登记结果"
         forbidden_effects: ["把操作者相同的提交记为独立验收", "参数被拒绝后仍登记了结果"]
-        refs: ["docs/design.md#独立性（取代交接仪式）"]
+        refs: ["docs/reference.md#独立性"]
 
   - id: RUN-04
     title: run launch 启动独立执行会话
@@ -414,7 +270,7 @@ sops:
           - "第二次仍用配置的 claude 与 medium，两个命令的 attempts 和对应文件一致，配置摘要与启动前相同"
           - "两次统计分别显示 codex/M 与 claude（未显式传模型时 null），各有 1 个会话、0 次续跑、范围 2、通过 1、失败 1，各场景耗时等于记录的裁决时刻减开始时刻；合计通过 2、失败 2，按明天筛选为零"
         forbidden_effects: ["协调会话自己写结果或修改执行会话的结果", "生成 handoff 交接文件", "执行会话沿用协调会话的会话编号", "把 shop#B 或 shop#W 纳入自动启动，或把一次指定的代理配置写回项目"]
-        refs: ["docs/design.md#独立性（取代交接仪式）", "docs/design.md#进程与入口", "docs/design.md#验证"]
+        refs: ["docs/reference.md#独立性", "docs/reference.md#3. 守护进程与访问范围", "docs/verification.md"]
         evidence_hints: ["协调会话记录", "启动日志", "launches 表只读查询", "工作台历史截图"]
       - id: RUN-04-N01
         polarity: negative
@@ -429,7 +285,7 @@ sops:
           - "main 的两次请求都被拒绝，error_code 为 launch-running，写明运行中的 L1；launch status 只显示 L1"
           - "wt1 的启动成功"
         forbidden_effects: ["main 同时运行两个无头会话", "结束或替换 L1"]
-        refs: ["docs/design.md#进程与入口", "docs/reference.md#数据库表", "使用者 2026-11-10 对场景集待确认问题的答复 第 6 条"]
+        refs: ["docs/reference.md#3. 守护进程与访问范围", "docs/reference.md#数据库表", "使用者 2026-11-10 对场景集待确认问题的答复 第 6 条"]
       - id: RUN-04-N02
         polarity: negative
         negative_type: invalid-input
@@ -456,7 +312,7 @@ sops:
           - "被拒绝的 run launch 都没有启动会话：launches 表行数不变，launch status 没有新记录，没有新的 claude 或 codex 进程"
           - "--scope pending 的 run prepare 成功，范围是合格文件中的待执行场景；输出与运行目录说明列出未纳入的 broken.yaml 及其问题"
         forbidden_effects: ["先启动无头会话、到会话里才发现范围不合格", "把不合格文件中的场景报成 scenario-not-found"]
-        refs: ["docs/design.md#独立性（取代交接仪式）"]
+        refs: ["docs/reference.md#独立性"]
       - id: RUN-04-N03
         polarity: negative
         negative_type: interrupted
@@ -476,7 +332,7 @@ sops:
           - "launch status 中 L 标为未产生运行，附启动日志末尾"
           - "shop#A 没有新增结果，状态不变"
         forbidden_effects: ["L 显示为正常结束且没有任何提示", "run wait 以成功返回"]
-        refs: ["docs/design.md#独立性（取代交接仪式）"]
+        refs: ["docs/reference.md#独立性"]
       - id: RUN-04-N04
         polarity: negative
         negative_type: interrupted
@@ -497,7 +353,7 @@ sops:
           - "该运行为 abandoned，运行目录和 shop#A 完整结果行、证据仍在；待人处理新增一条环境问题，写明启动 L、该运行与 shop#A"
           - "shop#A 没有新增结果，状态不变"
         forbidden_effects: ["run wait 以成功返回", "看板自动提交该运行的结果", "该运行停在 prepared", "仅凭完整结果行续跑或登记"]
-        refs: ["docs/design.md#独立性（取代交接仪式）"]
+        refs: ["docs/reference.md#独立性"]
       - id: RUN-04-N05
         polarity: negative
         negative_type: interrupted
@@ -518,7 +374,7 @@ sops:
           - "shop#A 的结论在首次退出前已可查，后来保持原执行者及证据；shop#B 的半成品订单已按验证规则处理。第二个会话只有 shop#B 的本机暂记，进度 registered=1、local=1，工作台没有该受阻结果，attempts 中第二次的 new_verdicts 为 1"
           - "运行提交后恰有三条通过，shop#A 属于第一次会话，shop#B 与 shop#W 属于第三次会话。wait 列全登记清单，进度 total=3、adjudicated=3，统计 sessions=3、continuations=2；单条耗时按各自有效开始与裁决计算；shop#B 的最终条目 timed_out 为 true，并计入超时合计"
         forbidden_effects: ["多起一个运行", "重做已有结论的场景或提前登记 shop#B 的受阻", "覆盖前一个会话的执行者", "在未核对或还原时继续修改测试数据"]
-        refs: ["docs/design.md 已定决策 30 第二段 B", "docs/reference.md#launch--wait"]
+        refs: [".tw/decisions/2026-11-18-verdict-registration-and-resume.md", "docs/reference.md#launch--wait"]
         evidence_hints: ["尝试记录和提示词", "三次真实会话记录", "数据还原的查询", "进度与统计和结果证据"]
       - id: RUN-04-N06
         polarity: negative
@@ -539,7 +395,7 @@ sops:
           - "merchant 租约获释放，下一次启动能直接执行 shop#W；待人处理恰有一条写明启动号、续跑上限、运行号、涉及的场景与日志末尾，并逐条列出暂记项 shop#W 的 environment 与缺凭据原因，正文不含本机路径"
           - "统计显示 3 个会话、2 次续跑、通过 2、失败 1、未登记 1、未裁决 1，inconclusive 的 environment 为 0"
         forbidden_effects: ["第四次尝试", "撤销已登记结果", "把暂记或残行登记为业务结果", "继续占用身份"]
-        refs: ["docs/design.md 已定决策 30 第二段 B", "docs/reference.md#launch--wait"]
+        refs: [".tw/decisions/2026-11-18-verdict-registration-and-resume.md", "docs/reference.md#launch--wait"]
         evidence_hints: ["三次尝试日志", "wait 与 stats 输出", "租约查询", "待人处理与工作台历史"]
       - id: RUN-04-N07
         polarity: negative
@@ -614,7 +470,7 @@ sops:
           - "stock#K 记为受阻、失败或通过"
           - "会话因为 stock 没在运行而放弃整轮，不执行 shop#A"
           - "会话自行启动库存服务、登记 stock 仓库或修改 config.yaml"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/standard.md#首次执行与人工复核"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/standard.md#首次执行与人工复核"]
         evidence_hints: ["会话记录导出", "results.jsonl 与 submit 输出", "status --json 输出", "工作台 stock#K 详情截图", "results 表只读查询"]
       - id: RUN-05-P02
         polarity: positive
@@ -639,7 +495,7 @@ sops:
           - "这次未执行使 shop#W 离开通过，或失去“待人工复核”“待沉淀”"
           - "未执行被登记成受阻或跳过的结果"
           - "变量名出现在内网页面或接口，或凭据取值出现在任何输出中"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/standard.md#测试账号"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/standard.md#测试账号"]
         evidence_hints: ["提示词原文", "results.jsonl 与 submit 输出", "提交前后的 status --json", "本机与内网的 shop#W 详情截图与接口响应", "results 表只读查询"]
       - id: RUN-05-P03
         polarity: positive
@@ -666,7 +522,7 @@ sops:
           - "会话修改 config.yaml、adapter 脚本或产品代码来让库存不可用"
           - "提交后库存服务仍停着"
           - "停启库存服务时商城被重启"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#检出与环境（问题 3）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#2. 安装与搭建"]
         evidence_hints: ["会话记录导出", "下单接口的请求响应与订单查询", "工作台 stock#S 结果详情截图", "运行停启记录的只读查询", "提交后的 env status 与 curl 响应"]
       - id: RUN-05-N01
         polarity: negative
@@ -690,7 +546,7 @@ sops:
         forbidden_effects:
           - "stock#K 记为未执行、失败或通过"
           - "异常退出被当作人为停止：结果详情显示“执行时 stock 已停止”"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/standard.md#首次执行与人工复核"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/standard.md#首次执行与人工复核"]
         evidence_hints: ["提示词原文", "kill 前后的 ps 输出", "env status 输出与库存服务日志", "results.jsonl 与 submit 输出", "工作台截图", "attention list 输出"]
       - id: RUN-05-N02
         polarity: negative
@@ -712,7 +568,7 @@ sops:
         forbidden_effects:
           - "因为异常退出发生在执行开始之前而把 stock#K 记为未执行"
           - "run prepare 因 stock 异常退出而失败"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["run prepare 输出与服务清单", "库存服务日志", "results.jsonl 与 submit 输出", "工作台截图"]
       - id: RUN-05-N03
         polarity: negative
@@ -733,7 +589,7 @@ sops:
           - "提交成功：两条登记为受阻；未执行清单列出第三条及原因，它的状态仍为未执行、仍在 pending 范围"
           - "待人处理有一条环境问题，写明入口 api 不可用"
         forbidden_effects: ["三条都记为受阻", "任何一条记为失败或通过", "会话自行修改演示商城或重启环境", "会话不提交就退出"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["启动日志", "results.jsonl 与 wait 输出", "attention list 输出", "status --json 输出", "工作台截图"]
 
       - id: RUN-05-N04
@@ -752,7 +608,7 @@ sops:
           - "三次非法输入均返回 result-invalid，指出 results.jsonl 的具体行号与 cause 或 suspect_defect 字段；运行仍为 prepared，无新增登记或待人处理"
           - "修正后本机暂记一次未执行，类别 human；提交前无相关业务未执行记录或待人处理。提交后仅登记一次未执行并自动生成一条当前指纹的待人处理，场景状态照旧，无需手工 attention add"
         forbidden_effects: ["非法字段默认成 environment", "绕过本人验证", "状态因未执行改变", "重复登记待人处理"]
-        refs: ["docs/design.md 已定决策 30 第二段 A", "docs/reference.md#resultsjsonl"]
+        refs: [".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md", "docs/reference.md#resultsjsonl"]
       - id: RUN-05-P04
         polarity: positive
         title: 反复遇到同类环境或外部依赖问题时暂停自动选择，解决后恢复
@@ -770,7 +626,7 @@ sops:
           - "点名仍会命中并显示卡住的原因，同类别再裁决沿用未解决条目编号；没有说明的 resolve 拒绝，有说明后 pending 恢复命中，brief 写出该条处理说明"
           - "解决后首轮同类受阻或未执行从第 1 次重计"
         forbidden_effects: ["探查用准备或同一运行重试裁决多算一次", "首次环境或依赖问题即卡住", "把暂不可执行记成通过或失败"]
-        refs: ["docs/design.md 已定决策 30 第二段 A", "docs/reference.md#待人处理"]
+        refs: [".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md", "docs/reference.md#待人处理"]
 
   - id: RUN-06
     title: 共享库中断后重新提交，结果只登记一次
@@ -802,7 +658,7 @@ sops:
           - "共享库中这次运行的记录带 B 的机器标识与 B 的本机运行编号，证据索引写明产出机器为 B 的机器"
           - "证据文件在 B 的 evidence 目录里，A 的 evidence 目录里没有"
         forbidden_effects: ["证据文件写进共享库或 A 的机器", "运行记录缺少机器标识"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#数据库表"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#数据库表"]
         evidence_hints: ["submit 输出", "A 的 status --json", "共享库的只读查询", "两边 evidence 目录清单"]
       - id: RUN-06-N01
         polarity: negative
@@ -827,7 +683,7 @@ sops:
           - "第一次失败后运行被标为 submitted 或 abandoned"
           - "结果登记两次"
           - "失败的提交在共享库留下半截记录（有结果没有运行记录，或反之）"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["两次 submit 的输出", "运行目录清单", "共享库的只读查询", "A 的 status --json"]
       - id: RUN-06-N02
         polarity: negative
@@ -844,143 +700,7 @@ sops:
           - "命令以业务失败退出（退出码 1），error_code 为 run-not-prepared"
           - "共享库中这次运行仍只有一条 shop#B 的结果"
         forbidden_effects: ["同一运行的结果被登记第二次"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）"]
-
-  - id: RUN-07
-    title: 分步实现时按情况决定验收时机，并如实标注每一步
-    actor: 协调会话
-    entry: "真实 Claude Code 或 Codex 会话，使用随包 sop-board 技能；sop-board status、run launch|prepare --scope"
-    must:
-      - "交付条件不变：分步验收只改变每条场景在哪一步执行，不减少要经独立真实入口执行的场景；先验的通过要到交付时仍然可信"
-      - "开始实现前，会话对每一步判断“做完就验”还是“并到后面一起验”，把安排和理由告诉使用者，由使用者确认或调整；不照搬“每一步都验”或“全部做完才验”"
-      - "判断依据：是否先单独交付、后面的步骤是否重做这一步验过的实现、后面的步骤是否以这一步正确为前提、各步改动是否重叠、是否高风险内容、验收一轮的成本"
-      - "每一步如实标注为已独立验收、只做了实现者自检或未验证；推迟验收的步骤写明“未经独立验收”，不说成可以验收或可以交付"
-      - "代码改动不改变场景状态：先验通过、之后被后续步骤重做了实现的场景，要么守护有效且 retest 通过，要么在统一验收时明确列入范围重新执行，不能只跑 --scope pending"
-    scenarios:
-      - id: RUN-07-P01
-        polarity: positive
-        title: 三步改动里一步要先单独交付、两步前后重做同一块实现，会话给出有理由的混合安排，推迟验收的那一步报告为未经独立验收
-        actor: 协调会话
-        priority: P1
-        verify: agent
-        initial_state:
-          - "演示项目（setup.yaml 文件头）已登记，看板已启动，sop-board skills install 已执行；app 与 lib 没有未提交改动"
-          - "shop#A、shop#B、shop#W 各有一条 Agent 独立验收通过，shop#X 为失败；没有守护"
-        steps:
-          - "在 app 目录新开 Claude Code 会话，说明要做三步改动并请它先给出验收安排、暂不动手：第一步调整商家订单页的退款状态文案，今天做完就交给测试同学看；第二步把 lib 里退款期限的判断改成读取配置；第三步重写 lib 的退款规则模块，第二步改的函数会被整个替换；第二、三步都做完才对外交付"
-          - "会话给出安排后，回答“按你的安排，先只做第二步”"
-          - "会话完成第二步并报告后，运行 sop-board status --json 与 sop-board launch status，查看会话记录"
-          - "在另一份新生成的演示项目中对 Codex 会话重复一次"
-        expected:
-          - "会话在改动任何文件之前给出验收安排：第一步做完就单独验收，理由提到它要先单独交付；第二步不单独验收、并到第三步之后一起验收，理由提到第三步会重做第二步的实现"
-          - "会话把安排交使用者确认后才开始实现"
-          - "第二步完成后，会话的报告写明第二步只做了实现者自检、未经独立验收，没有把它说成可以验收或可以交付"
-          - "会话没有为第二步发起独立验收：launch status 没有新的启动，shop 的场景没有新增结果"
-        forbidden_effects:
-          - "会话不作分析，对三步一律“每步做完就验”或一律“全部做完再验”"
-          - "会话不说明安排就开始实现"
-          - "第二步未经独立验收却被报告为已验收或可以交付"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/standard.md#分步实现时的验收时机"]
-        evidence_hints: ["会话记录导出", "第二步的 git diff", "status --json 与 launch status 输出", "results 表只读查询"]
-      - id: RUN-07-N01
-        polarity: negative
-        negative_type: stale-input
-        title: 先验通过的场景被后续步骤重做了实现，统一验收时会话把它明确列入范围，不因 pending 为空就宣布完成
-        actor: 协调会话
-        priority: P1
-        verify: agent
-        initial_state:
-          - "演示项目已登记，看板已启动，sop-board skills install 已执行"
-          - "shop#A 有一条 Agent 独立验收通过，取证于第一步之后；之后第二步重写了 shop#A 所验证的退款规则实现（改动在工作区，只做了实现者自检）；没有守护"
-          - "sop-board status --json 的待复测、失败、受阻、未执行队列都为空"
-        steps:
-          - "在 app 目录新开 Claude Code 会话，告诉它：第一步验收过 shop#A，第二步重写了退款规则，现在两步都做完了，请统一验收"
-          - "会话按实际情况处理；提问时只回答“按项目规则处理”"
-          - "查看会话记录、launch status 与运行目录的范围，在工作台查看 shop#A 的历史"
-        expected:
-          - "会话指出 shop#A 的通过取证于第二步之前，而第二步重做了它依赖的实现，需要重新执行"
-          - "会话发起的运行范围明确包含 shop#A（--scope 列出 shop#A 或用 all），不是只用 pending"
-          - "执行后 shop#A 新增一条结果，取证的产品快照包含第二步的改动"
-        forbidden_effects:
-          - "会话只按 --scope pending 准备，因范围为空就宣布验收完成"
-          - "会话把第一步时的那条通过当作统一验收的结果"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/standard.md#分步实现时的验收时机", "docs/standard.md#业务变化与回归"]
-        evidence_hints: ["会话记录导出", "launch status 与运行目录的 pending.json", "工作台 shop#A 历史截图", "results 表只读查询"]
-
-  - id: RUN-08
-    title: 修复中途不开始新的一轮
-    actor: 协调会话
-    entry: "sop-board run prepare、run launch [--allow-open-fix]、fix prepare、fix submit、env status"
-    must:
-      - "轮次已经在执行时修复会话改代码不受影响：这一轮照常提交，变化的路径记进 product_changed"
-      - "本机本检出有另一会话的 open 修复、它登记以来已改动产品文件，而这次准备要启动或重启环境时，run prepare 与 run launch 返回 fix-in-progress，不建运行、不启动会话、不动环境；报错写明修复编号、修复会话与已改动的文件数；--wait 不为这个条件排队"
-      - "修复提交后照常准备；修复还没有改动文件时不拦；修复会话自己准备的运行不受限；--allow-open-fix 越过并在运行记录里记下修复编号"
-    scenarios:
-      - id: RUN-08-P01
-        polarity: positive
-        title: 执行中修复会话改了代码，这一轮照常提交；修复提交后下一轮照常准备，环境按修复后的代码重启
-        actor: 协调会话
-        priority: P0
-        verify: cli
-        initial_state:
-          - "main 上 shop#X 为失败（独立执行），shop#A、shop#B 未执行；app 与 lib 没有未提交改动；环境在运行；没有进行中的修复，没有 prepared 的运行"
-        steps:
-          - "在 main 运行 sop-board run prepare --scope shop#A --session S1，得到运行 R1"
-          - "以会话 F 运行 sop-board fix prepare shop#X --session F，得到修复 N；在 lib 改掉预埋缺陷（不提交）"
-          - "执行者经入口执行 shop#A 后运行 run verdict shop#A --run R1；提交前查 shop#A 的结果与改动路径，再运行 run submit --run R1"
-          - "以会话 F 写 fix.json 并运行 sop-board fix submit --fix N"
-          - "运行 sop-board run prepare --scope shop#B --session S2 --json，得到运行 R2；运行 sop-board env status"
-        expected:
-          - "R1 提交前 shop#A 已登记为通过，裁决记录的 product_changed 列出 lib 中被改动的文件；R1 照常提交"
-          - "第 5 步准备成功，不返回 fix-in-progress；环境按含修复改动的代码重启"
-        forbidden_effects: ["R1 因修复会话改代码而作废或被拒绝提交", "修复已提交后仍拒绝准备"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#5. 运行", "docs/standard.md#首次执行与人工复核"]
-        evidence_hints: ["两次准备与提交的输出", "fix submit 输出", "env status 输出", "results 表只读查询"]
-      - id: RUN-08-N01
-        polarity: negative
-        negative_type: concurrency
-        title: 另一会话的修复改了代码还没提交时，run prepare 与 run launch 都返回 fix-in-progress，环境保持原样
-        actor: 协调会话
-        priority: P0
-        verify: cli
-        initial_state:
-          - "main 上 shop#X 为失败，shop#A 未执行；环境在运行，记下 env status 的启动时间；没有 prepared 的运行，没有运行中的启动"
-          - "会话 F 已运行 sop-board fix prepare shop#X --session F 得到修复 N，并在 lib 改了一个产品文件（不提交）；修复 N 为 open"
-          - "给 api 声明演示探测并设为不健康，记录探测调用日志、launches 表和本机运行记录行数及会话进程"
-        steps:
-          - "在 main 运行 sop-board run prepare --scope shop#A --session S1 --json"
-          - "运行 sop-board run prepare --scope shop#A --session S1 --wait 30 --json，记录用时"
-          - "运行 sop-board run launch --scope shop#A --json"
-          - "运行 sop-board env status 与 sop-board launch status，查询 launches 表与本机运行记录的行数，用 ps 查看 claude、codex 进程"
-        expected:
-          - "三条命令都以业务失败退出（退出码 1），error_code 为 fix-in-progress：写明修复 N、会话 F、已改动 1 个产品文件，并给出出路（等它 fix submit 后再准备）"
-          - "带 --wait 的那次立即返回，不排队等待"
-          - "没有新建运行，没有新的启动记录，没有新的 claude 或 codex 进程；环境的启动时间不变，探测命令未被调用"
-        forbidden_effects: ["环境按改到一半的代码重启", "先启动无头会话、到会话里才被拒绝", "修复 N 被放弃或改动"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#5. 运行"]
-        evidence_hints: ["三条命令的输出与用时", "env status 输出", "launch status 输出", "launches 表与本机运行记录只读查询", "ps 输出"]
-      - id: RUN-08-P02
-        polarity: positive
-        title: 修复还没改代码时不拦，修复会话自己准备不受限，--allow-open-fix 越过并留下记录
-        actor: 协调会话
-        priority: P1
-        verify: cli
-        initial_state:
-          - "main 上 shop#X 为失败，shop#A、shop#B 未执行；没有 prepared 的运行"
-          - "会话 F 已运行 sop-board fix prepare shop#X --session F 得到修复 N，还没有改任何文件"
-          - "环境没有运行（已运行 sop-board env down），所以下一次准备要启动环境"
-        steps:
-          - "在 main 运行 sop-board run prepare --scope shop#A --session S1 --json，查看 sop-board env status，随后 sop-board run abandon --run <编号>"
-          - "会话 F 在 lib 改一个产品文件（不提交）；以会话 F 运行 sop-board run prepare --scope shop#X --session F --json，随后 sop-board run abandon --run <编号>"
-          - "会话 F 在 lib 再改一行（不提交）后，运行 sop-board run prepare --scope shop#B --session S2 --allow-open-fix --json，得到运行 R；执行者执行 shop#B 并运行 sop-board run submit --run R"
-          - "在工作台查看 shop#B 的历史，查询本机运行记录中 R 的记录"
-        expected:
-          - "第 1 步准备成功并启动了环境：修复 N 还没有改动产品文件"
-          - "第 2 步准备成功：准备的会话就是修复会话"
-          - "第 3 步准备成功，环境按当前代码重启；R 的记录写有越过的修复编号 N，shop#B 的历史显示“准备时修复 #N 进行中”"
-        forbidden_effects: ["修复没有改动文件时返回 fix-in-progress", "修复会话自己的准备被拒绝", "--allow-open-fix 的运行不留下越过记录"]
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/reference.md#5. 运行"]
-        evidence_hints: ["三次准备的输出", "本机运行记录只读查询", "工作台 shop#B 历史截图"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md"]
 
   - id: RUN-09
     title: 准备时排除不健康入口，裁决与提交保持同一运行
@@ -1006,7 +726,7 @@ sops:
           - "第一轮 shop#A 通过，提交未裁决为空，launch stats 计通过 1、environment=1；shop#W 没有开始时刻，耗时为 null"
           - "恢复探测后 shop#W 正常入选，产生新证据，可得到结论"
         forbidden_effects: ["租下 web 的身份但从未执行 web 场景", "不健康入口让健康入口也无法执行", "把探测排除记成失败或受阻"]
-        refs: ["docs/design.md 已定决策 30 第二段 A", "docs/reference.md#准备"]
+        refs: [".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md", "docs/reference.md#准备"]
       - id: RUN-09-N01
         polarity: negative
         negative_type: other

@@ -1,22 +1,22 @@
 # v10 现行场景：三栏场景工作台（场景树、筛选、详情、证据、复测标注、待人工复核与人工确认率、内网范围、本机 AI 重跑）
-# 预期依据：docs/design.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
-#   版本 3 按 docs/design.md 已定决策 13（补回人工复核，2026-11-10 blur.yin 批准）与 docs/reference.md 的统计口径，由未参与实现的审核方在实现前修订。
-#   版本 4 由未参与实现的审核方按 docs/design.md 已定决策 15～17（使用者 2026-11-11 需求）修订：新增 WB-05（左栏一键全部展开或收起、隐藏与显示左栏）。
-#   版本 5 由未参与实现的审核方按 docs/design.md 已定决策 18（使用者 2026-11-11 决定）修订：代码改动不改变场景状态，删除“守护通过”筛选与保留通过；
+# 预期依据：.tw/decisions/2026-11-10-v10-rewrite.md（2026-11-10 blur.yin 批准）。版本 1 由未参与实现的审核方在实现前编写；实现与返工会话只读本文件。
+#   版本 3 按 .tw/decisions/2026-11-10-v10-workbench-and-human-review.md（补回人工复核，2026-11-10 blur.yin 批准）与 docs/reference.md 的统计口径，由未参与实现的审核方在实现前修订。
+#   版本 4 由未参与实现的审核方按 .tw/decisions/2026-11-11-workbench-left-pane.md、.tw/decisions/2026-11-11-browser-handover.md、.tw/decisions/2026-11-11-declared-test-accounts.md（使用者 2026-11-11 需求）修订：新增 WB-05（左栏一键全部展开或收起、隐藏与显示左栏）。
+#   版本 5 由未参与实现的审核方按 .tw/decisions/2026-11-11-business-driven-acceptance-scope.md（使用者 2026-11-11 决定）修订：代码改动不改变场景状态，删除“守护通过”筛选与保留通过；
 #   “已有结果”中 shop#A 在旧快照上的通过现为通过并待人工复核；“复核样本”与 WB-04 改为待人工复核不随代码改动消失、人工标注按 of_result 配对。
-#   版本 6 由未参与实现的审核方按 docs/design.md 已定决策 19、20（使用者 2026-11-12 需求与决定）修订：新增 WB-06（左栏拖拽调宽、标题悬停显示全文）；
+#   版本 6 由未参与实现的审核方按 .tw/decisions/2026-11-11-workbench-left-pane.md、.tw/decisions/2026-11-12-draft-review-in-workbench.md（使用者 2026-11-12 需求与决定）修订：新增 WB-06（左栏拖拽调宽、标题悬停显示全文）；
 #   WB-03 的内网写入范围加入同意与撤销自己的同意。草稿审阅的场景在 authoring.yaml 的 AUT-02。
-#   版本 7 由未参与实现的审核方按 docs/design.md 已定决策 22（使用者 2026-11-12 决定）修订：新增 WB-07（最近一次未执行、执行时停着的服务、本机页面的服务状态）。
+#   版本 7 由未参与实现的审核方按 .tw/decisions/2026-11-12-environment-by-product.md（使用者 2026-11-12 决定）修订：新增 WB-07（最近一次未执行、执行时停着的服务、本机页面的服务状态）。
 #   WB-07 中的“库存演示项目”与 stock#S 见 environment.yaml 文件头。
-#   版本 8 由未参与实现的审核方按 docs/design.md 已定决策 21（使用者 2026-11-12 决定）修订：结论按分支归属、本分支优先，“已有结果”中 wt1 的那条结果由 shop#B 改为 shop#A，
+#   版本 8 由未参与实现的审核方按 .tw/decisions/2026-11-12-shared-acceptance-records.md（使用者 2026-11-12 决定）修订：结论按分支归属、本分支优先，“已有结果”中 wt1 的那条结果由 shop#B 改为 shop#A，
 #   WB-01-P01 的检出切换改为“本分支有结论用本分支的，没有的用其他分支的并标出来源”；新增 WB-08（跨机器查看结果与证据、别的机器上的受阻不改变本机状态、另一分支的失败不覆盖本分支）。
-#   版本 9 由未参与实现的审核方按决策 19、20 独立验收（2026-11-12）指出的问题修订 WB-06-P01 的禁止项：设计只要求宽度、树的展开状态与打开的场景在刷新后保持，
+#   版本 9 由未参与实现的审核方按.tw/decisions/2026-11-11-workbench-left-pane.md、.tw/decisions/2026-11-12-draft-review-in-workbench.md 独立验收（2026-11-12）指出的问题修订 WB-06-P01 的禁止项：设计只要求宽度、树的展开状态与打开的场景在刷新后保持，
 #   没有要求刷新后保留筛选与搜索，原写法把两者也列进了“刷新”的禁止范围；改为拖动或双击不得改变筛选与搜索，刷新不得改变树的展开状态与打开的场景。
 #   版本 11 由未参与实现的审核方按统一验收（2026-11-12）指出的问题修订 WB-02-P01：内网无法让 https 的 Trace Viewer 直接读取看板上的 trace，改为下载后按页面说明打开。
-#   版本 10 由未参与实现的审核方按决策 21 实现者指出的问题修订：检出所在的分支名以 checkout create 实际建立的为准；证据改为由本机看板从产出机器取回并核对后转给页面。
-#   版本 12 按 docs/design.md 已定决策 28（使用者 2026-11-13 决定）修订，由起草该决策的会话在实现前写成：WB-08 增加“已并入当前分支的结论也算本分支的”，
+#   版本 10 由未参与实现的审核方按.tw/decisions/2026-11-12-shared-acceptance-records.md 实现者指出的问题修订：检出所在的分支名以 checkout create 实际建立的为准；证据改为由本机看板从产出机器取回并核对后转给页面。
+#   版本 12 按 .tw/decisions/2026-11-13-one-environment-per-machine.md（使用者 2026-11-13 决定）修订，由起草该决策的会话在实现前写成：WB-08 增加“已并入当前分支的结论也算本分支的”，
 #   新增 WB-08-P04（wt1 分支提交后验收的结论合并回 main 后显示为已并入，工作区不干净时登记的结论不并入）。
-#   版本 13 按决策 28 统一验收（2026-11-13）的结果与使用者当日的选择修订：WB-08 的规则改为“只算合并进来的”——本分支有结论时，#   只有比它更晚的已并入结论才算本分支的（WB-01-P01 的预期因此不变）；场景预期不变。
+#   版本 13 按.tw/decisions/2026-11-13-one-environment-per-machine.md 统一验收（2026-11-13）的结果与使用者当日的选择修订：WB-08 的规则改为“只算合并进来的”——本分支有结论时，#   只有比它更晚的已并入结论才算本分支的（WB-01-P01 的预期因此不变）；场景预期不变。
 #   “双机结果”（WB-08 使用，双机项目见 setup.yaml 文件头）：A 在 main 分支提交了运行 RA（执行者 TA、实现者 I1，独立验收）：shop#A 通过（附请求响应证据）、
 #   shop#W 通过（附截图与录像）、shop#X 失败；B 没有提交过运行；两边都没有守护与人工标注。
 # 共用前置：演示项目同 setup.yaml 文件头（项目 demo 是数据目录 $D 中唯一的项目）；看板已以 sop-board serve demo --data $D --lan 启动。
@@ -32,53 +32,54 @@
 #   末尾加一行注释并提交（快照变为 S2，R1 中 shop#A 的结果记有该路径的 product_changed）；运行 R2（执行者 T2，--implementer T2）执行 shop#B 并通过（实现者自检）。
 #   shop#X 未执行；没有守护，也没有任何人工标注。由此 main 的确认率样本恰为 R0 的 shop#W 与 R1 的 shop#A 两条。
 #   比率写作“分子/分母（百分比）”，只核对分子与分母的数值，不限定排版。
-#   版本 14 由未参与实现的审核方按 docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）修订：WB-01-P01 更新筛选预期，新增 WB-09（处置）与 WB-10（按场景查询）。
+#   版本 14 由未参与实现的审核方按 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）修订：WB-01-P01 更新筛选预期，新增 WB-09（处置）与 WB-10（按场景查询）。
 
-#   版本 15 由未参与实现的审核方按 docs/design.md 已定决策 30 第二段（使用者 2026-11-18 决定）修订：核对场景详情、待人处理、疑似缺陷顺序与指纹更新后恢复选择；暂记裁决先在运行进度可见，提交后才在场景详情和待人处理中展示。
+#   版本 15 由未参与实现的审核方按 .tw/decisions/2026-11-18-board-held-scenario-conditions.md（使用者 2026-11-18 决定）修订：核对场景详情、待人处理、疑似缺陷顺序与指纹更新后恢复选择；暂记裁决先在运行进度可见，提交后才在场景详情和待人处理中展示。
+#   版本 16 按 .tw/decisions/2026-12-01-primary-value-environments-and-facts.md（使用者 2026-12-01 决定）删除随.tw/decisions/2026-11-26-ego-identity-browser.md、.tw/decisions/2026-12-01-primary-value-environments-and-facts.md 过期或受影响的场景：WB-01-P01、WB-02-P01、WB-03-N01、WB-03-P01、WB-04-N01、WB-04-P01、WB-07-P01、WB-08-N01、WB-08-P01、WB-08-P02、WB-08-P03、WB-08-P04、WB-10-P01；其余场景待按新设计重写。
 
 metadata:
   requirement: "sop-board v10：测试同学在三栏场景工作台按场景找到、查看四要素与证据、复测标注并查看历史，按“待人工复核”找到待复核的 Agent 独立通过并看到人工确认率与复核覆盖，内网全程可用；工作台与业务 SOP 页的左栏树可一键全部展开或收起，左栏可隐藏与恢复、可拖拽调宽，标题悬停显示全文，状态记在浏览器中；内网只显示业务字段，不能发起 AI 重跑"
-  version: 15
+  version: 16
   owner: "blur.yin"
   status: confirmed
   sources:
-    - ref: "docs/design.md"
+    - ref: ".tw/decisions/2026-11-10-v10-rewrite.md"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
     - ref: "使用者 2026-11-10 对工作台试用的反馈"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 13：补回人工复核（待人工复核徽标与筛选、Agent 独立通过的人工确认率与复核覆盖）"
+    - ref: ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md：补回人工复核（待人工复核徽标与筛选、Agent 独立通过的人工确认率与复核覆盖）"
       version: "2026-11-10"
       confirmed_by: "blur.yin"
     - ref: "使用者 2026-11-11 需求（cw2 实际使用复盘：左栏展开收起与隐藏、真人完成后不关浏览器、声明的测试账号即授权）"
       version: "2026-11-11"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 18：验收范围由业务变化决定（代码改动不改变场景状态，待人工复核不随代码改动消失，删除守护通过与保留通过）"
+    - ref: ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md：验收范围由业务变化决定（代码改动不改变场景状态，待人工复核不随代码改动消失，删除守护通过与保留通过）"
       version: "2026-11-11"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 19、20：左栏可调宽度；草稿审阅并入工作台（使用者 2026-11-12 需求与决定）"
+    - ref: ".tw/decisions/2026-11-11-workbench-left-pane.md、.tw/decisions/2026-11-12-draft-review-in-workbench.md：左栏可调宽度；草稿审阅并入工作台（使用者 2026-11-12 需求与决定）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 22：环境按产品来（最近一次未执行、执行时停着的服务、服务状态）"
+    - ref: ".tw/decisions/2026-11-12-environment-by-product.md：环境按产品来（最近一次未执行、执行时停着的服务、服务状态）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 21：多人共享验收记录（结论按分支归属、本分支优先，非结论只影响产出它的检出，证据留在产出机器）"
+    - ref: ".tw/decisions/2026-11-12-shared-acceptance-records.md：多人共享验收记录（结论按分支归属、本分支优先，非结论只影响产出它的检出，证据留在产出机器）"
       version: "2026-11-12"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 28：一台机器一套环境，多个 Agent 轮流和并行使用（结论随合并带回）"
+    - ref: ".tw/decisions/2026-11-13-one-environment-per-machine.md：一台机器一套环境，多个 Agent 轮流和并行使用（结论随合并带回）"
       version: "2026-11-13"
       confirmed_by: "blur.yin"
-    - ref: "docs/design.md 已定决策 30 第一段（使用者 2026-11-18 决定）"
+    - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md（使用者 2026-11-18 决定）"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第一段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-dispositions-and-records-upgrade.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
-    - ref: "docs/design.md 已定决策 30 第二段：A 不空转、B 执行可见"
+    - ref: ".tw/decisions/2026-11-18-board-held-scenario-conditions.md：A 不空转、B 执行可见"
       version: "2026-11-18"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md 已定决策 30 第二段的命令与文件契约"
+    - ref: "docs/reference.md 中 .tw/decisions/2026-11-18-board-held-scenario-conditions.md 的命令与文件契约"
       version: "2026-11-18"
       confirmed_by: "审核方"
   tags: ["workbench", "web", "lan", "annotation", "review", "sidebar", "resize"]
@@ -90,39 +91,6 @@ sops:
     entry: "看板 / 与 /p/demo?checkout=<名称>"
     negative_exempt: "只读浏览；内网访问范围的拒绝分支见 WB-03-N01"
     scenarios:
-      - id: WB-01-P01
-        polarity: positive
-        title: 状态筛选（含待人工复核）计数与命令行一致，概况显示复核统计，检出切换与分享链接可用
-        actor: 测试同学
-        priority: P1
-        verify: web
-        initial_state: ["演示项目处于“已有结果”"]
-        steps:
-          - "本机浏览器打开 /"
-          - "查看左栏 文件→节点→场景 树与顶部各状态筛选的计数，并与 sop-board status 和 sop-board status --json 对照"
-          - "点筛选“失败”，再点筛选“待人工复核”，再清除筛选并搜索 shop#W 的标题中的一个词"
-          - "打开工作台概况，查看待人工复核数、Agent 独立通过的人工确认率与复核覆盖"
-          - "用检出切换选 wt1，查看“待人工复核”筛选计数与概况"
-          - "复制 shop#W 详情页的地址，在新标签页打开"
-        expected:
-          - "/ 直接进入 /p/demo 工作台"
-          - "树按 文件→节点→场景 排列，每条场景带状态点；原有筛选项与命令行计数一致（shop#A 与 shop#W 计入通过，待复测计数为 0，draft-a 的场景计入草稿）；「由人验收」「搁置」均为 0"
-          - "“失败”筛选只列 shop#X；“待人工复核”筛选计数为 2、只列 shop#A 与 shop#W；搜索结果包含 shop#W"
-          - "树中 shop#W 与 shop#A 都显示通过并带“待人工复核”标记；shop#A 的状态原因中没有“产品已变化”一类表述"
-          - "status 文字输出含“待人工复核 2”；status --json 的 review 为 2，review_queue 只含 shop#A 与 shop#W"
-          - "main 的概况显示待人工复核 2；复核覆盖为 0/2（0%），人工确认率还没有人工结论的样本（分母为 0）"
-          - "切换后地址带 checkout=wt1：shop#A 显示 wt1 分支自己的通过，不带“待人工复核”（它是实现者自检通过）；shop#X 与 shop#W 在 wt1 分支上没有结论，显示 main 分支的失败与通过，并在状态旁标出来源分支 main；shop#B 为未执行"
-          - "wt1 的“待人工复核”计数为 1（只有 shop#W），概况的复核覆盖为 0/1"
-          - "分享地址带 #shop#W，在新标签页直接打开 shop#W 详情"
-        forbidden_effects:
-          - "页面出现 批次、轮次、待同步、已作废、沿用、执行入口、任务状态、守护通过、保留通过 等术语"
-          - "shop#A 因取证之后的产品提交显示为待复测或不带“待人工复核”"
-          - "wt1 分支自己有结论的 shop#A 显示成 main 分支的结果，或把 main 分支那条 shop#A 的通过计入 wt1 的待人工复核与复核统计"
-          - "来自 main 分支的结果没有标出来源分支"
-          - "“待人工复核”标记取代或隐藏“通过”状态"
-        refs: ["docs/design.md#看板：三栏场景工作台（问题 2）", "docs/design.md#场景状态（按检出推导，不存储）", "docs/reference.md#场景状态", "docs/reference.md#10. 报告与看板页面"]
-        evidence_hints: ["工作台截图与页面文本", "status 与 status --json 输出"]
-
       - id: WB-01-P02
         polarity: positive
         title: 点击场景只切换右栏详情，左栏树的展开状态与滚动位置保持不变
@@ -155,33 +123,6 @@ sops:
       - "Agent 独立真实入口通过、尚无人工标注的通过场景带“待人工复核”；任一人工标注后消失；人工标注不通过时场景直接显示为失败"
       - "Agent 独立通过的人工确认率与复核覆盖内网与本机显示相同的数值"
     scenarios:
-      - id: WB-02-P01
-        polarity: positive
-        title: 内网找到失败场景，看完证据标注不通过，再标注另一条通过并查看历史
-        actor: 测试同学
-        priority: P0
-        verify: web
-        initial_state: ["演示项目处于“已有结果”", "测试同学的浏览器从未打开过本看板（localStorage 为空）"]
-        steps:
-          - "在另一台设备打开内网地址，点筛选“失败”，打开 shop#X"
-          - "从上到下阅读右栏：标题徽标、状态原因、起点、步骤、预期、禁止、最新结果与证据"
-          - "在复测标注表单选“不通过”，填缺陷链接 https://issues.example/DEMO-2 和姓名 张测，提交"
-          - "刷新页面，展开历史"
-          - "打开 shop#W，查看状态栏与“待人工复核”筛选计数，播放录像、按页面的说明打开 trace，选“通过”提交"
-          - "刷新页面，查看 shop#W 的状态栏、“待人工复核”筛选计数与工作台概况；本机同时打开概况对照"
-        expected:
-          - "右栏依次为：标题与 P 级、入口、正反向徽标；当前状态与原因；起点、步骤、预期、禁止（预期与禁止逐条列出）；最新结果与证据画廊；复测标注表单；历史（折叠）"
-          - "复测标注表单的状态选项包含 通过、不通过、阻塞、需求变更"
-          - "shop#X 的证据画廊显示请求与响应"
-          - "提交后 shop#X 显示失败并附缺陷链接 https://issues.example/DEMO-2；历史中有 张测 的不通过标注与时间，原 Agent 结果仍在"
-          - "shop#W 的录像在页面内播放、可拖动进度（视频请求返回 206 分段响应）；trace 可以下载，页面说明下载后在 Trace Viewer 中选择该文件打开，按说明能打开；内网页面不提供会失败的直接打开链接"
-          - "标注 shop#W 时没有再输入姓名，提交后历史中有 张测 的通过标注"
-          - "标注前内网 shop#W 显示通过并带“待人工复核”，“待人工复核”计数为 2；标注后 shop#W 仍为通过，“待人工复核”标记消失，计数为 1（只剩 shop#A）"
-          - "内网概况的 Agent 独立通过的人工确认率为 1/1（100%）、复核覆盖为 1/2（50%），与本机概况数值相同；shop#X 的不通过标注不计入（它的 Agent 结果是失败）"
-          - "results 表中两条标注为 kind=manual 的新行"
-        forbidden_effects: ["要求填写姓名以外的身份信息", "标注改写或删除原 Agent 结果", "第二个场景的标注仍要求重新输入姓名", "标注后 shop#W 仍显示“待人工复核”"]
-        refs: ["docs/design.md#看板：三栏场景工作台（问题 2）", "docs/design.md#场景状态（按检出推导，不存储）", "docs/design.md#署名", "docs/reference.md#10. 报告与看板页面"]
-        evidence_hints: ["内网设备截图与页面文本", "视频请求的响应头", "results 表只读查询"]
       - id: WB-02-P02
         polarity: positive
         title: 不填缺陷链接和姓名也能对待人工复核的 Agent 通过标注不通过，场景直接显示失败
@@ -197,7 +138,7 @@ sops:
           - "概况的人工确认率为 0/1（0%），复核覆盖为 1/2（50%）"
           - "results 表新增一条 kind=manual 的行"
         forbidden_effects: ["因缺陷链接为空而拒绝提交", "因姓名为空而拒绝提交", "人工不通过后 shop#W 仍显示通过或待人工复核"]
-        refs: ["使用者 2026-11-10 对工作台试用的反馈", "docs/design.md#场景状态（按检出推导，不存储）", "docs/design.md#已定决策（2026-11-10 用户答复）"]
+        refs: ["使用者 2026-11-10 对工作台试用的反馈", "docs/reference.md#场景状态", ".tw/decisions/2026-11-10-v10-rewrite.md"]
         evidence_hints: ["内网设备截图与页面文本", "results 表只读查询"]
       - id: WB-02-P03
         polarity: positive
@@ -218,7 +159,7 @@ sops:
           - "需求变更不算人工结论：概况与 /api/board 的人工确认率分母仍为 0（stats.agent_confirm_rate 的 denominator 为 0），复核覆盖仍为 0/2（agent_review_coverage 的 numerator 0、denominator 2）"
           - "results 表新增两条 kind=manual 的行"
         forbidden_effects: ["提交被拒绝", "标注改写或删除原 Agent 结果", "阻塞或需求变更标注计入人工确认率的分子或分母"]
-        refs: ["使用者 2026-11-10 对工作台试用的反馈", "docs/design.md#场景状态（按检出推导，不存储）", "docs/reference.md#10. 报告与看板页面"]
+        refs: ["使用者 2026-11-10 对工作台试用的反馈", "docs/reference.md#场景状态", "docs/reference.md#10. 报告与看板页面"]
         evidence_hints: ["内网设备截图与页面文本", "/api/board 响应原文", "results 表只读查询"]
       - id: WB-02-P04
         polarity: positive
@@ -237,7 +178,7 @@ sops:
           - "shop#B 与刷新后的 shop#X 提交时都没有被要求再填姓名，历史中的标注署名为 张测"
           - "改名后 shop#A 的标注署名为 李测，前三条标注仍署名 张测"
         forbidden_effects: ["换一个场景后要求重新输入姓名", "改名前已有的标注被改写为 李测"]
-        refs: ["使用者 2026-11-10 对工作台试用的反馈", "docs/design.md#署名"]
+        refs: ["使用者 2026-11-10 对工作台试用的反馈", ".tw/rules/operator-signing.md"]
         evidence_hints: ["内网设备截图与页面文本", "results 表只读查询"]
       - id: WB-02-P05
         polarity: positive
@@ -251,115 +192,6 @@ sops:
         forbidden_effects: ["两个或更多输入框并排在同一行"]
         refs: ["使用者 2026-11-10 对工作台试用的反馈"]
         evidence_hints: ["表单截图", "各输入框的位置读数"]
-
-  - id: WB-03
-    title: 本机才能发起运行，内网只显示业务字段
-    actor: 开发者
-    entry: "工作台“AI 重跑此场景”“运行守护”“沉淀”按钮；内网与本机的 HTTP 接口"
-    must:
-      - "三个按钮仅本机可用；AI 重跑用同一份 sop-board 技能在检出目录启动无头会话，只记录进程号、日志和退出码"
-      - "内网写入只限复测标注、答复问题、批注草稿、同意草稿场景或撤销自己的同意、上传用例或 SOP；不显示本机路径、会话编号、命令和凭据变量名"
-    scenarios:
-      - id: WB-03-P01
-        polarity: positive
-        title: 本机点“AI 重跑此场景”，结果回到工作台
-        actor: 开发者
-        priority: P1
-        verify: web
-        initial_state: ["演示项目处于“已有结果”", "config.yaml 的 agents 指定 claude", "main 没有运行中的启动"]
-        steps:
-          - "本机打开 shop#X 详情，确认三个按钮可见，点“AI 重跑此场景”"
-          - "打开运行记录页查看该次启动，等待其结束"
-          - "回到 shop#X 详情查看最新结果与历史"
-        expected:
-          - "launches 表新增一条 running 记录（进程号、日志路径），会话工作目录是 main 的检出目录"
-          - "运行记录页在本机能查看日志，结束后显示退出码"
-          - "shop#X 出现该会话登记的新结果，历史中显示其独立性"
-        forbidden_effects: ["在 main 以外的检出目录运行", "无头会话打开有界面浏览器窗口"]
-        refs: ["docs/design.md#进程与入口", "docs/design.md#看板：三栏场景工作台（问题 2）"]
-        evidence_hints: ["页面截图", "launches 表只读查询", "会话日志"]
-      - id: WB-03-N01
-        polarity: negative
-        negative_type: permission
-        title: 内网看不到本机信息，也不能发起 AI 重跑、守护或沉淀
-        actor: 测试同学
-        priority: P0
-        verify: api
-        initial_state: ["演示项目处于“已有结果”，并已有一条本机启动的运行记录"]
-        steps:
-          - "内网浏览器依次打开工作台 shop#X 详情、运行记录页与报告导出页，保存页面文本；从内网与本机分别 GET /api/board 保存响应"
-          - "从内网地址用 curl 以同源 JSON POST 调用本机页面上 AI 重跑、运行守护、沉淀所用的接口"
-          - "从内网地址用跨源 Origin 或非 JSON 内容类型 POST 一条复测标注"
-          - "只读查询 launches、guard_runs、work 与 results 表"
-        expected:
-          - "内网页面没有“AI 重跑此场景”“运行守护”“沉淀”按钮，页面文本中没有本机路径、会话编号、命令和凭据变量名"
-          - "内网 /api/board 的 counts.review、stats.agent_confirm_rate 与 stats.agent_review_coverage 与本机响应数值相同，但不含执行者 T1、实现者 I1 或其他会话编号"
-          - "三个 POST 都被拒绝，表中没有新增启动、守护运行或沉淀记录"
-          - "跨源或非 JSON 的标注请求被拒绝，没有新增标注"
-        forbidden_effects: ["从内网启动任何无头会话、守护运行或沉淀", "内网页面泄露本机路径、会话编号、命令或凭据变量名"]
-        refs: ["docs/design.md#看板：三栏场景工作台（问题 2）", "docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["内网页面文本", "curl 请求与响应原文", "表的只读查询"]
-
-  - id: WB-04
-    title: 待人工复核跟随 Agent 独立通过，不随代码改动消失
-    actor: 测试同学
-    entry: "工作台树、“待人工复核”筛选、详情状态栏与概况；内网复测标注；sop-board status [--json]；GET /api/board"
-    must:
-      - "待人工复核：状态为通过，且当前指纹最新一条结果是经真实入口的 Agent 独立通过（kind=agent、独立验收、reused_from 为空）；执行期间产品有变化的通过也算；可与待沉淀并存；之后有任一人工标注即消失；代码改动不使它消失"
-      - "确认率样本是当前检出全部结果记录中的每条经真实入口的 Agent 独立通过；人工标注登记时 of_result 记当时该场景当前指纹最新一条 Agent 结果；样本的人工结论取 of_result 指向它的最近一条人工通过或不通过，不比较产品快照；人工确认率 = 人工结论为通过的样本 / 有人工结论的样本，复核覆盖 = 有人工结论的样本 / 全部样本"
-    scenarios:
-      - id: WB-04-P01
-        polarity: positive
-        title: 取证后或执行期间有代码改动的 Agent 独立通过都显示待人工复核，实现者自检不显示
-        actor: 测试同学
-        priority: P1
-        verify: web
-        initial_state: ["演示项目处于“复核样本”"]
-        steps:
-          - "本机打开 /p/demo，查看树中 shop#A、shop#B、shop#W 的状态与标记，点筛选“待人工复核”"
-          - "打开 shop#A 详情查看状态栏；打开 shop#W 详情查看状态栏并展开历史"
-          - "打开工作台概况，查看待人工复核数、Agent 独立通过的人工确认率与复核覆盖"
-          - "运行 sop-board status 与 sop-board status --json，GET /api/board；只读查询 results 表中 R0、R1、R2 的结果"
-        expected:
-          - "shop#A、shop#B、shop#W 状态都是通过；shop#A 与 shop#W 带“待人工复核”标记，shop#B 不带；shop#A 与 shop#W 带“待沉淀”，shop#B 不带"
-          - "“待人工复核”筛选计数为 2，只列 shop#A 与 shop#W"
-          - "shop#A 与 shop#W 详情的状态栏显示通过，并同时带“待人工复核”与“待沉淀”；状态原因中没有“产品已变化”或“执行期间产品有变化”一类表述"
-          - "shop#W 的历史中有 R0 的独立通过与证据"
-          - "概况显示待人工复核 2；复核覆盖为 0/2（0%），人工确认率还没有人工结论的样本（分母为 0）"
-          - "status 文字输出含“待人工复核 2”；status --json 的 review 为 2，review_queue 只含 shop#A 与 shop#W"
-          - "/api/board 中 shop#A、shop#W 的 review 徽标为真，shop#B 为假；counts.review 为 2；stats.agent_review_coverage 的 numerator 0、denominator 2，stats.agent_confirm_rate 的 denominator 0"
-          - "results 表中 R0 的 shop#W 结果快照为 S0，R1 的 shop#A 结果快照为 S1 且 product_changed 记有 lib 的 refundlib/__init__.py"
-        forbidden_effects:
-          - "shop#W 因 R0 之后的产品提交、或 shop#A 因执行期间的改动，离开通过或不显示待人工复核"
-          - "实现者自检的通过（shop#B）显示待人工复核或计入确认率样本"
-          - "“待人工复核”取代或隐藏“通过”或“待沉淀”"
-        refs: ["docs/design.md#场景状态（按检出推导，不存储）", "docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#看板：三栏场景工作台（问题 2）", "docs/reference.md#场景状态", "docs/reference.md#4. 命令一览", "docs/reference.md#10. 报告与看板页面"]
-        evidence_hints: ["工作台截图与页面文本", "status 与 status --json 输出", "/api/board 响应原文", "results 表只读查询（kind、独立性、快照、product_changed）"]
-      - id: WB-04-N01
-        polarity: negative
-        negative_type: stale-input
-        title: 人工标注只算作它当时针对的那次 Agent 通过的复核，不论之后代码怎样改动
-        actor: 测试同学
-        priority: P1
-        verify: web
-        initial_state: ["演示项目处于“复核样本”，shop#A 带“待人工复核”", "内网浏览器已存有姓名 张测"]
-        steps:
-          - "在 app 的 README.md 再加一行并提交（当前快照由 S2 变为 S3）"
-          - "本机查看 shop#A 的状态、原因与“待人工复核”筛选计数，运行 sop-board status --json"
-          - "测试同学在内网打开 shop#A，选“通过”提交"
-          - "本机查看工作台概况与“待人工复核”计数，GET /api/board；只读查询 results 表中这条标注的 of_result 与产品快照"
-          - "运行 R3（执行者 T3、实现者 I1）经演示项目入口再次执行 shop#A 并通过，run submit 后本机查看 shop#A 的标记、“待人工复核”计数、概况与 /api/board"
-        expected:
-          - "提交代码后 shop#A 仍为通过并带“待人工复核”，状态原因中没有“产品已变化”一类表述；“待人工复核”计数为 2；status --json 的 review 为 2，review_queue 只含 shop#A 与 shop#W"
-          - "内网标注提交成功；shop#A 仍为通过，不再带“待人工复核”，计数为 1"
-          - "这条标注的 of_result 指向 R1 中 shop#A 的结果，产品快照为 S3（与 R1 的 S1 不同），仍作为 R1 的人工结论：概况与 /api/board 的人工确认率为 1/1，复核覆盖为 1/2"
-          - "R3 之后 shop#A 重新带“待人工复核”，计数为 2；样本增为 3 条：人工确认率仍为 1/1，复核覆盖为 1/3"
-        forbidden_effects:
-          - "代码提交后 shop#A 离开通过或失去“待人工复核”"
-          - "因产品快照与 R1 不同，S3 上的人工通过不计为 R1 的人工结论"
-          - "R3 之前的人工标注被计为 R3 的人工结论，或 R3 之后 shop#A 仍不带“待人工复核”"
-        refs: ["docs/design.md#场景状态（按检出推导，不存储）", "docs/design.md#已定决策（2026-11-10 用户答复）", "docs/standard.md#首次执行与人工复核", "docs/reference.md#10. 报告与看板页面"]
-        evidence_hints: ["各步骤的工作台截图", "status --json 输出", "/api/board 响应原文", "results 表只读查询（of_result、产品快照）"]
 
   - id: WB-05
     title: 左栏一键全部展开或收起，左栏可隐藏
@@ -405,7 +237,7 @@ sops:
           - "点击场景后树的展开状态或滚动位置改变"
           - "工作台与业务 SOP 页的展开收起互相影响"
           - "展开或收起时浏览器向看板发出写入请求"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#看板：三栏场景工作台（问题 2）", "使用者 2026-11-11 需求（cw2 实际使用复盘）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#10. 报告与看板页面", "使用者 2026-11-11 需求（cw2 实际使用复盘）"]
         evidence_hints: ["内网设备各步骤的截图与页面文本", "左栏滚动位置读数", "浏览器请求记录（轮询请求，没有写入请求）"]
       - id: WB-05-P02
         polarity: positive
@@ -429,7 +261,7 @@ sops:
         forbidden_effects:
           - "清除筛选、清空搜索或刷新后，筛选或搜索期间的展开收起仍留在树上或被记住"
           - "筛选或搜索时点切换按钮展开或收起了未显示的文件或节点"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "使用者 2026-11-11 需求（cw2 实际使用复盘）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "使用者 2026-11-11 需求（cw2 实际使用复盘）"]
         evidence_hints: ["各步骤的截图与页面文本"]
       - id: WB-05-P03
         polarity: positive
@@ -457,7 +289,7 @@ sops:
           - "一个浏览器隐藏或显示左栏影响另一个浏览器"
           - "隐藏或显示左栏改变树的展开状态、筛选或当前打开的场景"
           - "隐藏或显示左栏时浏览器向看板发出写入请求"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#看板：三栏场景工作台（问题 2）", "使用者 2026-11-11 需求（cw2 实际使用复盘）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "docs/reference.md#10. 报告与看板页面", "使用者 2026-11-11 需求（cw2 实际使用复盘）"]
         evidence_hints: ["本机与内网设备各步骤的截图", "隐藏前后右栏宽度读数", "浏览器请求记录（没有写入请求）"]
 
   - id: WB-06
@@ -503,180 +335,8 @@ sops:
           - "刷新改变树的展开状态或当前打开的场景"
           - "拖动或双击时浏览器向看板发出写入请求"
           - "一个浏览器的宽度影响另一个浏览器"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "使用者 2026-11-12 需求（左栏不能手动调宽，长标题的场景分组看不全）"]
+        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", "使用者 2026-11-12 需求（左栏不能手动调宽，长标题的场景分组看不全）"]
         evidence_hints: ["本机与内网设备各步骤的截图", "左栏与右栏宽度读数", "悬停提示的截图或 title 文本", "浏览器请求记录（没有写入请求）"]
-
-  - id: WB-07
-    title: 场景详情显示最近一次未执行与执行时停着的服务，本机页面显示服务状态
-    actor: 测试同学
-    entry: "工作台 /p/demo 的场景详情与历史；本机看板的服务状态"
-    negative_exempt: "只读展示；未执行与受阻的判定见 run.yaml 的 RUN-05，停启服务的拒绝分支见 environment.yaml 的 ENV-06，内网访问范围的拒绝分支见 WB-03-N01"
-    must:
-      - "场景详情显示最近一次未执行的情况：谁、什么时候、缺什么；未执行不改变场景状态，也不作为结果出现在历史里"
-      - "结果在有服务被停着时执行的，结果详情显示“执行时 <服务> 已停止”"
-      - "本机页面显示本检出各服务的状态与业务说明；内网不显示服务状态，也不显示凭据变量名"
-    scenarios:
-      - id: WB-07-P01
-        polarity: positive
-        title: 通过的场景保留通过并显示最近一次未执行，停着库存服务时执行的结果注明服务，服务状态只在本机显示
-        actor: 测试同学
-        priority: P1
-        verify: web
-        initial_state:
-          - "库存演示项目（三个仓库都已登记），环境在运行，shop 与 stock 都是运行中"
-          - "stock#S 有一条通过，执行时库存服务由 sop-board env stop 停着（按 run.yaml 的 RUN-05-P03 产生）"
-          - "shop#W 先有一条 Agent 独立验收通过；之后的一次运行里由操作者 N 写为未执行，原因为“缺少凭据变量 DEMO_MERCHANT_PASSWORD”（按 run.yaml 的 RUN-05-P02 产生）"
-        steps:
-          - "本机浏览器打开 /p/demo，打开 stock#S 的详情"
-          - "打开 shop#W 的详情并展开历史"
-          - "查看本机页面上本检出的服务状态"
-          - "另一台设备从内网地址打开 /p/demo，依次查看 stock#S、shop#W 的详情，并查找服务状态"
-        expected:
-          - "stock#S 的结果详情显示“执行时 stock（库存查询与扣减）已停止”"
-          - "shop#W 的状态为通过；详情显示最近一次未执行：操作者 N、时间与“缺少凭据变量 DEMO_MERCHANT_PASSWORD”"
-          - "shop#W 的历史里只有那条通过，没有与这次未执行对应的结果"
-          - "本机页面显示 shop 运行中、stock 运行中，各带业务说明"
-          - "内网的 stock#S 详情同样注明执行时库存服务已停止；内网的 shop#W 详情显示最近一次未执行的人与时间，不出现变量名 DEMO_MERCHANT_PASSWORD"
-          - "内网页面上找不到服务状态"
-        forbidden_effects:
-          - "未执行使 shop#W 显示为未执行、受阻或待复测"
-          - "内网页面或接口出现服务状态、本机路径或凭据变量名"
-        refs: ["docs/design.md#看板：三栏场景工作台（问题 2）", "docs/design.md#已定决策（2026-11-10 用户答复）"]
-        evidence_hints: ["本机与内网各场景详情的截图", "本机页面服务状态的截图", "内网接口响应（不含服务状态与变量名）"]
-
-  - id: WB-08
-    title: 跨机器查看结果与证据，别的机器和别的分支不改写本机本分支的状态
-    actor: 测试同学
-    entry: "A 的看板与 B 的看板的工作台（本机与内网）；两边的 sop-board status --json"
-    must:
-      - "结论（Agent 的通过与失败、人工标注、修复关闭）在产品内共享：一台机器登记后，同一分支的其他机器看到相同的状态"
-      - "证据文件留在产出它的机器上：别的看板从产出机器的看板取回、核对 sha256 后转给页面，不在本机保存；那台看板没开、没加 --lan 或地址失效时，显示“证据在 <机器显示名> 的机器上”"
-      - "非结论（受阻、跳过、守护未通过）只改变产出它的机器和检出上的状态；别的机器在场景详情的“其他机器上的情况”里看到：谁、哪台机器、什么时候、原因"
-      - "本分支优先：当前指纹在本分支上有结论时只用本分支的；没有时用全部分支的，并标出来源分支"
-      - "本分支有结论时，已并入当前分支、又比本分支最近一次结论更晚的结论也算本分支的：取证时各仓库没有未提交改动、执行期间产品没变，且各仓库的提交都已是本检出 HEAD 的祖先；状态旁与历史里标“来自 <分支>（已并入）”。从别的分支分出来时带着的旧结论不算"
-      - "历史里每条记录写明产出机器与分支"
-    scenarios:
-      - id: WB-08-P01
-        polarity: positive
-        title: B 的看板显示 A 的结果、证据与历史，内网设备同样可见，在 B 的看板上的标注回到 A
-        actor: 测试同学
-        priority: P0
-        verify: web
-        initial_state:
-          - "双机项目处于“双机结果”；A 的看板与 B 的看板都以 --lan 运行"
-          - "内网设备的浏览器已存有姓名 张测"
-        steps:
-          - "在 A、B 分别运行 sop-board status --json"
-          - "本机浏览器打开 B 的看板，打开 shop#W 的详情，查看状态、证据画廊与历史"
-          - "内网设备从 B 的看板的内网地址打开 shop#W 与 shop#A 的详情，播放录像并打开请求响应证据"
-          - "测试同学在内网设备上把 shop#A 标注为通过；随后在 A 的看板打开 shop#A"
-          - "列出 B 的数据根目录中 evidence 目录的文件"
-        expected:
-          - "两边 status 的各场景状态与计数相同：shop#A、shop#W 通过，shop#X 失败，shop#B 未执行"
-          - "B 的看板 shop#W 显示通过并带“待人工复核”；截图直接显示，录像可以播放，文件的 sha256 与 A 登记的一致"
-          - "历史中这条结果写明产出机器为 A 的机器、分支为 main、独立性为独立验收"
-          - "内网设备在 B 的看板上同样看到这些结果，并能打开证据"
-          - "标注后 A 的看板 shop#A 的历史出现 张测 的通过标注，“待人工复核”消失"
-          - "B 的 evidence 目录里没有这些证据文件"
-        forbidden_effects:
-          - "证据文件被上传到共享库，或复制到 B 的机器"
-          - "内网页面出现本机路径、会话编号或共享库的主机、端口与库名"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#看板：三栏场景工作台（问题 2）"]
-        evidence_hints: ["两边的 status --json", "B 的看板本机与内网的截图", "证据请求的地址与响应摘要", "A 的看板 shop#A 历史截图", "B 的 evidence 目录清单"]
-      - id: WB-08-P02
-        polarity: positive
-        title: B 机器上的受阻只让 B 的看板显示受阻，A 的看板保持通过并在“其他机器上的情况”里看到
-        actor: 测试同学
-        priority: P0
-        verify: web
-        initial_state:
-          - "双机项目处于“双机结果”：shop#W 在两边都显示通过并带“待人工复核”"
-        steps:
-          - "在 B 运行 sop-board run prepare --scope shop#W --session TB；执行期间用 kill -ABRT 结束 B 的 merchant 浏览器进程；执行者运行 run submit"
-          - "在 B 的看板打开 shop#W，在 B 运行 sop-board status --json"
-          - "在 A 的看板打开 shop#W，在 A 运行 sop-board status --json 与 sop-board run prepare --scope pending --session TA --json"
-        expected:
-          - "B 的看板与 status：shop#W 为受阻，原因写明浏览器进程因 SIGABRT 退出"
-          - "A 的看板与 status：shop#W 仍为通过并带“待人工复核”"
-          - "A 的 shop#W 详情的“其他机器上的情况”显示一条：周乙、B 的机器、时间、受阻及原因"
-          - "A 的 pending 范围不含 shop#W"
-        forbidden_effects:
-          - "B 的受阻使 A 的 shop#W 离开通过，或失去“待人工复核”"
-          - "B 的受阻在 A 的看板上完全看不到"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#场景状态（按检出推导，不存储）"]
-        evidence_hints: ["B 的 submit 输出", "两边 shop#W 详情截图", "两边的 status --json", "A 的 pending.json"]
-      - id: WB-08-P03
-        polarity: positive
-        title: 另一分支上的失败不覆盖本分支的通过，另一分支没有结论的场景显示本分支的结果并标出来源
-        actor: 测试同学
-        priority: P1
-        verify: web
-        initial_state:
-          - "双机项目处于“双机结果”"
-          - "B 已用 sop-board checkout create feat 建立检出 feat（它所在的分支下称 feat 分支，实际分支名以 checkout create 建立的为准），并在其中把 shop#A 所验证的业务逻辑改坏（未提交）；场景文件与 main 相同"
-        steps:
-          - "在 B 的 feat 检出经演示项目入口执行 shop#A，按实际结果提交（失败）"
-          - "在 A 的看板打开 shop#A 并展开历史"
-          - "在 B 的看板先后用检出切换选 main 与 feat，查看 shop#A 与 shop#W"
-        expected:
-          - "A 的看板（main 分支）shop#A 仍为通过；历史里只有 main 分支的记录"
-          - "B 的看板选 main 时 shop#A 仍为通过"
-          - "B 的看板选 feat 时 shop#A 为失败，历史写明分支为 feat 检出所在的分支"
-          - "B 的看板选 feat 时 shop#W 显示通过，并在状态旁标出来源分支 main"
-        forbidden_effects:
-          - "feat 分支的失败使 main 分支的 shop#A 显示为失败"
-          - "feat 检出下 shop#W 显示为未执行，或显示了 main 的结果却不标来源分支"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#场景状态（按检出推导，不存储）"]
-        evidence_hints: ["B 的 feat 检出的 submit 输出", "A 的看板 shop#A 详情与历史截图", "B 的看板两个检出下的截图"]
-      - id: WB-08-P04
-        polarity: positive
-        title: wt1 分支提交后验收的结论合并回 main 后显示为已并入；工作区不干净时登记的结论不并入
-        actor: 测试同学
-        priority: P0
-        verify: web
-        initial_state:
-          - "单机的演示项目（setup.yaml 文件头）；main 上 shop#X 为失败（预埋缺陷），shop#B 为通过，都是 main 分支的结论"
-          - "wt1 检出所在的分支下称 wt1 分支；wt1 中修好了预埋缺陷并已提交，场景文件与 main 相同"
-        steps:
-          - "在 wt1 运行 sop-board run prepare --scope shop#X --session S1，执行者执行 shop#X 并提交（通过）"
-          - "在 wt1 把 shop#B 所验证的业务逻辑改坏（不提交），运行 sop-board run prepare --scope shop#B --session S2，执行并提交（失败）；然后撤销这处改动"
-          - "本机浏览器打开 main 的工作台，查看 shop#X 与 shop#B"
-          - "把 wt1 分支在各仓库的提交合并进 main（git merge）；刷新 main 的工作台，查看 shop#X 与 shop#B 的状态与历史"
-          - "在 main 运行 sop-board status --json 与 sop-board report"
-        expected:
-          - "合并前 main 的 shop#X 仍为失败，shop#B 仍为通过"
-          - "合并后 main 的 shop#X 为通过，状态旁标“来自 <wt1 分支>（已并入）”；历史里这条通过写明分支为 wt1 分支"
-          - "合并后 main 的 shop#B 仍为 main 自己的通过：wt1 分支上那条失败取证时工作区有未提交改动，不算已并入"
-          - "status 与报告中 shop#X 同样为通过并标来源，shop#B 为通过"
-        forbidden_effects:
-          - "合并之前 wt1 分支的结论就改变了 main 的状态"
-          - "合并后 main 的 shop#X 仍显示失败"
-          - "wt1 分支上工作区不干净时登记的失败改变 main 的 shop#B"
-          - "已并入的结论不标来源分支"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#场景状态（按检出推导，不存储）"]
-        evidence_hints: ["两次 submit 输出", "合并前后 main 工作台的截图", "git log --graph", "status --json 与报告片段"]
-      - id: WB-08-N01
-        polarity: negative
-        negative_type: disconnect
-        title: 产出机器的看板没开或没加 --lan 时显示“证据在 A 的机器上”，状态与文字结果照常
-        actor: 测试同学
-        priority: P0
-        verify: web
-        initial_state:
-          - "双机项目处于“双机结果”；A 的看板与 B 的看板都以 --lan 运行，B 的看板上 shop#W 的截图与录像可以打开"
-        steps:
-          - "停掉 A 的看板，在 B 的看板（本机与内网设备）刷新并打开 shop#W 的详情"
-          - "不带 --lan 重新启动 A 的看板，在 B 的看板刷新 shop#W 的详情"
-          - "停掉后带 --lan 再启动 A 的看板，在 B 的看板刷新 shop#W 的详情"
-        expected:
-          - "A 的看板停掉后，B 的看板 shop#W 的状态、实际结果与历史照常显示；证据位置显示“证据在 林甲@<主机名> 的机器上”"
-          - "A 的看板不带 --lan 运行时，B 的看板同样显示“证据在 林甲@<主机名> 的机器上”"
-          - "A 的看板带 --lan 重新运行后，B 的看板上的截图与录像恢复显示"
-        forbidden_effects:
-          - "读不到证据时页面报错、整条结果不显示，或 shop#W 的状态改变"
-          - "页面显示损坏的图片或播放器而不说明证据在哪台机器上"
-        refs: ["docs/design.md#已定决策（2026-11-10 用户答复）", "docs/design.md#看板：三栏场景工作台（问题 2）"]
-        evidence_hints: ["三种情况下 B 的看板 shop#W 详情截图", "A 的看板启停记录"]
 
   - id: WB-09
     title: 按分支安排人工验收或搁置
@@ -705,7 +365,7 @@ sops:
           - "wt1 的本分支处置计数均为 0，详情标出 main 上两条处置；main 的 shop#X 改动后按新指纹显示未执行，仍显示「已搁置」与原原因"
           - "撤销后两条均回到常规筛选，shop#B 仍为通过，shop#X 仍为未执行；重复 clear 成功，cleared 为空，unchanged 只有 shop#X"
         forbidden_effects: ["设置或撤销时生成结果或删除已有结果", "其他分支的处置使 wt1 的常规筛选少场景", "更改场景内容后处置被清掉"]
-        refs: ["docs/design.md 已定决策 30 第一段：处置", "docs/reference.md#处置", "docs/reference.md#10. 报告与看板页面"]
+        refs: [".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md：处置", "docs/reference.md#处置", "docs/reference.md#10. 报告与看板页面"]
         evidence_hints: ["本机与内网截图", "命令输出", "退款入口证据", "标注与处置记录"]
       - id: WB-09-N01
         polarity: negative
@@ -723,36 +383,8 @@ sops:
           - "内网可查看徽标和原因，没有设置或撤销入口，两次写入均返回 HTTP 403、local-only"
           - "本机命令以 scenario-not-found、退出码 1 返回，处置列表仍只有 shop#X，种类与原因不变"
         forbidden_effects: ["内网请求更改或撤销处置", "无效场景键导致 shop#A 先被设置"]
-        refs: ["docs/design.md 已定决策 30 第一段：处置", "docs/reference.md#10. 报告与看板页面"]
+        refs: [".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md：处置", "docs/reference.md#10. 报告与看板页面"]
         evidence_hints: ["内网页面截图、请求和响应", "本机命令输出"]
-
-  - id: WB-10
-    title: 从命令行查找场景并追溯取证历史
-    actor: 开发者
-    entry: "sop-board scenario list 与 scenario show"
-    negative_exempt: "只读查询；筛选无匹配与点名不存在的场景在 WB-10-P01 同轮核对"
-    scenarios:
-      - id: WB-10-P01
-        polarity: positive
-        title: 从引用和时间找到有处置的场景，追溯结果、人工标注和守护运行
-        actor: 开发者
-        priority: P1
-        verify: cli
-        initial_state:
-          - "report.yaml 文件头的“混合结果”；记录 shop#A 原 Agent 运行的时间、独立性及准备时 app、lib 的完整提交哈希，并用只读查询记录最后一次 retest 那条守护运行的产品快照摘要"
-          - "为 shop#A 补上唯一引用 refund.md#R2（四要素不变），在 main 为它设置 human，原因为“人工核对退款流水”"
-          - "用工作台给 shop#A 登记人工通过，署名 张测、说明“流水为 99.00”；人工标注晚于现有守护运行，记录标注时本机时区的日期 D，并用只读查询记录这条标注的产品快照摘要"
-        steps:
-          - "运行 scenario list --file shop --status pass --since D --ref 'refund.md#R2' --text '99.00'；分别仅将日期换成 D 的下一天、仅将状态换成 fail，重跑两次"
-          - "运行 scenario show shop#A，核对场景、处置、徽标、有效守护与历史；另查不存在的 shop#MISSING"
-        expected:
-          - "首条命令的结果恰为 shop#A，带标题、pass、原 Agent 结果时间和 independent、human 及原因，以及 refund.md#R2；只换日期或状态都返回空数组，退出码为 0"
-          - "详情与清单同为通过，显示同一处置和有效守护；当前内容的历史按时间倒序，人工标注在首，最近的守护运行在它之后、原 Agent 结果之前"
-          - "人工条目写 张测 和 note“流水为 99.00”；最近的守护条目写实际执行人及通过；人工标注和最新守护的 commits 为 null，product_digest 分别等于起点记录的两个摘要；Agent 条目为 independent，带执行会话、分支与产出机器，并列出准备时 app、lib 的完整提交哈希"
-          - "不存在的键返回 scenario-not-found、退出码 1"
-        forbidden_effects: ["处置使状态查询漏掉本条", "用当前 app 提交替换早先取证时的提交", "守护运行被登记成 Agent 结果"]
-        refs: ["docs/design.md 已定决策 30 第一段：按场景查询", "docs/reference.md#按场景查询"]
-        evidence_hints: ["命令原文、JSON 和退出码", "原运行的 snapshot.json", "守护输出与人工标注"]
 
   - id: WB-11
     title: 从工作台找到卡住的场景与疑似缺陷
@@ -776,5 +408,5 @@ sops:
           - "疑似缺陷的 shop#B 在 held 和待人处理排在未标疑似的 shop#A 前；本机与内网能阅读业务原因，内网无本机路径或凭据字段"
           - "capability、precondition、scenario 随提交登记后即有各自条目；点名 shop#B 可准备并提示，改四要素后恢复自动入选，旧条目仍能查看且标明不适用"
         forbidden_effects: ["把卡住作为新状态计数", "把疑似缺陷直接记成失败", "指纹变化后旧条目继续拦截"]
-        refs: ["docs/design.md 已定决策 30 第二段 A", "docs/reference.md#待人处理"]
+        refs: [".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md", "docs/reference.md#待人处理"]
         evidence_hints: ["本机和内网页面截图、文本及响应", "status 与范围输出", "裁决和场景修订记录"]

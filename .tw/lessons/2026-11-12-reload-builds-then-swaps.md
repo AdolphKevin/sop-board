@@ -3,7 +3,6 @@ title: "守护进程里共用的配置对象重新读取时先在局部算好，
 scope: ["self:src/sop_board/config.py", "self:src/sop_board/server.py", "self:src/sop_board/envs.py"]
 source: ["统一验收 2026-11-12 ENV-02-P01 步骤 1：main 与 wt1 同时 run prepare，5 次里 4 次被以“项目配置不合格”拒绝"]
 verified: {"self": {"commit": "f6a021cc16d990c96529af290b929dcc7937915b", "date": "2026-11-12"}}
-guards: ["self:docs/sop/environment.yaml#ENV-02-P01"]
 tags: ["并发", "run prepare", "env up", "配置不合格", "同一仓库不能重复声明", "须为已声明的仓库别名", "reload", "守护进程", "线程"]
 ---
 # 守护进程里共用的配置对象重新读取时先在局部算好，再一次换上

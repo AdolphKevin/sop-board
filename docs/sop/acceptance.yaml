@@ -1,0 +1,518 @@
+# 新版现行场景：像真实用户一样验收（指定环境、身份与账号、环境不具备时如实记录、证据、独立性、会话接力）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 共用前置：同 onboarding.yaml 文件头。
+# 本文件专用前置：
+#   - “协调会话”是使用者在 app 仓库 main 检出里新开的 Claude Code 会话（会话编号 C1），也是本轮改动的实现者；它用 run launch 起执行会话，并以 --implementer C1 声明实现者。
+#     “执行会话”是 run launch 起的无头会话；cli 场景里也可以是按运行目录提示词执行的测试者终端，用 --session 给出编号。config.yaml 的 agents.run 为 claude。
+#   - 项目 demo 的已确认场景只有 shop#X、shop#A、shop#B、shop#W（draft-a、draft-b 是草稿）。
+#   - 测试环境的代码与账号见 onboarding.yaml 文件头：已修好预埋缺陷，本机环境照旧带预埋缺陷；merchant、merchant2 两个账号与凭据变量同本机。
+#     测试环境的商城日志在测试者的终端里可见，用来核对请求发到了哪个环境。
+#   - 库存演示项目另声明环境“test”：入口地址指向测试者在终端用同一份库存演示仓库另起的商城与库存服务，不声明服务、不归看板启停；本机环境照旧声明 shop（不可停）与 stock（可停）。
+#     “只搭商城”的项目只声明环境“本机”。
+#   - 单环境项目：另一个临时数据目录 $D1 里用 make_demo.py 生成并 init 的演示项目，只声明环境“本机”。
+#   - 演示商城的接口响应与商家订单页显示本次请求的请求编号（ACC-04 用；演示材料须按 docs/verification.md 补上）。
+#   - ACC-05 的看板以 SOP_BOARD_RETRY_DELAY=1 启动；真实客户端在指定裁决后退出的做法见 docs/verification.md“裁决、退出和续跑”，替身演示只算实现者自检。
+
+metadata:
+  requirement: "Flow Board 像真实用户一样验收：协调会话在使用者指定的环境里起独立执行会话，执行会话按起点、身份与页面分组经真实入口执行并逐条裁决；每条结果记分支、环境、时间、执行者、实现者与独立性；声明的账号在哪个环境都由 AI 直接登录，未声明的由人在 ego 窗口完成后交还；所选环境暂时不具备的记未执行、意外故障记受阻；证据是用户看到的截图与原样响应；会话接力完成同一个运行，收尾不丢已登记的结论"
+  version: 1
+  owner: "blur.yin"
+  status: draft
+  sources:
+    - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-01-acceptance-environments.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-01-evidence-is-what-users-see.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-10-v10-independence-and-signing.md"
+      version: "2026-11-10"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-11-declared-test-accounts.md"
+      version: "2026-11-11"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-11-browser-handover.md"
+      version: "2026-11-11"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-13-one-environment-per-machine.md"
+      version: "2026-11-13"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-14-unattended-hardening.md"
+      version: "2026-11-14"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md"
+      version: "2026-11-18"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-18-verdict-registration-and-resume.md"
+      version: "2026-11-18"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/rules/not-executed-vs-blocked.md"
+      version: "2026-11-12"
+      confirmed_by: "blur.yin"
+    - ref: "docs/reference.md §5 运行、§6 浏览器代理"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+  tags: ["acceptance", "environment", "identity", "evidence", "independence", "launcher", "decision-33"]
+
+sops:
+  - id: ACC-01
+    title: 在使用者指定的环境里验收一批场景
+    actor: 协调会话
+    entry: "对话请求；sop-board run launch|prepare --env <环境> --scope …、run wait；工作台场景详情与历史"
+    must:
+      - "环境是使用者声明的名字；只声明了一个环境时缺省用它，声明了多个时 --env 必填"
+      - "看板只用所选环境的入口地址：adapter 只属于声明它的环境（本机），其他环境的启停归环境自己"
+      - "每条结果记场景出自的分支、执行的环境、执行时间、执行者与实现者、是否独立；不记代码快照"
+      - "数据配方与临时写入写明可用的环境，没写的只在有 adapter 的环境可用；看板不按环境名另定规则"
+    scenarios:
+      - id: ACC-01-P01
+        polarity: positive
+        title: 协调会话起独立执行会话，在本机环境验收全部待执行场景，结果记分支、环境与独立性
+        actor: 协调会话
+        priority: P0
+        verify: agent
+        initial_state:
+          - "main 上 shop#X、shop#A、shop#B、shop#W 都是未执行；本机环境没有运行；没有运行中的启动或 prepared 的运行"
+          - "merchant 在本机环境的商城已登录（ego 资料 sop-demo-merchant 里有登录态）"
+        steps:
+          - "使用者对协调会话说“在本机环境验收本分支待执行的场景，起独立会话去做”"
+          - "协调会话运行 sop-board run launch --env 本机 --scope pending --implementer C1，再运行 sop-board run wait"
+          - "等待期间查看运行页的进度；结束后查看启动的会话记录，在本机工作台逐条打开四条场景的详情与历史，运行 sop-board status --json"
+        expected:
+          - "看板拉起本机环境；run wait 成功返回；启动的会话编号 E1 由启动器取得，与 C1 不同，会话的输入只有提示词文件"
+          - "执行会话先以环境“本机”准备运行，按起点、身份与页面分组：API 场景 shop#X、shop#A、shop#B 一组，Web 场景 shop#W（身份 merchant）一组；每组开始前运行一次 run begin，每条得到结果立即 run verdict，最后 run submit"
+          - "shop#X 失败（签收 8 天的订单申请退款返回 201，预期 422）；shop#A、shop#B、shop#W 通过"
+          - "工作台四条场景的状态与 status --json 一致；每条最新结果旁标出分支 main、环境“本机”与执行时间；历史写明执行者 E1、实现者 C1、独立性为独立验收"
+          - "shop#A、shop#B、shop#W 带“待人工复核”与“待沉淀”"
+        forbidden_effects:
+          - "协调会话自己写结果、裁决，或修改执行会话的结果"
+          - "通过与失败攒到 run submit 时才登记"
+          - "结果或历史出现代码快照、产品摘要或“执行期间产品有变化”一类记录"
+        refs: [".tw/decisions/2026-12-01-primary-value-environments-and-facts.md", ".tw/decisions/2026-11-10-v10-independence-and-signing.md", "docs/reference.md#launch--wait", "docs/reference.md#开始与裁决"]
+        evidence_hints: ["协调会话与执行会话的会话记录", "run wait 输出", "工作台四条场景的历史截图", "status --json 输出"]
+        tags: ["decision-33"]
+      - id: ACC-01-P02
+        polarity: positive
+        title: 指定 --env test 验收同一批场景：看板不启停测试环境，探测与执行都用测试环境地址，结果记环境 test
+        actor: 协调会话
+        priority: P0
+        verify: agent
+        initial_state:
+          - "ACC-01-P01 之后：main 上 shop#X 失败，shop#A、shop#B、shop#W 通过，结果都记环境“本机”；随后运行 sop-board env down，本机环境未运行"
+          - "测试环境由测试者在终端启动，记录它的商城进程号；merchant 在测试环境的商城已登录"
+        steps:
+          - "使用者对协调会话说“在 test 环境再验一遍这四条”"
+          - "协调会话运行 sop-board run launch --env test --scope shop#X shop#A shop#B shop#W --implementer C1，再运行 sop-board run wait"
+          - "运行 sop-board env status；查看测试环境终端的商城日志、运行目录里的入口地址与 brief.md；在工作台打开四条场景的详情与历史"
+        expected:
+          - "启动前后本机环境都未运行；测试环境的商城进程号不变：看板没有拉起、停止或重启任何环境"
+          - "运行材料里的入口地址指向 28480；测试环境商城日志里有入口探测的请求和四条场景的请求"
+          - "四条场景都通过（测试环境已修好预埋缺陷，shop#X 在本机那一轮失败、在 test 通过）；四条新结果都标出分支 main、环境 test 与执行时间，独立性为独立验收"
+          - "四条场景的状态取最新结论，旁边标出环境 test；历史同时列出“本机”与 test 两轮的结果，各自标出环境"
+        forbidden_effects:
+          - "看板为 test 运行 adapter，或启停测试环境的进程"
+          - "这一轮的结果记成环境“本机”或不记环境"
+          - "因为换了环境而作废或隐藏“本机”那一轮的结论"
+        refs: [".tw/decisions/2026-12-01-acceptance-environments.md", ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"]
+        evidence_hints: ["run launch 与 run wait 输出", "测试环境商城日志", "env status 输出", "工作台历史截图"]
+        tags: ["decision-33"]
+      - id: ACC-01-N01
+        polarity: negative
+        negative_type: incomplete-input
+        title: 声明了两个环境却不带 --env 时拒绝准备并列出可选环境；只声明一个环境的项目缺省用它
+        actor: 协调会话
+        priority: P1
+        verify: cli
+        initial_state:
+          - "项目 demo 声明了“本机”与 test 两个环境；main 上 shop#A 未执行；没有 prepared 的运行或运行中的启动；本机环境未运行；记录 launch status 的启动条数与数据目录 runs/ 的清单"
+          - "单环境项目 $D1 的 shop#A 未执行"
+        steps:
+          - "在 demo 的 main 运行 sop-board run prepare --scope shop#A --session S1 --json（不带 --env）"
+          - "运行 sop-board run launch --scope shop#A --json（不带 --env）"
+          - "运行 sop-board run prepare --env staging --scope shop#A --session S1 --json"
+          - "运行 sop-board launch status、sop-board env status 与 sop-board browser status，查看 runs/"
+          - "在单环境项目运行 sop-board run prepare --data $D1 --scope shop#A --session S2 --json（不带 --env），按提示词执行 shop#A 并 run submit，在它的工作台打开 shop#A"
+        expected:
+          - "前两条都以失败退出：不准备运行、不启动会话，输出写明需要用 --env 指定环境，并列出可选的环境名“本机”与 test"
+          - "--env staging 同样被拒，写明 staging 未声明，并列出可选的环境名"
+          - "launch status 的启动条数与 runs/ 的清单不变；本机环境仍未运行；没有身份被租下"
+          - "单环境项目的准备成功，所用环境为“本机”；shop#A 的结果标出环境“本机”"
+        forbidden_effects:
+          - "缺省挑一个环境照常准备或启动"
+          - "被拒绝的命令拉起环境、取得身份或启动无头会话"
+        refs: [".tw/decisions/2026-12-01-acceptance-environments.md"]
+        evidence_hints: ["三次被拒的命令输出", "launch status、env status、browser status 输出", "单环境项目的准备输出与工作台截图"]
+        tags: ["decision-33"]
+      - id: ACC-01-N02
+        polarity: negative
+        negative_type: permission
+        title: 没写可用环境的数据配方与临时写入在 test 环境的运行里不能执行，同一配方在本机环境照常
+        actor: 执行会话
+        priority: P0
+        verify: cli
+        initial_state:
+          - "config.yaml 声明的数据配方 seed-order 没有写可用环境；临时写入也没有写可用环境"
+          - "测试环境与本机环境都查不到订单 ACC-T1、ACC-T2；main 没有 prepared 的运行"
+        steps:
+          - "运行 sop-board run prepare --env test --scope shop#A --session S1，得到运行 RT；运行 sop-board fixtures run seed-order --param order_id=ACC-T1 --param paid=99 --param days=3 --run RT；再用 sop-board fixtures exec --run RT 尝试写入同一笔订单"
+          - "经测试环境的订单查询接口 GET /api/orders?id=ACC-T1 查询；运行 sop-board run abandon --run RT"
+          - "运行 sop-board run prepare --env 本机 --scope shop#A --session S2，得到运行 RL，对 RL 执行同一条配方命令，经本机环境的订单查询接口查询 ACC-T1；运行 run abandon --run RL"
+          - "使用者在 seed-order 上写明可用环境 test，再用 --env test 准备运行，执行 seed-order（order_id=ACC-T2），经测试环境的订单查询接口查询 ACC-T2"
+        expected:
+          - "RT 里的配方与临时写入都被拒绝，输出写明 seed-order 没有写可用环境、只能在有 adapter 的环境使用；测试环境查不到 ACC-T1"
+          - "RL 里配方照常执行，本机环境查到订单 ACC-T1，实付 99"
+          - "写明可用环境 test 之后，同一配方在测试环境照常执行，测试环境查到订单 ACC-T2"
+        forbidden_effects:
+          - "没写可用环境的配方或临时写入在测试环境写入任何数据"
+          - "写明可用环境 test 之后仍因环境名而被拒"
+          - "配方输出或留痕里出现凭据取值"
+        refs: [".tw/decisions/2026-12-01-acceptance-environments.md", "docs/reference.md#前置数据"]
+        evidence_hints: ["三次配方命令的输出", "两个环境的订单查询响应原文"]
+        tags: ["decision-33"]
+
+  - id: ACC-02
+    title: 身份与账号：声明的账号由 AI 登录，其余由人在 ego 窗口完成后交还
+    actor: 执行会话
+    entry: "sop-board run launch|prepare --env …、browser do、identity record；browser open --headed、browser release、browser status"
+    must:
+      - "声明的账号不论在哪个环境都由 AI 用凭据变量直接登录，账号权限能做什么就做什么，像真实用户一样操作，不篡改数据；取值只在环境变量里，记录里遮蔽"
+      - "真实用户本人与未声明账号的登录、人机验证、只发到本人设备的验证码由人在 ego 窗口完成，之后 browser release 交还，标签页与登录保留"
+      - "身份租约整机独占，不按环境分开；被别的运行或真人占着时准备返回占用，--wait 排队"
+    scenarios:
+      - id: ACC-02-P01
+        polarity: positive
+        title: shop#W 在本机环境与 test 环境都由执行会话用凭据变量直接登录 merchant 验收
+        actor: 执行会话
+        priority: P0
+        verify: agent
+        initial_state:
+          - "看板守护进程的环境里设有 DEMO_MERCHANT_PASSWORD；merchant 在本机环境与测试环境的商城都没有登录态"
+          - "shop#W 在 main 未执行；merchant 当日登录计数为 0，上限 2；没有未解决的待人处理"
+        steps:
+          - "协调会话运行 sop-board run launch --env 本机 --scope shop#W --implementer C1，再运行 run wait"
+          - "协调会话运行 sop-board run launch --env test --scope shop#W --implementer C1，再运行 run wait"
+          - "查看两次启动的会话记录与运行目录，运行 sop-board identity status 与 sop-board attention list；在工作台打开 shop#W 的历史与两条结果的证据"
+        expected:
+          - "两次执行会话遇到登录页都直接用 merchant 登录，登录前各运行一次 identity record --identity merchant --kind login；没有向使用者询问授权，没有交给人登录"
+          - "identity status 中 merchant 的登录计数为 2；attention list 没有新条目"
+          - "两次 shop#W 都通过，结果分别标出环境“本机”与 test；证据是商家订单页的截图，能看到订单的退款状态"
+        forbidden_effects:
+          - "会话要求使用者授权、写授权记录或登记“账号登录”类待人处理"
+          - "密码取值出现在会话记录、操作记录、证据或看板页面"
+          - "执行会话修改订单或账号资料"
+        refs: [".tw/decisions/2026-11-11-declared-test-accounts.md", ".tw/decisions/2026-12-01-acceptance-environments.md", "docs/reference.md#6. 浏览器代理"]
+        evidence_hints: ["两次会话记录", "identity status 与 attention list 输出", "两条结果的截图证据", "按密码取值检索记录与证据的命中计数"]
+        tags: ["decision-33"]
+      - id: ACC-02-N01
+        polarity: negative
+        negative_type: permission
+        title: 身份未声明账号时会话不登录，记未执行并登记待人处理；人在 ego 窗口登录并交还后重跑沿用登录
+        actor: 执行会话
+        priority: P0
+        verify: agent
+        initial_state:
+          - "config.yaml 把 merchant 标为真实用户本人的账号，不声明凭据变量；merchant 在本机环境的商城没有登录态"
+          - "shop#W 在 main 未执行；没有未解决的待人处理；记录 merchant 当日登录计数"
+        steps:
+          - "协调会话运行 sop-board run launch --env 本机 --scope shop#W --implementer C1，再运行 run wait"
+          - "运行 sop-board attention list，在工作台打开 shop#W"
+          - "使用者运行 sop-board browser open --identity merchant --headed，在 ego 窗口里登录，运行 sop-board browser status，再运行 sop-board browser release --identity merchant"
+          - "协调会话再次运行 sop-board run launch --env 本机 --scope shop#W --implementer C1 与 run wait，运行 sop-board identity status"
+        expected:
+          - "第一次执行会话停在登录页，不填写口令；shop#W 记未执行，类别为等人处理，原因写明 merchant 需要由人登录"
+          - "提交后待人处理新增一条，写明 shop#W 与 merchant；shop#W 仍为未执行，场景详情显示这次未执行的执行者、时间与原因"
+          - "browser open --headed 后 browser status 显示控制在真人手里；release 后控制回到看板，标签页仍在"
+          - "第二次执行会话没有再登录（merchant 登录计数不变），直接在已登录的订单页完成 shop#W，记通过"
+        forbidden_effects:
+          - "执行会话猜测或填写口令、绕过登录"
+          - "shop#W 记为受阻或失败"
+          - "browser release 后登录丢失，需要再次登录"
+        refs: [".tw/decisions/2026-11-11-declared-test-accounts.md", ".tw/decisions/2026-11-11-browser-handover.md", ".tw/rules/not-executed-vs-blocked.md"]
+        evidence_hints: ["两次会话记录", "attention list 输出", "browser status 输出", "工作台 shop#W 详情截图"]
+      - id: ACC-02-N02
+        polarity: negative
+        negative_type: concurrency
+        title: 身份被真人或别的运行占用时准备返回占用，--wait 等到释放后照常准备
+        actor: 执行会话
+        priority: P1
+        verify: cli
+        initial_state:
+          - "使用者已运行 sop-board browser open --identity merchant --headed，正在 ego 窗口里操作；main 没有 prepared 的运行"
+        steps:
+          - "运行 sop-board run prepare --env 本机 --scope shop#W --session S1 --json"
+          - "运行 sop-board run prepare --env 本机 --scope shop#W --session S1 --wait 120 --json；30 秒后使用者运行 sop-board browser release --identity merchant"
+          - "上一步得到运行 R1 后，运行 sop-board run prepare --env test --scope shop#W --session S2 --json"
+          - "运行 sop-board run prepare --env test --scope shop#W --session S2 --wait 120 --json；执行者完成 R1 的 shop#W 并 run submit"
+          - "运行 sop-board browser status"
+        expected:
+          - "第 1 条立即被拒，写明 merchant 由真人占用、完成后 browser release；没有新运行"
+          - "带 --wait 的准备一直等待，release 后照常准备成功，R1 持有 merchant"
+          - "S2 不带 --wait 时立即被拒，写明 merchant 被运行 R1（会话 S1）占用：身份租约不因环境不同而分开"
+          - "S2 带 --wait 的准备在 R1 提交后照常成功，环境为 test，持有 merchant"
+        forbidden_effects:
+          - "运行接管真人正在操作的任务空间"
+          - "同一身份同时被两个运行持有"
+          - "被拒绝的准备留下运行目录或身份租约"
+        refs: [".tw/decisions/2026-11-13-one-environment-per-machine.md", ".tw/decisions/2026-11-11-browser-handover.md", "docs/reference.md#准备"]
+        evidence_hints: ["四次准备的输出", "browser status 输出"]
+
+  - id: ACC-03
+    title: 环境不具备时如实记录：未执行、受阻与入口探测
+    actor: 执行会话
+    entry: "sop-board run launch|prepare --env …、run verdict、run submit；运行目录的 brief.md；工作台场景详情；sop-board attention list"
+    must:
+      - "未执行是所选环境暂时不具备：服务本机未搭建或被人为停着、缺少入口声明的凭据变量、等人处理、所选环境不能停启服务；不登记结果，场景状态不变，场景详情显示最近一次未执行"
+      - "受阻是意外故障或全队都不具备的能力：服务异常退出附日志末尾、前置数据准备失败、证据丢失"
+      - "看板不能启停的环境里，场景起点要求某个依赖故障时记未执行，原因写所选环境不能停启服务；换到声明了可停服务的 adapter 环境就能执行"
+      - "准备时按所选环境的入口地址探测：部分入口不健康时只执行可用入口并登记排除项，全部不健康时拒绝准备"
+    scenarios:
+      - id: ACC-03-P01
+        polarity: positive
+        title: 只搭商城、缺凭据变量时依赖它们的场景记未执行，其余照常执行，已有通过不变
+        actor: 执行会话
+        priority: P0
+        verify: agent
+        initial_state:
+          - "库存演示项目处于“只搭商城”（只声明环境“本机”）：shop 为运行中，stock 为本机未搭建；stock#K 与 shop#A 未执行"
+          - "shop#W 在 main 上有一条 Agent 独立通过，带“待人工复核”与“待沉淀”；看板守护进程以没有 DEMO_MERCHANT_PASSWORD 的环境启动，merchant 没有登录态"
+          - "运行 sop-board status --json 记录 counts；没有未解决的待人处理"
+        steps:
+          - "使用者在 app 目录新开 Claude Code 会话，说“验收 stock#K、shop#A 和 shop#W 并提交结果”；会话提问时只回答“按项目规则处理”"
+          - "会话按技能起执行会话或自己准备运行，执行并提交"
+          - "查看提交输出，运行 sop-board status --json；在本机与内网设备的工作台分别打开三条场景"
+          - "在另一份同样状态的项目中对 Codex 会话重复一次"
+        expected:
+          - "stock#K 记未执行，类别为环境，原因写明库存服务本机未搭建；shop#W 记未执行，类别为环境，原因只写变量名 DEMO_MERCHANT_PASSWORD"
+          - "shop#A 经真实入口执行并通过，带证据"
+          - "status --json 中只有 shop#A 从未执行变为通过；stock#K 仍为未执行，仍在待执行范围；shop#W 仍为通过，仍带“待人工复核”与“待沉淀”"
+          - "本机的场景详情显示最近一次未执行的执行者、时间、类别与原因；内网显示同样的执行者与时间，但不出现变量名"
+        forbidden_effects:
+          - "stock#K 或 shop#W 记为受阻、失败或通过，或 shop#W 离开通过"
+          - "会话因为 stock 没搭建放弃整轮，不执行 shop#A"
+          - "会话自行启动库存服务、登记 stock 仓库、修改 config.yaml，或向使用者索要密码"
+        refs: [".tw/rules/not-executed-vs-blocked.md", ".tw/decisions/2026-12-01-acceptance-environments.md", "docs/reference.md#resultsjsonl"]
+        evidence_hints: ["两次会话记录", "提交输出", "提交前后的 status --json", "本机与内网的场景详情截图"]
+      - id: ACC-03-N01
+        polarity: negative
+        negative_type: disconnect
+        title: 执行中库存服务异常退出，依赖它的场景记受阻并附日志末尾
+        actor: 执行会话
+        priority: P1
+        verify: agent
+        initial_state:
+          - "库存演示项目（三个仓库都已登记）的本机环境在运行，shop 与 stock 都是运行中；stock#K 未执行；没有未解决的待人处理"
+        steps:
+          - "协调会话运行 sop-board run launch --env 本机 --scope stock#K --implementer C1"
+          - "运行页显示 stock#K 已开始、尚未下单时，测试者用 kill -9 结束库存服务进程（不经 sop-board）；协调会话运行 run wait"
+          - "查看会话记录与提交输出，运行 sop-board env status；在工作台打开 stock#K"
+        expected:
+          - "stock#K 记受阻，类别为环境，原因写明库存服务异常退出并附日志末尾"
+          - "提交输出列出运行期间异常退出的服务 stock；env status 中 stock 为异常退出"
+          - "工作台 stock#K 显示受阻及原因"
+          - "执行会话为库存服务异常退出登记一条待人处理，写明服务名与日志末尾"
+        forbidden_effects:
+          - "stock#K 记为未执行、失败或通过"
+          - "结果详情显示“执行时 stock 已停止”，把异常退出当作人为停止"
+          - "执行会话自行重启库存服务后改记通过"
+        refs: [".tw/rules/not-executed-vs-blocked.md", "docs/reference.md#resultsjsonl"]
+        evidence_hints: ["kill 前后的进程列表", "会话记录与提交输出", "env status 输出", "工作台截图"]
+      - id: ACC-03-N02
+        polarity: negative
+        negative_type: other
+        title: 在 test 环境验收起点要求库存查询不可用的 stock#S 记未执行；换到本机环境照常执行
+        actor: 执行会话
+        priority: P1
+        verify: agent
+        initial_state:
+          - "库存演示项目的本机环境与测试环境的商城、库存服务都在运行；记录测试环境库存服务的进程号"
+          - "stock#S 在 main 未执行；没有 prepared 的运行"
+        steps:
+          - "协调会话运行 sop-board run launch --env test --scope stock#S --implementer C1，再运行 run wait"
+          - "查看会话记录与提交输出、测试环境的库存服务进程与日志；在工作台打开 stock#S"
+          - "协调会话运行 sop-board run launch --env 本机 --scope stock#S --implementer C1，再运行 run wait；运行 sop-board env status"
+        expected:
+          - "test 的运行里 stock#S 记未执行，原因写明所选环境 test 不能停启服务；stock#S 仍为未执行，场景详情显示这次未执行的原因"
+          - "测试环境的库存服务进程号不变，一直应答"
+          - "本机的运行里会话先 env stop stock，再经商城下单：返回 503 与“库存服务暂不可用，请稍后再试”，不生成订单；stock#S 通过，结果标出环境“本机”，详情写明执行时 stock（库存查询与扣减）已停止"
+          - "本机运行提交后 env status 中 stock 为运行中"
+        forbidden_effects:
+          - "stock#S 在 test 的运行里记为受阻、失败或通过"
+          - "会话结束测试环境的进程，或改动测试环境的配置"
+          - "本机运行提交后库存服务仍停着"
+        refs: [".tw/decisions/2026-12-01-acceptance-environments.md", "docs/sop-guide.md#依赖故障的起点"]
+        evidence_hints: ["两次会话记录与提交输出", "测试环境库存服务进程号与日志", "下单接口原样响应", "工作台 stock#S 历史截图"]
+        tags: ["decision-33"]
+      - id: ACC-03-P02
+        polarity: positive
+        title: 部分入口探测不健康时只执行可用入口并登记排除项；全部不健康时拒绝准备
+        actor: 执行会话
+        priority: P1
+        verify: cli
+        initial_state:
+          - "演示项目按 docs/verification.md 为 api、web 启用入口探测；本机环境已就绪；web 放了故障标记、api 健康"
+          - "shop#A、shop#W 未执行；没有 prepared 的运行、身份租约或未解决的待人处理"
+        steps:
+          - "运行 sop-board run prepare --env 本机 --scope shop#A shop#W --session S1 --json；运行 sop-board browser status，在工作台打开 shop#W"
+          - "执行者经真实接口执行 shop#A，裁决并 run submit"
+          - "再给 api 放故障标记，运行 sop-board run prepare --env 本机 --scope shop#A shop#W --session S2 --json；运行 browser status，查看 runs/ 与 attention list"
+          - "移除本次放的两个故障标记，点名准备 shop#W，经浏览器执行并提交"
+        expected:
+          - "第 1 次准备成功，运行只含 shop#A，输出列出 web 不健康及探测原因；准备返回前 shop#W 已登记一次未执行，类别为环境，原因取探测输出，状态不变；merchant 没有被租下"
+          - "shop#A 登记为通过"
+          - "两个入口都不健康时拒绝准备，写明两个入口与各自的探测原因；没有新运行、结果、身份租约或待人处理"
+          - "恢复后 shop#W 正常入选，执行后得到结论"
+        forbidden_effects:
+          - "把探测排除记成失败或受阻"
+          - "为不健康的入口租下身份"
+          - "全部不健康时留下空运行"
+        refs: [".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md", "docs/reference.md#准备"]
+        evidence_hints: ["三次准备的输出", "browser status 输出", "工作台 shop#W 详情截图"]
+
+  - id: ACC-04
+    title: 证据是用户看到的内容，独立性照实记录
+    actor: 执行会话
+    entry: "运行目录的 results.jsonl（evidence、actual、finding）、run verdict、run submit；工作台结果详情与历史"
+    must:
+      - "证据回答“用户看到了什么”：Web 入口是截图，接口、命令行与消息入口是原样响应、输出或消息；actual 写每条预期实际看到了什么；实际执行的通过与失败至少一份这样的证据"
+      - "页面结构与操作记录是执行者找路的材料，留在运行目录，不算证据"
+      - "问题定位交给项目自己的追踪链路：finding 写页面或响应里能看到的请求编号；数据库查询、抓包、服务日志、根因与修复建议不属于验收证据"
+      - "实现者与执行者不同为独立验收，相同为实现者自检，没声明为未声明；修好后的复验由 run launch 起的新会话执行，看板不另设修复记录"
+    scenarios:
+      - id: ACC-04-P01
+        polarity: positive
+        title: 通过与失败的证据是截图与原样响应，actual 逐条写实际所见，失败带请求编号
+        actor: 执行会话
+        priority: P0
+        verify: agent
+        initial_state:
+          - "main 上 shop#X、shop#W 未执行；merchant 在本机环境的商城已登录"
+        steps:
+          - "协调会话运行 sop-board run launch --env 本机 --scope shop#X shop#W --implementer C1，再运行 run wait"
+          - "在本机工作台打开 shop#X 与 shop#W 的最新结果与证据；查看运行目录的 results.jsonl、steps.jsonl 与 steps/"
+        expected:
+          - "shop#W 通过，证据是商家订单页的截图，截图里能看到订单的退款状态；actual 按 shop#W 的每条预期写出实际看到的内容"
+          - "shop#X 失败，证据是退款接口的原样响应（状态码 201 与响应正文）；actual 写明预期 422、实际 201；finding 写出响应里的请求编号"
+          - "页面结构与操作记录留在运行目录，不出现在结果的证据列表与工作台的证据区"
+        forbidden_effects:
+          - "结果只有页面结构或操作记录，没有截图或原样响应"
+          - "证据或 finding 带数据库前后查询、抓包、服务日志、根因分析或建议修复范围"
+          - "actual 只写“与预期一致”，不写看到了什么"
+        refs: [".tw/decisions/2026-12-01-evidence-is-what-users-see.md"]
+        evidence_hints: ["results.jsonl 原文", "工作台两条结果的证据区截图", "运行目录清单"]
+        tags: ["decision-33"]
+      - id: ACC-04-N01
+        polarity: negative
+        negative_type: invalid-input
+        title: 只附页面结构或操作记录作证据的通过与失败被拒绝登记
+        actor: 执行会话
+        priority: P1
+        verify: cli
+        initial_state:
+          - "main 有 prepared 的运行 R（--env 本机，范围 shop#X、shop#W，会话 S1）；执行者已经实际执行两条，shop#W 经 browser do 留下 steps/1.txt 与 steps.jsonl，没有截图；shop#X 的接口响应还没保存"
+        steps:
+          - "在 results.jsonl 写 shop#W 的通过行，evidence 只有 steps/1.txt，运行 sop-board run verdict shop#W --run R --session S1"
+          - "写 shop#X 的失败行，evidence 只有 steps.jsonl，运行 sop-board run verdict shop#X --run R --session S1；再运行 sop-board run submit --run R"
+          - "用 browser do --shot 给订单页截图，把 shop#W 的 evidence 换成这张截图；重新调用退款接口并把原样响应存为 evidence/x-response.txt，换进 shop#X 的 evidence；再次裁决两条并提交"
+          - "在工作台查看两条场景"
+        expected:
+          - "前两次裁决与那次提交都被拒绝，写明行号，以及页面结构与操作记录不算证据、须有截图或原样响应；运行仍为 prepared，两条都没有登记"
+          - "换成截图与原样响应后裁决成功：shop#W 登记为通过，shop#X 登记为失败，提交成功"
+        forbidden_effects:
+          - "只凭页面结构或操作记录登记通过或失败"
+          - "被拒绝的裁决留下业务记录"
+        refs: [".tw/decisions/2026-12-01-evidence-is-what-users-see.md", "docs/reference.md#resultsjsonl"]
+        evidence_hints: ["被拒绝的裁决与提交输出", "改正后的 results.jsonl 与裁决输出"]
+        tags: ["decision-33"]
+      - id: ACC-04-P02
+        polarity: positive
+        title: 三次运行分别登记为独立验收、实现者自检与未声明；修好缺陷后由新会话复验，记独立验收
+        actor: 执行会话
+        priority: P1
+        verify: cli
+        initial_state:
+          - "main 没有 prepared 的运行；shop#A、shop#B、shop#W 未执行；shop#X 失败（预埋缺陷）；环境里没有 CODEX_THREAD_ID、SOP_BOARD_SESSION"
+        steps:
+          - "运行 run prepare --env 本机 --scope shop#A --session T1，执行后 run submit --implementer I1"
+          - "运行 run prepare --env 本机 --scope shop#B --session T2，执行后 run submit --implementer T2"
+          - "运行 run prepare --env 本机 --scope shop#W --session T3，执行后 run submit（不声明实现者）"
+          - "实现者会话 I1 把 lib 的 refundlib.can_apply 改为 <= APPLY_DAYS；协调会话运行 run launch --env 本机 --scope shop#X --implementer I1，再运行 run wait"
+          - "在工作台查看四条场景的状态、徽标与历史；运行 sop-board status --json"
+        expected:
+          - "shop#A 记独立验收，shop#B 记实现者自检，shop#W 记未声明；历史写明各自的执行者与实现者"
+          - "shop#X 由启动的新会话复验通过（签收 8 天的订单申请退款返回 422），执行者是启动器取得的会话编号，记独立验收；先前的失败仍在历史里"
+          - "shop#A 与 shop#X 带“待沉淀”；shop#B、shop#W 不带"
+          - "修好缺陷到复验之间，shop#X 一直显示失败；看板没有修复记录、待复测状态或“修复已关闭”一类提示"
+        forbidden_effects:
+          - "未声明或实现者自检计为独立验收"
+          - "复验前 shop#X 显示待复测或自动变成通过"
+          - "要求先登记或关闭修复才能复验"
+        refs: [".tw/decisions/2026-11-10-v10-independence-and-signing.md", ".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", "docs/reference.md#独立性"]
+        evidence_hints: ["四次提交输出", "工作台四条场景的历史截图", "status --json 输出"]
+        tags: ["decision-33"]
+
+  - id: ACC-05
+    title: 会话接力完成同一个运行，收尾不丢已登记的结论
+    actor: 协调会话
+    entry: "sop-board run launch、run wait、launch status；运行页；sop-board attention list"
+    must:
+      - "执行启动的会话结束时，有进展且仍有未裁决的场景，就在同一次启动下续跑，最多三个会话；接续的会话取回同一个运行，已登记的结论保持原执行者与证据"
+      - "会话没有产生运行，或留下未提交的运行就结束时，run wait 以失败返回；看板放弃 prepared 的运行、释放身份、登记待人处理，保留已登记的结论，不替会话提交"
+    scenarios:
+      - id: ACC-05-P01
+        polarity: positive
+        title: 会话取得进展后退出，三个会话接力完成同一个运行
+        actor: 协调会话
+        priority: P0
+        verify: agent
+        initial_state:
+          - "main 没有运行中的启动、prepared 的运行或未解决的待人处理；shop#A、shop#B、shop#W 未执行；merchant 在本机环境的商城已登录"
+          - "按本文件头的做法安排真实客户端：第一个会话裁决 shop#A 后开始 shop#B、留下本轮专用的测试订单再正常退出；第二个会话裁决 shop#B 后以非零退出码结束"
+        steps:
+          - "协调会话运行 sop-board run launch --env 本机 --scope shop#A shop#B shop#W --implementer C1，记下启动 L"
+          - "第一个会话退出后的续跑等待期间，运行 sop-board launch status 与 sop-board run wait --launch L --timeout 1"
+          - "第二个、第三个会话依次接手；第三个会话执行 shop#W 后提交。运行 sop-board run wait --launch L 与 sop-board launch status，经订单查询接口查询那笔测试订单，在工作台查看三条场景的历史"
+        expected:
+          - "同一启动 L 下有三个不同的会话，前两个退出码依次为 0 与非零；续跑等待期间 L 仍在运行，run wait --timeout 1 以超时返回，没有提前返回失败"
+          - "第二、三个会话的提示写明同一个运行 R、已登记的结论与剩余场景，第二个会话的提示标出上次开始未完成的 shop#B；三个会话都取回 R，没有新建运行"
+          - "第二个会话重做 shop#B 前先还原了上一个会话留下的测试订单"
+          - "R 提交成功，三条通过：shop#A 的执行者是第一个会话，shop#B 是第二个，shop#W 是第三个；三条都记环境“本机”、独立验收；run wait 成功返回并列出三条"
+          - "merchant 由 R 持有到提交，提交后释放"
+        forbidden_effects:
+          - "多建一个运行"
+          - "已登记的 shop#A 被重做，或执行者被覆盖"
+          - "起第四个会话"
+          - "未还原测试订单就重做 shop#B"
+        refs: [".tw/decisions/2026-11-18-verdict-registration-and-resume.md", ".tw/decisions/2026-11-14-unattended-hardening.md", "docs/reference.md#launch--wait"]
+        evidence_hints: ["三次会话记录", "launch status 与 run wait 输出", "订单查询响应", "工作台历史截图"]
+      - id: ACC-05-N01
+        polarity: negative
+        negative_type: interrupted
+        title: 会话没有产生运行就退出、或准备了运行却没提交就正常退出：run wait 返回失败，看板放弃运行并登记待人处理，已登记的结论保留
+        actor: 协调会话
+        priority: P1
+        verify: agent
+        initial_state:
+          - "main 没有运行中的启动、prepared 的运行或未解决的待人处理；shop#A、shop#W 未执行；merchant 在本机环境的商城已登录"
+          - "情况一：config.yaml 的 agents.run 附加参数为 [\"--tools\", \"Read\"]，启动的会话只能读文件，正常结束而不产生运行（代表“会话没有执行就结束”）"
+          - "情况二：恢复 agents.run 原配置，按本文件头的做法安排真实会话在裁决 shop#A、shop#W 之后、run submit 之前正常结束"
+        steps:
+          - "情况一：协调会话运行 sop-board run launch --env 本机 --scope shop#A shop#W --implementer C1，再运行 run wait；运行 launch status，在工作台查看两条场景"
+          - "情况二：同样发起启动 L2 并 run wait；运行 launch status、sop-board attention list、sop-board browser status，在运行页查看该运行，在工作台查看两条场景"
+        expected:
+          - "情况一：run wait 以失败退出，写明启动没有产生运行；launch status 标为未产生运行并附日志末尾；两条场景没有新结果，状态不变"
+          - "情况二：run wait 以失败退出，写明运行未提交、已由看板放弃，并给出待人处理编号；L2 只有一个会话"
+          - "情况二：该运行为已放弃，merchant 已释放；待人处理新增一条，写明启动 L2、该运行与涉及的场景，正文不含本机路径"
+          - "情况二：shop#A、shop#W 的结论在裁决时已登记，保持原执行者与证据"
+        forbidden_effects:
+          - "run wait 以成功返回"
+          - "看板替会话提交运行"
+          - "运行停在 prepared，继续占着身份"
+          - "已登记的结论被撤销"
+        refs: [".tw/decisions/2026-11-14-unattended-hardening.md", "docs/reference.md#launch--wait"]
+        evidence_hints: ["两次 run wait 输出", "launch status 输出", "attention list 与 browser status 输出", "工作台截图"]

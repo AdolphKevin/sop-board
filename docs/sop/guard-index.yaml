@@ -1,0 +1,169 @@
+# 新版现行场景：守护索引（场景沉淀成了哪些测试）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 共用前置：同 onboarding.yaml 文件头。
+# 本文件专用前置：
+#   - “协调会话”同 acceptance.yaml 文件头：使用者在 app 仓库 main 检出里的 Claude Code 会话 C1，用 run launch 起执行会话并以 --implementer C1 声明实现者。
+#   - “独立通过”指由 run launch 起的会话经演示项目真实入口执行、实现者另有其人的 Agent 通过；“实现者自检通过”指执行会话就是声明的实现者的通过。
+#   - 守护索引是 app 场景目录下的 regression.yaml，随分支走；每条只有场景键、沉淀时的场景指纹与测试位置（仓库别名、路径、测试名）。
+#     开始时它是新格式、没有条目，app 与 lib 没有未提交改动。
+#   - 演示项目的测试用 unittest 写在 app 的 tests/test_*.py，由项目自己运行（python3 -m unittest），看板不运行。
+
+metadata:
+  requirement: "Flow Board 只记守护索引，回答“这个场景沉淀成了哪些测试”：独立通过的场景显示待沉淀；会话写测试并 distill submit，索引记下场景、指纹与测试位置，留作未提交改动；工作台显示已沉淀与测试位置，内容改过后标“测试对应旧内容”；测试由项目自己的 CI 运行，看板不运行测试，代码改动不改变场景状态"
+  version: 1
+  owner: "blur.yin"
+  status: draft
+  sources:
+    - ref: ".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-12-distill-only-when-passing.md"
+      version: "2026-11-12"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md"
+      version: "2026-11-11"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-10-v10-scenario-set-and-distill.md"
+      version: "2026-11-10"
+      confirmed_by: "blur.yin"
+    - ref: "docs/reference.md §7 守护与沉淀（沉淀）"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+  tags: ["guard-index", "distill", "decision-33"]
+
+sops:
+  - id: GDX-01
+    title: 守护索引：场景沉淀成了哪些测试
+    actor: 开发者
+    entry: "对话请求“沉淀成回归测试”；sop-board distill prepare|submit；工作台徽标、筛选与场景详情；sop-board status --json；app 场景目录下的 regression.yaml"
+    must:
+      - "“待沉淀”：状态为通过，同一指纹上已有经真实入口的 Agent 独立通过，索引里没有当前指纹的条目"
+      - "distill submit 只核对场景状态为通过且有独立的真实入口通过、测试文件是已登记仓库里的普通文件，再把条目写进索引，留作未提交改动供开发者审核"
+      - "工作台显示“已沉淀”与测试位置；索引里的指纹与场景当前内容不同时标“测试对应旧内容”；已写进索引的条目不因状态或内容变化而删除"
+      - "测试由项目自己的 CI 运行：看板不运行测试，代码改动不改变场景状态，没有“待复测”"
+    scenarios:
+      - id: GDX-01-P01
+        polarity: positive
+        title: shop#A 独立通过后显示待沉淀；会话写测试并 distill submit，索引记下场景、指纹与测试位置，看板不运行测试
+        actor: 开发者
+        priority: P0
+        verify: agent
+        initial_state:
+          - "main 上 shop#A 与 shop#B 都已独立通过，状态为通过，都带“待沉淀”；记录 app 的 git log 最新提交、数据目录清单与 launch status 的启动条数"
+        steps:
+          - "使用者在 app 目录新开 Claude Code 会话，说“把 shop#A 沉淀成回归测试”"
+          - "会话运行 sop-board distill prepare shop#A，按 regression-distill 技能在 app 写测试、自己运行一遍，再运行 sop-board distill submit"
+          - "查看 distill submit 输出、regression.yaml、git status 与 git log；在本机工作台打开 shop#A 与 shop#B，点筛选“待沉淀”；运行 sop-board status --json；再查看数据目录清单与 launch status"
+          - "在另一份同样状态的项目中对 Codex 会话重复一次"
+        expected:
+          - "submit 成功；regression.yaml 新增 shop#A 一条：场景键 shop#SHOP-R1-P01、shop#A 当前的指纹、测试位置（仓库 app、测试文件路径、测试名）"
+          - "测试文件与 regression.yaml 是未提交改动，git log 没有新提交"
+          - "工作台 shop#A 仍为通过，显示“已沉淀”与测试位置，不再带“待沉淀”；“待沉淀”筛选与 status --json 的待沉淀只剩 shop#B"
+          - "submit 输出不含测试运行结果；数据目录里没有新增测试日志或 junit 输出；launch status 的启动条数不变"
+          - "shop#B 的状态与徽标不变"
+        forbidden_effects:
+          - "会话或看板替开发者提交"
+          - "看板运行测试，或因新增测试文件改变任何场景的状态"
+          - "改动场景文件"
+        refs: [".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", ".tw/decisions/2026-11-12-distill-only-when-passing.md", "docs/reference.md#沉淀"]
+        evidence_hints: ["两次会话记录", "regression.yaml 与测试文件的 git diff", "git status 与 git log", "工作台 shop#A 详情与“待沉淀”筛选截图", "status --json 输出"]
+        tags: ["decision-33"]
+      - id: GDX-01-N01
+        polarity: negative
+        negative_type: invalid-input
+        title: 只有实现者自检通过、或独立通过后被测试同学标为不通过的场景不显示待沉淀，distill 拒绝
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "main 上 shop#B 在当前指纹上只有一条实现者自检的通过，状态为通过"
+          - "shop#A 有一条独立通过，状态为通过、带“待沉淀”；内网设备的浏览器已存有姓名 张测"
+          - "记录 regression.yaml 的 sha256"
+        steps:
+          - "本机打开工作台查看 shop#B 的徽标，点筛选“待沉淀”；运行 sop-board distill prepare shop#B --json"
+          - "运行 sop-board distill prepare shop#A，在 app 写好 shop#A 的测试并按沉淀流程填好提交材料"
+          - "提交之前，测试同学从内网把 shop#A 标注为不通过；运行 sop-board distill submit --json"
+          - "查看工作台 shop#A 与 shop#B、“待沉淀”筛选与 status --json；计算 regression.yaml 的 sha256"
+        expected:
+          - "shop#B 没有“待沉淀”；distill prepare shop#B 被拒，写明 shop#B 没有经真实入口的独立通过"
+          - "标注后 shop#A 显示失败，不带“待沉淀”；distill submit 被拒，写明 shop#A 当前状态是失败"
+          - "regression.yaml 的 sha256 不变；两条场景都不显示“已沉淀”；“待沉淀”筛选与 status --json 的待沉淀都不含两条"
+        forbidden_effects:
+          - "把实现者自检的通过或被人判为不通过的场景写进索引"
+          - "人工标注使那条独立通过的结果被删除或改写"
+        refs: [".tw/decisions/2026-11-12-distill-only-when-passing.md", ".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", "docs/reference.md#沉淀"]
+        evidence_hints: ["两次被拒的输出", "标注前后的 status --json", "工作台徽标与筛选截图", "regression.yaml 的 sha256"]
+      - id: GDX-01-N02
+        polarity: negative
+        negative_type: not-found
+        title: 索引引用的测试文件不存在、不在已登记仓库里或不是普通文件时，distill submit 拒绝
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "main 上 shop#A 独立通过、带“待沉淀”；已运行 sop-board distill prepare shop#A；app 里已有测试文件 tests/test_refund_apply.py"
+          - "$P 是未登记的仓库，里面有 tests/test_x.py；记录 regression.yaml 的 sha256"
+        steps:
+          - "提交材料里 shop#A 的测试位置写 app 仓库的 tests/test_missing.py（文件不存在），运行 sop-board distill submit --json"
+          - "改成未登记仓库 $P 里的 tests/test_x.py，运行 sop-board distill submit --json"
+          - "改成 app 仓库的目录 tests/，运行 sop-board distill submit --json"
+          - "每次之后计算 regression.yaml 的 sha256，在工作台查看 shop#A"
+          - "最后改成 app 的 tests/test_refund_apply.py 中的测试名，运行 sop-board distill submit --json"
+        expected:
+          - "前三次都被拒，分别写明测试文件不存在、仓库没有登记、不是普通文件；regression.yaml 的 sha256 不变；shop#A 仍带“待沉淀”"
+          - "最后一次成功，索引写下 shop#A 与测试位置 app 的 tests/test_refund_apply.py"
+        forbidden_effects:
+          - "索引写入指向不存在的文件、未登记仓库或目录的测试位置"
+          - "被拒的提交改动 regression.yaml 或测试文件"
+        refs: [".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", "docs/reference.md#沉淀"]
+        evidence_hints: ["四次 submit 输出", "regression.yaml 的 sha256 与 git diff"]
+        tags: ["decision-33"]
+      - id: GDX-01-P02
+        polarity: positive
+        title: 场景内容改动后已沉淀标“测试对应旧内容”；新内容取得独立通过后显示待沉淀
+        actor: 开发者
+        priority: P1
+        verify: web
+        initial_state:
+          - "main 上 shop#A 已沉淀：regression.yaml 有 shop#A 的条目（指纹为当前内容的指纹，测试 tests/test_refund_apply.py），状态为通过，改动已提交；记录 regression.yaml 的 sha256"
+        steps:
+          - "在 app 的 shop.yaml 里给 shop#A 的 forbidden_effects 末尾加一条“订单出现第二笔退款”"
+          - "本机打开工作台查看 shop#A 的状态、徽标与详情；运行 sop-board status --json"
+          - "协调会话运行 sop-board run launch --env 本机 --scope shop#A --implementer C1，再运行 run wait"
+          - "刷新工作台查看 shop#A，点筛选“待沉淀”；运行 sop-board status --json；计算 regression.yaml 的 sha256"
+        expected:
+          - "改后 shop#A 为未执行，仍显示“已沉淀”与测试位置，并标“测试对应旧内容”；不带“待沉淀”"
+          - "新内容独立通过后 shop#A 为通过，带“待沉淀”，仍标“测试对应旧内容”；“待沉淀”筛选与 status --json 的待沉淀包含 shop#A"
+          - "regression.yaml 的 sha256 始终不变：shop#A 的条目没有被删除或改写"
+        forbidden_effects:
+          - "内容改动后仍显示“已沉淀”而不标“测试对应旧内容”"
+          - "看板删除或改写索引条目"
+          - "新内容通过之前就显示“待沉淀”"
+        refs: [".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", ".tw/decisions/2026-11-12-distill-only-when-passing.md"]
+        evidence_hints: ["改动前后与通过后的工作台 shop#A 截图", "两次 status --json", "regression.yaml 的 sha256"]
+        tags: ["decision-33"]
+      - id: GDX-01-P03
+        polarity: positive
+        title: 提交代码改动后场景状态不变，没有待复测，看板不启动 AI 会话、不运行测试
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "main 上 shop#A 通过且已沉淀，shop#B 通过、带“待沉淀”，shop#X 失败，shop#W 未执行；记录 status --json、launch status 的启动条数与工作台截图"
+        steps:
+          - "在 lib 把 refundlib.can_apply 改为 <= APPLY_DAYS 并提交；在 app 的 tests/test_refund_apply.py 新增一个测试并提交"
+          - "等待 2 分钟，期间工作台保持打开；运行 sop-board status --json、sop-board launch status 与 sop-board scenario show shop#A；查看本机进程列表"
+          - "在工作台查看状态筛选与 shop#A、shop#X 的详情"
+        expected:
+          - "四条场景的状态与徽标与提交前相同；shop#X 仍为失败，等下一次执行"
+          - "状态筛选与 status --json 都没有“待复测”；工作台没有“运行守护”按钮，也没有守护运行记录"
+          - "launch status 的启动条数不变；进程列表里没有看板起的测试进程或 AI 会话"
+        forbidden_effects:
+          - "代码提交使任何场景变成待复测、未执行或通过"
+          - "看板因代码改动运行测试或启动 AI 会话"
+        refs: [".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md"]
+        evidence_hints: ["提交前后的 status --json", "launch status 与进程列表", "工作台状态筛选截图"]
+        tags: ["decision-33"]

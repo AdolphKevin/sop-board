@@ -3,7 +3,6 @@ title: "守护只在有效时运行，未通过使场景转待复测，最近一
 scope: ["self:src/sop_board/guards.py", "self:src/sop_board/status.py", "self:src/sop_board/skills/regression-distill/**"]
 source: ["使用者决定（2026-11-10、2026-11-12，原已定决策 7、25）", "self:docs/reference.md"]
 verified: {"self": {"commit": "60d1c86a0ad464e07ad86ad10898b99006e0b416", "date": "2026-11-12"}}
-guards: ["self:docs/sop/guard.yaml#GRD-01-N02", "self:docs/sop/guard.yaml#GRD-05-P01", "self:docs/sop/guard.yaml#GRD-05-P02", "self:docs/sop/guard.yaml#GRD-05-N01", "self:docs/sop/guard.yaml#GRD-05-N02", "self:docs/sop/guard.yaml#GRD-03-P01", "self:docs/sop/guard.yaml#GRD-03-N01", "self:docs/sop/guard.yaml#GRD-03-P02", "self:docs/sop/guard.yaml#GRD-03-N02", "self:docs/sop/guard.yaml#GRD-04-N01", "self:docs/sop/guard.yaml#GRD-02-N01"]
 tags: ["守护", "守护运行", "沉淀", "retest", "regression.yaml", "漏检", "待沉淀", "回归", "沉淀登记", "本机未同步", "本机无法运行"]
 related: ["decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-11-12-distill-only-when-passing.md", "decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"]
 ---

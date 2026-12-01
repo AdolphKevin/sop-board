@@ -1,0 +1,495 @@
+# 新版现行场景：看板只记事实（结论标出分支、环境与时间并可筛选，跨机器查看，人工复核与标注，处置与卡住，报告，左栏）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 共用前置：同 onboarding.yaml 文件头。
+# 本文件专用的前置：
+#   - 本文件用到的测试环境运行修复了预埋缺陷的演示仓库副本（lib refundlib.can_apply 为 <= APPLY_DAYS），shop#X 在测试环境里应当通过；本机环境照旧带预埋缺陷。
+#   - 检出 wt1 已由 checkout create wt1 建立，“wt1 分支”指它实际所在的分支；main 与 wt1 的场景文件内容相同（同一指纹）。项目声明了两个环境，准备与启动运行都带 --env。
+#   - “已有结果”（演示项目 demo，没配共享库）：都经真实命令与演示入口产生，执行会话用 --implementer I1 声明实现者。
+#       main 的运行 R1（会话 T1，--env 本机）：shop#X 失败（证据是退款接口的原样响应：签收 8 天的订单 B 申请退款返回 201），shop#W 通过（证据是订单页截图）；
+#       wt1 的运行 R2（会话 T2，--env test）：shop#A 通过（证据是退款接口的原样响应 201、金额 99.00）；
+#       shop#B 未执行；没有人工标注、处置与待人处理；另有草稿文件 draft-a。shop#A、shop#W 都是经真实入口的 Agent 独立通过，带“待人工复核”。
+#   - “双机结果”（双机项目）：A（操作者 林甲）在 main 分支提交了运行 RA（会话 TA，--implementer I1，--env 本机）：shop#A 通过（原样响应）、shop#W 通过（截图）、shop#X 失败（原样响应）；
+#       B（操作者 周乙）没有提交过运行；两边都没有人工标注。A 的机器显示名记为 林甲@<A 主机名>，B 的记为 周乙@<B 主机名>。
+#   - “本机”指回环地址；“内网”指另一台设备经 --lan 打印的实际非回环地址访问，双机项目里用同一台机器的非回环地址代替并在证据里注明。
+
+metadata:
+  requirement: "Flow Board 只记事实：每条结论记下场景出自的分支、执行的环境、时间、执行者与独立性；状态取场景当前内容上最新的结论，不分分支与环境，旁边标出分支、环境与时间；工作台、status 与报告可以按分支、按环境筛选；受阻与跳过只影响产出它的机器与检出；场景改过之后旧内容上的历史全部列出；测试同学在内网复核与标注，人工确认率与复核覆盖随之更新；处置与卡住不改变状态；报告与跨机器查看如实写明证据在哪里"
+  version: 1
+  owner: "blur.yin"
+  status: draft
+  sources:
+    - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-01-acceptance-environments.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-01-evidence-is-what-users-see.md"
+      version: "2026-12-01"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-12-shared-acceptance-records.md"
+      version: "2026-11-12"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
+      version: "2026-11-10"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/rules/human-review-confirmation.md"
+      version: "2026-11-10"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
+      version: "2026-11-18"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md"
+      version: "2026-11-18"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-11-workbench-left-pane.md"
+      version: "2026-11-11"
+      confirmed_by: "blur.yin"
+    - ref: "docs/reference.md"
+      version: "5c86a38（起草时的版本）"
+      confirmed_by: "blur.yin"
+  tags: ["records", "decision-33"]
+
+sops:
+  - id: REC-01
+    title: 结论标出分支、环境与时间，状态取最新结论，可按分支与环境筛选
+    actor: 测试同学
+    entry: 本机与内网的工作台（场景详情、历史、筛选）；sop-board status、scenario show
+    must:
+      - "状态取场景当前内容上最新的结论（Agent 的通过与失败、人工标注），不分分支与环境，旁边标出分支、环境与时间"
+      - "按分支或环境筛选后，状态与计数只用符合条件的结论推导"
+      - "受阻与跳过只影响产出它的机器与检出，别人的显示在场景详情里"
+      - "结果不记产品快照与提交号"
+    scenarios:
+      - id: REC-01-P01
+        polarity: positive
+        title: shop#X 先在 main、本机环境失败，后在 wt1、test 环境通过：显示通过并标出分支与环境，按分支或环境筛选得到各自的结论
+        actor: 测试同学
+        priority: P0
+        verify: web
+        initial_state:
+          - "演示项目处于“已有结果”：shop#X 只有 main、本机环境上的一条失败"
+          - "测试环境在端口 28480 运行，运行的是修复了预埋缺陷的演示仓库副本"
+        steps:
+          - "在 wt1 运行 sop-board run prepare --scope shop#X --env test --session T3 --json，执行会话经测试环境的退款接口执行 shop#X，用 --implementer I1 裁决并 run submit"
+          - "本机浏览器打开工作台（检出 main），查看 shop#X 的状态与旁边的标注，展开历史；再切到检出 wt1 查看 shop#X"
+          - "在工作台依次按分支 main、分支 wt1 分支、环境 本机、环境 test 筛选，记下 shop#A、shop#W、shop#X 的状态与概况计数，最后清除筛选"
+          - "在 main 运行 sop-board status 与 sop-board scenario show shop#X，再分别按分支 main 与按环境 test 筛选运行 status"
+          - "内网设备打开同一工作台的 shop#X 详情与历史"
+        expected:
+          - "不筛选时 shop#X 显示通过，旁边标出 wt1 分支、环境 test 与这次执行的时间；检出 main 与检出 wt1 看到的相同"
+          - "历史列出两条结果：wt1 分支、环境 test 的通过与 main 分支、环境 本机 的失败，各带时间、独立性（独立验收）与产出机器"
+          - "按分支 main 筛选：shop#X 失败、shop#W 通过、shop#A 未执行；按分支 wt1 分支筛选：shop#X 通过、shop#A 通过、shop#W 未执行"
+          - "按环境 本机 筛选：shop#X 失败、shop#W 通过、shop#A 未执行；按环境 test 筛选：shop#X 通过、shop#A 通过、shop#W 未执行；概况计数与列出的状态一致"
+          - "清除筛选后 shop#A、shop#W、shop#X 都显示通过，shop#B 未执行"
+          - "status 与 scenario show 的状态、分支、环境与时间同工作台一致；按分支 main 筛选的 status 中 shop#X 为失败，按环境 test 筛选的 status 中 shop#X 为通过"
+          - "内网看到同样的状态、分支、环境与时间，历史中不出现会话编号 T1、T3 与实现者 I1"
+        forbidden_effects:
+          - "main、本机环境上更早的失败让 shop#X 不筛选时仍显示失败"
+          - "筛选后的状态或计数用到了不符合条件的结论"
+          - "结果、历史或 scenario show 中出现产品快照、各仓库提交号或“执行期间产品有变化”"
+          - "按环境筛选时把没在该环境执行过的场景显示为通过"
+        refs:
+          - ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+          - ".tw/decisions/2026-11-12-shared-acceptance-records.md"
+          - ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
+        evidence_hints:
+          - "各筛选下的工作台截图与概况计数"
+          - "status、scenario show 的输出"
+          - "测试环境退款接口的原样响应"
+        tags: ["decision-33"]
+      - id: REC-01-N01
+        polarity: negative
+        negative_type: other
+        title: B 机器上的受阻只改变 B 的显示，A 的看板保持通过并在场景详情里看到它
+        actor: 测试同学
+        priority: P0
+        verify: web
+        initial_state:
+          - "双机项目处于“双机结果”：shop#A 在两边都显示通过并带“待人工复核”"
+          - "B 的本机环境在运行，记录 B 的商城进程号"
+        steps:
+          - "在 B 运行 sop-board run prepare --scope shop#A --env 本机 --session TB；执行会话开始 shop#A 后，在 B 用 kill -9 结束 B 本机环境的商城进程；执行会话按实际情况裁决 shop#A 受阻（类别 环境，附环境日志末尾）并 run submit"
+          - "在 B 的看板打开 shop#A，在 B 运行 sop-board status"
+          - "在 A 的看板（本机与内网）打开 shop#A；在 A 运行 sop-board status 与 sop-board run prepare --scope pending --env 本机 --session TA2 --json，查看范围后 run abandon"
+        expected:
+          - "B 的看板与 status：shop#A 为受阻，原因写明商城不再应答，带环境日志末尾"
+          - "A 的看板与 status：shop#A 仍为通过并带“待人工复核”，状态计数与之前相同"
+          - "A 的 shop#A 详情“其他机器上的情况”显示一条：周乙、周乙@<B 主机名>、main 分支、环境 本机、时间、受阻及原因"
+          - "A 的 pending 范围不含 shop#A"
+          - "A 的内网页面同样能看到这条其他机器上的情况，不出现 B 的本机路径"
+        forbidden_effects:
+          - "B 的受阻让 A 的 shop#A 离开通过，或失去“待人工复核”"
+          - "B 的受阻在 A 的看板上完全看不到"
+          - "B 的受阻被当成结论进入 A 的筛选结果或人工确认率样本"
+        refs:
+          - ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+          - ".tw/decisions/2026-11-12-shared-acceptance-records.md"
+          - ".tw/rules/not-executed-vs-blocked.md"
+        evidence_hints:
+          - "B 的 submit 输出"
+          - "两边 shop#A 详情截图"
+          - "两边的 status 输出与 A 的准备范围"
+
+  - id: REC-02
+    title: 测试同学在内网复核 Agent 的通过并标注
+    actor: 测试同学
+    entry: 内网地址上的工作台场景详情、“待人工复核”筛选与概况
+    must:
+      - "待人工复核只认经真实入口的 Agent 独立通过；之后有任一人工标注即消失"
+      - "人工不通过直接使场景显示为失败，Agent 结果保留在历史中"
+      - "阻塞与需求变更不进人工确认率的分子分母，记为未决"
+      - "内网只能查看、复测标注、答复、批注与同意草稿、上传，看不到本机路径、会话编号、命令与凭据变量名"
+    scenarios:
+      - id: REC-02-P01
+        polarity: positive
+        title: 测试同学找到待人工复核的通过，看过截图与原样响应后标注，不通过直接显示失败，确认率与复核覆盖更新
+        actor: 测试同学
+        priority: P0
+        verify: web
+        initial_state:
+          - "演示项目处于“已有结果”"
+          - "内网浏览器已存有姓名 张测"
+        steps:
+          - "内网打开工作台，查看概况的人工确认率与复核覆盖，点“待人工复核”筛选"
+          - "打开 shop#W，查看最新结果的截图与执行者写的实际所见；选“不通过”，缺陷链接填 https://issues.example/DEMO-4，说明填“退款状态未显示”，提交"
+          - "打开 shop#A，查看退款接口的原样响应；选“通过”，环境选 test，提交"
+          - "刷新页面，查看两条场景的状态、徽标与历史，以及“待人工复核”与“失败”筛选的计数和概况"
+          - "本机运行 sop-board report，阅读误判明细"
+        expected:
+          - "标注前“待人工复核”恰列 shop#A 与 shop#W；概况人工确认率显示“—”，复核覆盖为 0/2；shop#X 的 Agent 失败不在样本里"
+          - "shop#W 的证据直接显示截图，shop#A 的证据是接口的原样响应，两条都有执行者写的每条预期的实际所见"
+          - "shop#W 直接显示失败，不再带“待人工复核”；历史新增 张测 的不通过标注（时间、缺陷链接、说明），原 Agent 通过仍在"
+          - "shop#A 仍为通过，不再带“待人工复核”；历史新增 张测 的通过标注，标出环境 test"
+          - "“待人工复核”计数为 0；“失败”筛选列出 shop#X 与 shop#W；概况人工确认率为 1/2（50%），复核覆盖为 2/2"
+          - "报告的误判明细只有 shop#W 一行，含运行编号、Agent 执行时间、复测时间、复测人 张测、缺陷链接与说明"
+        forbidden_effects:
+          - "人工不通过后 shop#W 仍显示通过或待人工复核"
+          - "标注改写或删除原 Agent 结果"
+          - "shop#X 的 Agent 失败计入人工确认率样本"
+        refs:
+          - ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
+          - ".tw/rules/human-review-confirmation.md"
+          - ".tw/decisions/2026-12-01-evidence-is-what-users-see.md"
+          - ".tw/decisions/2026-12-01-acceptance-environments.md"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints:
+          - "内网各步骤截图"
+          - "报告的误判明细"
+      - id: REC-02-P02
+        polarity: positive
+        title: 标注阻塞与需求变更不必填缺陷链接与姓名，姓名只填一次，两者都不进人工确认率
+        actor: 测试同学
+        priority: P1
+        verify: web
+        initial_state:
+          - "演示项目处于“已有结果”"
+          - "内网浏览器从未打开过本看板，没有存过姓名"
+        steps:
+          - "内网打开 shop#B，选“阻塞”，缺陷链接与姓名都留空，提交"
+          - "打开 shop#W，填姓名 张测，选“需求变更”，缺陷链接留空，提交"
+          - "刷新页面后打开 shop#X，不输入姓名，选“阻塞”，提交"
+          - "分别展开三条场景的历史，查看“待人工复核”计数与概况"
+        expected:
+          - "三次提交都成功，没有要求填写缺陷链接；第一次没有要求填写姓名"
+          - "shop#B 显示受阻，历史中的阻塞标注写未署名；shop#W 显示需求变更，不再带“待人工复核”，标注署名 张测"
+          - "刷新后 shop#X 的标注没有再要求姓名，署名为 张测；shop#X 显示受阻，原 Agent 失败仍在历史中"
+          - "“待人工复核”计数为 1（只剩 shop#A）；人工确认率分母为 0、显示“—”，复核覆盖为 0/2，未决为需求变更 1"
+        forbidden_effects:
+          - "因缺陷链接或姓名为空而拒绝提交"
+          - "换一个场景或刷新后要求重新输入姓名"
+          - "阻塞或需求变更计入人工确认率的分子或分母，或计入复核覆盖的分子"
+        refs:
+          - ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
+          - ".tw/rules/human-review-confirmation.md"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints:
+          - "内网各步骤截图与页面文本"
+      - id: REC-02-N01
+        polarity: negative
+        negative_type: permission
+        title: 内网看不到本机路径、会话编号与命令，不能发起 AI 重跑与沉淀，不能写处置与待人处理
+        actor: 测试同学
+        priority: P0
+        verify: web
+        initial_state:
+          - "演示项目处于“已有结果”，本机已把 shop#X 搁置，原因为“下个迭代评审”；有一条本机启动的运行记录"
+          - "内网设备使用 --lan 打印的实际非回环地址"
+        steps:
+          - "内网浏览器依次打开工作台 shop#X 与 shop#W 详情、运行记录页、待人处理页与报告页，保存页面文本"
+          - "从内网与本机分别 GET /api/board，保存响应"
+          - "从内网地址用 curl 以同源 JSON 分别 POST 本机页面上“AI 重跑此场景”“沉淀”所用的接口，以及设置处置与撤销处置的接口（把 shop#A 设为由人验收、撤销 shop#X 的搁置）"
+          - "从内网地址用跨源 Origin 或非 JSON 内容类型 POST 一条复测标注"
+          - "本机运行 sop-board disposition list、launch status 与 attention list"
+        expected:
+          - "内网页面没有“AI 重跑此场景”“沉淀”按钮，没有设置或撤销处置的入口，待人处理页没有处理入口；shop#X 的搁置徽标与原因可见"
+          - "内网页面文本与 /api/board 中没有本机路径、会话编号 T1、T2、实现者 I1、命令与凭据变量名；执行者只写“Agent 会话”"
+          - "内网与本机 /api/board 的状态计数、人工确认率与复核覆盖数值相同"
+          - "所有 POST 都以 403 local-only 被拒；跨源或非 JSON 的标注请求被拒，没有新增标注"
+          - "本机命令显示处置仍只有 shop#X 的搁置，没有新的启动，待人处理没有变化"
+        forbidden_effects:
+          - "从内网启动任何会话或沉淀"
+          - "内网请求更改或撤销处置"
+          - "内网页面或响应泄露本机路径、会话编号、命令或凭据变量名"
+        refs:
+          - ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
+          - "docs/reference.md#3. 守护进程与访问范围"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints:
+          - "内网页面文本"
+          - "curl 请求与响应原文"
+          - "本机命令输出"
+
+  - id: REC-03
+    title: 处置与卡住只改变安排，不改变状态
+    actor: 测试同学
+    entry: 本机工作台场景详情与处置筛选、待人处理页；sop-board disposition set|clear|list、run prepare、status
+    must:
+      - "处置按分支登记，不是结论，不改变状态；自动范围不选有处置的场景，点名照常执行"
+      - "状态计数只算没有处置的场景，有处置的另列，总数不变"
+      - "卡住不改变状态与计数，疑似缺陷排最前；场景内容改了，旧条目标明不适用"
+    negative_exempt: "处置与待人处理的内网写入在 REC-02-N01 拒绝；处置的设置与撤销只在本机，没有另外会造成损失的反向情况"
+    scenarios:
+      - id: REC-03-P01
+        polarity: positive
+        title: 本机设置由人验收与搁置：自动范围跳过它们，点名仍可执行，计数单列，内网只读
+        actor: 测试同学
+        priority: P0
+        verify: web
+        initial_state:
+          - "演示项目，main 的 shop#A、shop#B、shop#W、shop#X 都未执行，没有处置与 prepared 运行；记下 status 的 total"
+          - "本机操作者为 王测"
+        steps:
+          - "本机打开 main 的 shop#B 详情，设置“由人验收”，原因为“测试同学核对退款流水”；用 sop-board disposition set shop#X --kind shelved --reason 等待退款期限确认 搁置 shop#X"
+          - "运行 sop-board run prepare --scope pending --env 本机 --session S1 --json 与 sop-board run prepare --scope all --env 本机 --session S2 --json，查看范围后逐个 run abandon"
+          - "运行 sop-board run prepare --scope shop#B --env 本机 --session S3 --json，经演示退款接口执行 shop#B 并提交"
+          - "运行 sop-board status 与 sop-board disposition list；本机与内网分别查看“由人验收”“搁置”筛选、常规状态筛选与两条详情"
+          - "切到检出 wt1 查看 shop#B 与 shop#X 的详情与处置筛选"
+        expected:
+          - "两次自动准备的范围都恰为 shop#A、shop#W"
+          - "点名准备的范围只有 shop#B，输出标出由人验收及“测试同学核对退款流水”；shop#B 登记为通过，处置仍在"
+          - "status 中由人验收 1、搁置 1，各状态计数只算 shop#A、shop#W，两项与各状态计数之和等于 total；shop#B 的通过不进普通通过计数"
+          - "本机与内网都看到两条处置的徽标、原因、署名 王测、时间与分支 main；内网没有设置或撤销的入口"
+          - "wt1 的处置计数均为 0，详情提示“main 上由人验收 / 已搁置”及原因"
+        forbidden_effects:
+          - "自动范围包含 shop#B 或 shop#X"
+          - "点名执行取消处置，或把 shop#B 的通过并入普通通过计数"
+          - "设置处置时生成结果或删除已有结果"
+          - "main 的处置让 wt1 的常规筛选少了场景"
+        refs:
+          - ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
+          - "docs/reference.md#处置"
+          - ".tw/decisions/2026-12-01-acceptance-environments.md"
+        evidence_hints:
+          - "本机与内网截图"
+          - "准备、提交、status 与 disposition list 的输出"
+          - "退款接口的原样响应"
+      - id: REC-03-P02
+        polarity: positive
+        title: 卡住的场景保留原状态，疑似缺陷排前；修订场景后旧条目标明不适用
+        actor: 测试同学
+        priority: P1
+        verify: web
+        initial_state:
+          - "演示项目，main 的 shop#A、shop#B 未执行，没有待人处理；记下 status 的计数"
+        steps:
+          - "运行 sop-board run prepare --scope shop#A shop#B --env 本机 --session S1，执行会话经真实入口尝试后裁决：shop#A 受阻、类别入口能力（缺少观察退款到账的通道）；shop#B 受阻、类别前置数据并标疑似缺陷；run submit"
+          - "本机与内网分别打开两条场景详情与待人处理页；运行 sop-board status"
+          - "运行 sop-board run prepare --scope pending --env 本机 --session S2 --json，查看范围后放弃；再点名 run prepare --scope shop#B --env 本机 --session S3 --json，查看提示后放弃"
+          - "按审核后的原意修订 shop#B 的 initial_state（不改编号），刷新看板，再运行 pending 准备并查看范围后放弃"
+        expected:
+          - "提交后两条场景显示受阻，计数中受阻为 2，没有“卡住”这一新状态；详情显示卡住标记、类别、缘由与待人处理编号，shop#B 另标疑似缺陷"
+          - "待人处理页与 status 的卡住列表中 shop#B 排在 shop#A 前；条目链接回场景详情；内网能读业务原因，没有本机路径与凭据变量名"
+          - "pending 范围不含 shop#A、shop#B；点名 shop#B 可以准备，输出提示它的待人处理"
+          - "修订后 shop#B 回到未执行并重新进入 pending 范围；旧条目仍在待人处理页，标明已不适用于当前内容"
+        forbidden_effects:
+          - "把卡住作为新状态计数"
+          - "把疑似缺陷直接记成失败"
+          - "场景内容变了之后旧条目仍把它排除在自动范围之外"
+        refs:
+          - ".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md"
+          - "docs/reference.md#待人处理"
+        evidence_hints:
+          - "本机与内网页面截图"
+          - "status 与准备范围输出"
+
+  - id: REC-04
+    title: 跨机器查看别人的结论与证据
+    actor: 测试同学
+    entry: A 的看板与 B 的看板的工作台（本机与内网）
+    must:
+      - "证据留在产出机器；别人查看时本机看板从产出机器取回、核对 sha256 后转给页面，不保存"
+      - "每条结果标出分支、环境与产出机器"
+    scenarios:
+      - id: REC-04-P01
+        polarity: positive
+        title: B 的看板显示 A 的结论、截图与历史，每条标出分支、环境与产出机器；在 B 的看板上的标注回到 A
+        actor: 测试同学
+        priority: P0
+        verify: web
+        initial_state:
+          - "双机项目处于“双机结果”；A、B 的看板都以 --lan 运行"
+          - "内网设备的浏览器已存有姓名 张测"
+        steps:
+          - "在 A、B 分别运行 sop-board status"
+          - "本机浏览器打开 B 的看板，打开 shop#W 的详情，查看状态、截图与历史；再打开 shop#A 查看原样响应"
+          - "内网设备从 B 的内网地址打开 shop#W 与 shop#A 的详情"
+          - "测试同学在内网设备上把 shop#A 标注为通过；随后在 A 的看板打开 shop#A"
+          - "列出 B 的数据根目录中 evidence 目录的文件"
+        expected:
+          - "两边 status 的各场景状态与计数相同：shop#A、shop#W 通过，shop#X 失败，shop#B 未执行"
+          - "B 的看板 shop#W 显示通过并带“待人工复核”，截图直接显示，文件的 sha256 与 A 登记的一致；shop#A 显示 A 收到的原样响应"
+          - "历史中每条结果写明产出机器 林甲@<A 主机名>、main 分支、环境 本机、时间与独立验收"
+          - "内网设备在 B 的看板上同样看到这些结果并能打开证据"
+          - "标注后 A 的看板 shop#A 的历史出现 张测 的通过标注，“待人工复核”消失"
+          - "B 的 evidence 目录里没有这些证据文件"
+        forbidden_effects:
+          - "证据文件被上传到共享库，或复制到 B 的机器"
+          - "内网页面出现本机路径、会话编号或共享库的主机、端口与库名，或出现 A 机器的地址"
+        refs:
+          - ".tw/decisions/2026-11-12-shared-acceptance-records.md"
+          - ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+          - ".tw/rules/shared-records-without-local-paths.md"
+        evidence_hints:
+          - "两边的 status 输出"
+          - "B 的看板本机与内网截图"
+          - "A 的看板 shop#A 历史截图"
+          - "B 的 evidence 目录清单"
+        tags: ["decision-33"]
+      - id: REC-04-N01
+        polarity: negative
+        negative_type: disconnect
+        title: A 的看板没开时，B 显示“证据在 A 的机器上”，状态与文字结果照常
+        actor: 测试同学
+        priority: P1
+        verify: web
+        initial_state:
+          - "双机项目处于“双机结果”；A 的看板已用 sop-board stop 停掉，B 的看板在运行"
+        steps:
+          - "本机浏览器打开 B 的看板，打开 shop#W 与 shop#X 的详情"
+          - "内网设备从 B 的内网地址打开 shop#W 的详情"
+          - "启动 A 的看板后刷新 B 上的 shop#W"
+        expected:
+          - "shop#W 仍显示通过、shop#X 仍显示失败，历史、分支、环境、时间与执行者写的实际所见照常显示"
+          - "证据位置写“证据在 林甲@<A 主机名> 的机器上”，并列出证据名称与 sha256"
+          - "内网看到同样的提示，不出现 A 机器的地址"
+          - "A 的看板启动后，B 上 shop#W 的截图恢复显示"
+        forbidden_effects:
+          - "取不到证据时页面报错、整条场景详情打不开，或状态变为受阻"
+          - "用空白图片或占位文件冒充证据"
+        refs:
+          - ".tw/decisions/2026-11-12-shared-acceptance-records.md"
+        evidence_hints:
+          - "B 的看板本机与内网截图"
+
+  - id: REC-05
+    title: 导出报告
+    actor: 开发者
+    entry: sop-board report [--file F] [--zip]；看板报告页 /p/demo/report
+    must:
+      - "报告列出各场景状态，每条结果写明分支、环境、时间、执行者与独立性，证据写明名称与 sha256"
+      - "有处置的场景单列并写明原因；未执行的缘由保留"
+      - "取不到的证据如实写明在哪台机器上"
+    scenarios:
+      - id: REC-05-P01
+        polarity: positive
+        title: 报告列出状态与每条结果的分支、环境、时间、执行者与独立性，证据含截图；处置单列，未执行的缘由保留，可按环境筛选
+        actor: 开发者
+        priority: P0
+        verify: cli
+        initial_state:
+          - "演示项目处于“已有结果”"
+          - "之后 main 又有一次由操作者 N 提交的运行 R3（--env 本机），其中 shop#W 写为未执行，类别 环境，原因为“缺少凭据变量 DEMO_MERCHANT_PASSWORD”（看板当时启动时没设这个变量，之后已设好并重启）"
+          - "本机已把 shop#B 搁置，原因为“本轮不验重复退款”"
+        steps:
+          - "在 main 的 app 目录运行 sop-board report --zip，阅读 report.md 并列出 evidence.zip 清单"
+          - "另一台设备从内网地址打开 /p/demo/report 并下载 Markdown"
+          - "按环境 test 筛选再导出一份报告"
+        expected:
+          - "报告逐条列出场景状态：shop#A 通过、shop#W 通过、shop#X 失败；每条结果写明分支（main 或 wt1 分支）、环境（本机或 test）、执行时间、执行者与独立性（独立验收）"
+          - "shop#W 的证据是截图，evidence.zip 中有这张截图且 sha256 与报告一致；shop#A、shop#X 的证据是接口的原样响应"
+          - "shop#W 不在未执行范围里，条目下另注最近一次未执行：操作者 N、时间、环境类别与“缺少凭据变量 DEMO_MERCHANT_PASSWORD”"
+          - "“处置”一节恰列 shop#B：搁置、未执行、原因“本轮不验重复退款”、署名、时间与分支 main；shop#B 不出现在未执行范围与状态计数中"
+          - "草稿 draft-a 的场景列在未执行范围"
+          - "内网下载的报告状态与结果相同，执行者写“Agent 会话”，不出现变量名 DEMO_MERCHANT_PASSWORD 与本机路径"
+          - "按环境 test 筛选的报告中 shop#A 通过，shop#W、shop#X 未执行，统计只用环境 test 的结论"
+        forbidden_effects:
+          - "报告出现产品快照、各仓库提交号、待复测或守护运行"
+          - "shop#W 因最近一次未执行被列为未执行或受阻"
+          - "未执行被写成受阻、跳过或经真实入口执行的结果"
+          - "有处置的场景从报告中消失"
+        refs:
+          - ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
+          - ".tw/decisions/2026-12-01-evidence-is-what-users-see.md"
+          - ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
+          - ".tw/rules/not-executed-vs-blocked.md"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints:
+          - "本机报告全文与 zip 清单"
+          - "内网下载的报告全文"
+          - "按环境筛选的报告全文"
+        tags: ["decision-33"]
+      - id: REC-05-N01
+        polarity: negative
+        negative_type: disconnect
+        title: 证据在别人机器上而取不到时，报告逐条写明在哪台机器上，不冒充齐全
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "双机项目处于“双机结果”；A 的看板已停掉"
+        steps:
+          - "在 B 运行 sop-board report --zip --json，阅读 report.md 并列出 zip 清单"
+        expected:
+          - "命令成功，报告照常列出各场景的状态与结果，每条带分支、环境与产出机器"
+          - "A 机器上的每份证据在报告里逐条写“证据在 林甲@<A 主机名> 的机器上，未包含”，仍列出名称与 sha256"
+          - "命令输出写明缺少的证据条数，与报告中标注未包含的条数一致；zip 中没有这些文件"
+        forbidden_effects:
+          - "报告或输出声称证据齐全"
+          - "zip 中用空文件或占位文件冒充证据"
+          - "因为取不到证据而整份报告导出失败"
+        refs:
+          - ".tw/decisions/2026-11-12-shared-acceptance-records.md"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints:
+          - "报告全文、命令输出与 zip 清单"
+
+  - id: REC-06
+    title: 左栏展开收起、隐藏与调宽
+    actor: 测试同学
+    entry: 工作台 /p/demo 与业务 SOP 页的左栏：「全部展开」/「全部收起」、「隐藏左栏」/「显示左栏」、右边缘的拖拽手柄
+    negative_exempt: "左栏状态只记在本浏览器、不向看板写入，没有会造成真实损失的反向情况"
+    scenarios:
+      - id: REC-06-P01
+        polarity: positive
+        title: 左栏一键展开收起、隐藏、拖宽，记在本浏览器，刷新与轮询后保持，点击场景不改变树的状态
+        actor: 测试同学
+        priority: P1
+        verify: web
+        initial_state:
+          - "演示项目处于“已有结果”"
+          - "内网设备与本机两个浏览器都从未打开过本看板，窗口宽度都为 1440px，高度缩小到全部展开时左栏出现纵向滚动条"
+        steps:
+          - "内网设备打开 /p/demo，查看树的展开状态与切换按钮；点「全部收起」，刷新页面并停留 20 秒（期间至少一次轮询）"
+          - "手动展开 shop 文件与其中的 SHOP-W1 节点，点击 shop#W；再点「全部展开」，把左栏向下滚动一段，点击树中靠下的一条场景"
+          - "向右拖动左栏右边缘到约 560px 松开，查看长标题；悬停在文件、节点与场景标题上"
+          - "点「隐藏左栏」，再点「显示左栏」；刷新页面；打开业务 SOP 页查看左栏宽度与展开状态"
+          - "把手柄拖到最右侧、再拖到最左侧，各读宽度；双击手柄读宽度"
+          - "本机浏览器打开 /p/demo 读取左栏宽度与展开状态"
+        expected:
+          - "首次打开时全部文件与节点都展开，按钮为「全部收起」；收起后只剩文件行、按钮变为「全部展开」，刷新与轮询后保持"
+          - "手动展开后点击 shop#W，右栏显示其详情，shop 与 SHOP-W1 仍展开、其余仍收起；全部展开后点击靠下的场景，树仍全部展开，滚动位置不变，地址带该场景的 #<场景键>"
+          - "拖到约 560px 后长标题完整显示；悬停显示全文；隐藏再显示、刷新后宽度仍约 560px，业务 SOP 页同宽；业务 SOP 页按它自己的缺省只展开当前文档"
+          - "最右侧为 864px（窗口宽度的 60%），最左侧为 240px，双击恢复 360px"
+          - "本机浏览器的左栏为 360px、全部展开，不受内网设备操作的影响"
+        forbidden_effects:
+          - "刷新、轮询或点击场景改变树的展开状态或滚动位置"
+          - "工作台与业务 SOP 页的展开收起互相影响"
+          - "展开收起、隐藏、拖动或双击时浏览器向看板发出写入请求"
+          - "一个浏览器的设置影响另一个浏览器"
+        refs:
+          - ".tw/decisions/2026-11-11-workbench-left-pane.md"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints:
+          - "各步骤截图与宽度读数"
+          - "浏览器请求记录（只有轮询，没有写入）"

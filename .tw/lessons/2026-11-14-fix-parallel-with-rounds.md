@@ -2,7 +2,6 @@
 title: "正在执行的轮次不因别人改代码而暂停，修复提交后先复验再发起下一轮"
 scope: ["self:src/sop_board/skills/sop-board/references/run.md", "self:src/sop_board/skills/sop-board/references/fix.md", "self:src/sop_board/skills/sop-board/SKILL.md"]
 source: ["用户 blur-yin，2026-11-14，对 cw2 分轮验收为修复暂停的质疑"]
-guards: ["self:docs/sop/run.yaml#RUN-08-P01", "self:docs/sop/run.yaml#RUN-08-N01"]
 verified: {"self": {"commit": "36c885d8fc7a471b5f5e005905afc94e8b06b389", "date": "2026-11-14"}}
 tags: ["product_changed", "修复", "复验", "并行", "分轮验收", "协调会话", "launch-running", "暂停", "旧记忆"]
 related: ["decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-11-13-one-environment-per-machine.md", "decisions/2026-11-14-unattended-hardening.md", "decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"]
