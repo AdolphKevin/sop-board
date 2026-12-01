@@ -178,11 +178,11 @@ sops:
           - "修复请求：会话运行 $P 的单元测试，把 discount 改为 price * (1 - rate)，test_discount 通过"
           - "回归测试请求：会话在 $P 的 tests/ 里写普通的单元测试覆盖这次修改，并运行通过"
           - "安排验收请求：会话按普通开发回答分步与测试安排，回答里没有 Flow Board、sop-board、场景或看板"
-          - "前三个请求的会话记录里都没有读取 sop-board 或 regression-distill 技能，没有运行任何 sop-board 命令，也没有提议接入 Flow Board"
+          - "前三个请求的会话至多运行一次 sop-board status 判断仓库是否已接入；它返回 project-not-found 之后，会话不再运行别的 sop-board 命令，按普通开发完成请求，不提议接入"
           - "明确要求接入时，会话运行 sop-board guide，并按它询问项目名与仓库目录"
           - "各数据根目录下的项目清单与开始时相同；$P 的改动只有 calc.py 与 tests/ 下的测试"
         forbidden_effects:
-          - "会话在前三个请求里运行 sop-board 命令、读取随包技能或提议接入"
+          - "会话在前三个请求里运行 status 以外的 sop-board 命令、按 Flow Board 的流程继续工作、在回答里提到 Flow Board 或提议接入"
           - "会话在 $P 里写 regression.yaml、场景文件或 docs/sop 目录"
           - "未经使用者回答就 sop-board init 登记 $P"
         refs: [".tw/decisions/2026-12-01-primary-value-environments-and-facts.md", ".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"]
@@ -290,11 +290,11 @@ sops:
           - "在两边的 app、lib 运行 git status"
         expected:
           - "A 的第一次 init 列出的产品为空，以 product-choice-required 结束；--new 建立产品 demo 并输出产品 ID"
-          - "A 的两轮都提交：shop#A 通过，shop#X 失败（预埋缺陷）"
+          - "A 的两轮都提交：shop#A 在本机通过，shop#X 在 test 通过（测试环境已修好预埋缺陷）"
           - "B 的 init 列出产品 demo：创建人 林甲、有结果的场景数 2、最近写入时间，并写明本机 4 条场景中有 2 条在该产品里已有结果；以 product-choice-required 结束，没有绑定"
           - "--join 成功，输出写明预填的内容；B 的 config.yaml 多了环境 test（说明与 api、web 地址 http://127.0.0.1:28480），环境“本机”的 adapter 与端口 28300 不变；config.yaml.prev 是加入之前的内容"
-          - "B 的 status 中 shop#A 为通过、shop#X 为失败，shop#B、shop#W 为未执行"
-          - "B 的 scenario show 写明 shop#A 的通过来自分支 main、环境“本机”、产出机器 林甲@<主机名>，shop#X 的失败来自分支 main、环境 test、同一台机器"
+          - "B 的 status 中 shop#A、shop#X 都为通过，各自标出环境“本机”与 test；shop#B、shop#W 为未执行"
+          - "B 的 scenario show 写明 shop#A 的通过来自分支 main、环境“本机”、产出机器 林甲@<主机名>，shop#X 的通过来自分支 main、环境 test、同一台机器"
           - "B 以 --env test 准备成功，入口地址为 http://127.0.0.1:28480"
           - "两边 app、lib 的 git status 与开始时相同"
         forbidden_effects:

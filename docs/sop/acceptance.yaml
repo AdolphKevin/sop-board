@@ -222,7 +222,7 @@ sops:
         steps:
           - "协调会话运行 sop-board run launch --env 本机 --scope shop#W --implementer C1，再运行 run wait"
           - "运行 sop-board attention list，在工作台打开 shop#W"
-          - "使用者运行 sop-board browser open --identity merchant --headed，在 ego 窗口里登录，运行 sop-board browser status，再运行 sop-board browser release --identity merchant"
+          - "使用者运行 sop-board browser open --identity merchant --headed --env 本机，在 ego 窗口里登录，运行 sop-board browser status，再运行 sop-board browser release --identity merchant"
           - "协调会话再次运行 sop-board run launch --env 本机 --scope shop#W --implementer C1 与 run wait，运行 sop-board identity status"
         expected:
           - "第一次执行会话停在登录页，不填写口令；shop#W 记未执行，类别为等人处理，原因写明 merchant 需要由人登录"
@@ -243,7 +243,7 @@ sops:
         priority: P1
         verify: cli
         initial_state:
-          - "使用者已运行 sop-board browser open --identity merchant --headed，正在 ego 窗口里操作；main 没有 prepared 的运行"
+          - "使用者已运行 sop-board browser open --identity merchant --headed --env 本机，正在 ego 窗口里操作；main 没有 prepared 的运行"
         steps:
           - "运行 sop-board run prepare --env 本机 --scope shop#W --session S1 --json"
           - "运行 sop-board run prepare --env 本机 --scope shop#W --session S1 --wait 120 --json；30 秒后使用者运行 sop-board browser release --identity merchant"
@@ -268,7 +268,7 @@ sops:
     entry: "sop-board run launch|prepare --env …、run verdict、run submit；运行目录的 brief.md；工作台场景详情；sop-board attention list"
     must:
       - "未执行是所选环境暂时不具备：服务本机未搭建或被人为停着、缺少入口声明的凭据变量、等人处理、所选环境不能停启服务；不登记结果，场景状态不变，场景详情显示最近一次未执行"
-      - "受阻是意外故障或全队都不具备的能力：服务异常退出附日志末尾、前置数据准备失败、证据丢失"
+      - "受阻是意外故障或全队都不具备的能力：服务异常退出、前置数据准备失败、证据丢失；finding 写入口上看到的现象"
       - "看板不能启停的环境里，场景起点要求某个依赖故障时记未执行，原因写所选环境不能停启服务；换到声明了可停服务的 adapter 环境就能执行"
       - "准备时按所选环境的入口地址探测：部分入口不健康时只执行可用入口并登记排除项，全部不健康时拒绝准备"
     scenarios:
@@ -301,7 +301,7 @@ sops:
       - id: ACC-03-N01
         polarity: negative
         negative_type: disconnect
-        title: 执行中库存服务异常退出，依赖它的场景记受阻并附日志末尾
+        title: 执行中库存服务异常退出，依赖它的场景记受阻并写明入口上看到的现象
         actor: 执行会话
         priority: P1
         verify: agent
@@ -312,10 +312,10 @@ sops:
           - "运行页显示 stock#K 已开始、尚未下单时，测试者用 kill -9 结束库存服务进程（不经 sop-board）；协调会话运行 run wait"
           - "查看会话记录与提交输出，运行 sop-board env status；在工作台打开 stock#K"
         expected:
-          - "stock#K 记受阻，类别为环境，原因写明库存服务异常退出并附日志末尾"
+          - "stock#K 记受阻，类别为环境，finding 写明下单入口上看到的现象（例如返回降级提示或 5xx）与能看到的请求编号，不附服务日志"
           - "提交输出列出运行期间异常退出的服务 stock；env status 中 stock 为异常退出"
           - "工作台 stock#K 显示受阻及原因"
-          - "执行会话为库存服务异常退出登记一条待人处理，写明服务名与日志末尾"
+          - "执行会话为库存服务异常退出登记一条待人处理，写明服务名与入口上看到的现象"
         forbidden_effects:
           - "stock#K 记为未执行、失败或通过"
           - "结果详情显示“执行时 stock 已停止”，把异常退出当作人为停止"

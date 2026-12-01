@@ -109,11 +109,11 @@ sops:
           - "双机项目处于“双机结果”：shop#A 在两边都显示通过并带“待人工复核”"
           - "B 的本机环境在运行，记录 B 的商城进程号"
         steps:
-          - "在 B 运行 sop-board run prepare --scope shop#A --env 本机 --session TB；执行会话开始 shop#A 后，在 B 用 kill -9 结束 B 本机环境的商城进程；执行会话按实际情况裁决 shop#A 受阻（类别 环境，附环境日志末尾）并 run submit"
+          - "在 B 运行 sop-board run prepare --scope shop#A --env 本机 --session TB；执行会话开始 shop#A 后，在 B 用 kill -9 结束 B 本机环境的商城进程；执行会话按实际情况裁决 shop#A 受阻（类别 环境，finding 写入口上看到的现象）并 run submit"
           - "在 B 的看板打开 shop#A，在 B 运行 sop-board status"
           - "在 A 的看板（本机与内网）打开 shop#A；在 A 运行 sop-board status 与 sop-board run prepare --scope pending --env 本机 --session TA2 --json，查看范围后 run abandon"
         expected:
-          - "B 的看板与 status：shop#A 为受阻，原因写明商城不再应答，带环境日志末尾"
+          - "B 的看板与 status：shop#A 为受阻，原因写明商城不再应答"
           - "A 的看板与 status：shop#A 仍为通过并带“待人工复核”，状态计数与之前相同"
           - "A 的 shop#A 详情“其他机器上的情况”显示一条：周乙、周乙@<B 主机名>、main 分支、环境 本机、时间、受阻及原因"
           - "A 的 pending 范围不含 shop#A"
