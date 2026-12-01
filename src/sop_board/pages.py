@@ -12,7 +12,7 @@ from .status import ORDER
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E"
         "%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
 NAV = (('', '工作台'), ('/sop', '业务 SOP'), ('/inbox', '收件箱与待答复'),
-       ('/runs', '运行记录'), ('/attention', '待人处理'), ('/report', '报告'), ('/atlas', '交互地图'))
+       ('/runs', '运行记录'), ('/attention', '待人处理'), ('/notes', '产品备注'), ('/report', '报告'), ('/atlas', '交互地图'))
 
 
 def layout(project, title, body, *, local, active='', page='', data=None, operator=None, wide=False, scripts=()):
@@ -131,7 +131,21 @@ def report(project, checkout, markdown, evidence, *, local, operator=None, file=
     return layout(project, '报告', body, local=local, active='/report', page='report', operator=operator)
 
 
-def attention(project, checkout, items, *, local, operator=None):
+def notes_hint(project, waiting):
+    """等人处理的备注：有不符报告与运行提出未经人确认的条数，链接到备注页；没有时为空。"""
+    parts = []
+    if waiting['disputed']:
+        parts.append(f"{len(waiting['disputed'])} 条有不符报告")
+    if waiting['unconfirmed']:
+        expired = f"（其中 {len(waiting['expired'])} 条已停止下发）" if waiting['expired'] else ''
+        parts.append(f"{len(waiting['unconfirmed'])} 条是运行提出、未经人确认的{expired}")
+    if not parts:
+        return ''
+    return (f'<p class="notice">产品备注等人处理：{"，".join(parts)}。'
+            f'<a href="/p/{quote(project)}/notes">去备注页处理</a></p>')
+
+
+def attention(project, checkout, items, *, local, operator=None, notes=None):
     board = f'/p/{quote(project)}?checkout={quote(checkout)}'
     rows = []
     for item in items:
@@ -152,10 +166,79 @@ def attention(project, checkout, items, *, local, operator=None):
     body = f'''
 <section class="page">
   {page_head('待人处理', f'本产品各台机器登记的待人处理，每条写明产出机器。{hint}')}
+  {notes_hint(project, notes) if notes else ''}
   <div class="card flush"><table><thead><tr><th>编号</th><th>种类</th><th>内容</th><th>场景</th><th>登记人</th><th>产出机器</th></tr></thead>
   <tbody>{''.join(rows) or '<tr><td colspan=6 class="muted center">没有待处理事项</td></tr>'}</tbody></table></div>
 </section>'''
     return layout(project, '待人处理', body, local=local, active='/attention', page='attention', operator=operator)
+
+
+NOTE_SCOPES = {'product': '整个产品', 'entry': '入口', 'file': '场景文件'}
+
+
+def note_card(item, *, local, days):
+    """一条备注：挂在哪里、状态（不符报告、未经人确认、停止下发）、报告、原文、来源；本机带确认、改写、删除。"""
+    from .time_format import local_date
+    where = NOTE_SCOPES[item['scope']] + (f" {item['target']}" if item['target'] else '')
+    marks = [f'<span class="chip">{escape(where)}</span>']
+    if item['disputes']:
+        marks.append('<span class="pill fail">已报告不符，待人更新</span>')
+    if not item['confirmed_by']:
+        marks.append(f'<span class="pill warn">未经人确认 · 下发到 {local_date(item["until"])}</span>' if item['delivered']
+                     else f'<span class="pill not-run">未经人确认 · 超过 {days} 天，已停止下发</span>')
+    def reporter(report):
+        run = f"运行 #{report['run']}，" if report.get('run') is not None else ''
+        return f"{run}{report['by']}，{local_date(report['at'])}"
+    reports = ''.join(f'<li>报告：{escape(r["text"])} <span class="muted small">（{escape(reporter(r))}）</span></li>'
+                      for r in item['disputes'])
+    origin = (f'运行 #{item["run"]} 提出' + (f'（{escape(item["machine"])}）' if item.get('machine') else '')
+              if item['run'] is not None else f'{escape(item["created_by"])} 写')
+    source = f'{origin}，{local_date(item["created_at"])}'
+    if item['confirmed_by']:
+        source += f' · {escape(item["confirmed_by"])} 确认，{local_date(item["confirmed_at"])}'
+    actions = ''
+    if local:
+        actions = (f'<div class="note-actions" data-note="{item["id"]}">'
+                   f'<button type="button" data-action="confirm" title="原文成立：记下确认人与时间，清掉不符报告">确认</button>'
+                   f'<button type="button" data-action="edit" title="按实际改写原文，同时算确认、清掉不符报告">改写</button>'
+                   f'<button type="button" data-action="remove" title="删除后不再下发，note list --all 仍可查">删除</button>'
+                   f'<span class="message" role="status"></span></div>'
+                   f'<form class="note-edit stack" data-note="{item["id"]}" hidden>'
+                   f'<label class="field"><span>改写为</span><textarea name="text" rows="4" required>{escape(item["text"])}</textarea></label>'
+                   f'<div class="form-actions"><button class="primary" type="submit">保存改写</button>'
+                   f'<button type="button" data-action="cancel">取消</button><span class="message" role="status"></span></div></form>')
+    return (f'<article class="note-card" id="note-{item["id"]}"><header><span class="mono">#{item["id"]}</span>{"".join(marks)}</header>'
+            f'{f"<ul class=plain>{reports}</ul>" if reports else ""}'
+            f'<p class="note-text">{"原文：" if item["disputes"] else ""}{escape(item["text"])}</p>'
+            f'<p class="muted small">{source}</p>{actions}</article>')
+
+
+def notes(project, items, *, chars, limit, days, local, operator=None):
+    # 等人处理：有不符报告的在前，其次仍在下发的未确认备注，最后已停止下发的。
+    waiting = sorted((item for item in items if item['disputes'] or not item['confirmed_by']),
+                     key=lambda item: (not item['disputes'], not item['delivered'], item['id']))
+    rest = [item for item in items if not (item['disputes'] or not item['confirmed_by'])]
+    groups = {}
+    for item in rest:
+        groups.setdefault((item['scope'], item['target'] or ''), []).append(item)
+    order = sorted(groups, key=lambda key: (list(NOTE_SCOPES).index(key[0]), key[1]))
+    blocks = ''.join(
+        f'<div class="card"><h2>{escape(NOTE_SCOPES[scope] + (" " + target if target else ""))}（{len(groups[(scope, target)])}）</h2>'
+        f'<div class="note-list">{"".join(note_card(item, local=local, days=days) for item in groups[(scope, target)])}</div></div>'
+        for scope, target in order)
+    lead = ('团队写给执行者的操作方式与已知现象，准备运行时写进 brief。测试数据现在怎样由项目声明的现状命令在准备时取得，不记在备注里。'
+            f'运行提出、未经人确认的备注下发 {days} 天，之后停止下发、留在这里等人确认。')
+    how = ('确认：原文成立，记下确认人并清掉不符报告；改写：按实际改写（同时算确认）；删除：不再下发。署名取本机操作者。'
+           if local else '在本机看板或用 sop-board note confirm|edit|remove &lt;编号&gt; 处理。')
+    body = f'''
+<section class="page">
+  {page_head('产品备注', lead)}
+  <p class="muted">全产品备注合计 {chars} / {limit} 字（每一轮都带）。{how}</p>
+  <div class="card"><h2>等人处理（{len(waiting)}）</h2>
+  <div class="note-list">{"".join(note_card(item, local=local, days=days) for item in waiting) or '<p class="muted">没有不符报告或待确认的备注</p>'}</div></div>
+  {blocks or '<div class="card"><p class="muted">还没有其他备注</p></div>'}
+</section>'''
+    return layout(project, '产品备注', body, local=local, active='/notes', page='notes', operator=operator)
 
 
 def simple(project, title, active, body, *, local, operator=None):

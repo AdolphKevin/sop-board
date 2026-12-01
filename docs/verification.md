@@ -57,9 +57,10 @@ python3 examples/demo-shop/test_env.py $G     # 库存演示项目：另起库�
 - 商城的请求日志（每行带请求编号）打在这个终端里，用来核对入口探测与执行请求发到了哪个环境；终端输出的进程号用来核对看板没有启停它。Ctrl-C 停止。
 - 合成账号的密码从启动它的终端环境读取：设置与看板相同的 `DEMO_MERCHANT_PASSWORD`、`DEMO_MERCHANT2_PASSWORD`。
 - 数据配方 `seed-order` 在 `本机` 写本检出的演示 SQLite；写明可用环境 test 之后，在测试环境经 `APP_URL` 的 `POST /api/orders` 写订单。
+- 现状命令 `orders`（`state.py`）只读列出本检出演示 SQLite 里的订单与退款状态，每轮准备时写进 brief 的「测试数据现状」；没有写可用环境，在 test 里写明本轮没有取得。它把 `DEMO_SEED_TOKEN` 写进输出，用来核对 brief 与 `state.jsonl` 遮蔽了凭据取值。
 - 一台机器同一时刻只能跑一份演示测试环境（端口固定）；演示项目与库存演示项目轮流用，或用 `--port`、`--stock-port` 换端口并同步改 `environments.test.addresses`。
 
-`--data` 时脚本合并 init 写入的 `repos`、`identities` 与 `data/config.yaml`（库存演示项目用 `with-stock/config.yaml`），复制 `env.py`、`worktree.py`、`seed.py`、`probe.py`；被测版本不在 PATH 上时加 `--sop-board "uv run --project <本仓检出> sop-board"`。启动看板守护进程时在同一环境设置凭据变量：`DEMO_SEED_TOKEN`（任意值，配方的写库凭据）与 `DEMO_MERCHANT_PASSWORD`（缺省 merchant-pass）与 `DEMO_MERCHANT2_PASSWORD`（缺省 merchant2-pass）。验证运行时安装或缺失时，看板与 CLI 都设同一个临时 `SOP_BOARD_HOME`。
+`--data` 时脚本合并 init 写入的 `repos`、`identities` 与 `data/config.yaml`（库存演示项目用 `with-stock/config.yaml`），复制 `env.py`、`worktree.py`、`seed.py`、`probe.py`、`state.py`；被测版本不在 PATH 上时加 `--sop-board "uv run --project <本仓检出> sop-board"`。启动看板守护进程时在同一环境设置凭据变量：`DEMO_SEED_TOKEN`（任意值，配方的写库凭据）与 `DEMO_MERCHANT_PASSWORD`（缺省 merchant-pass）与 `DEMO_MERCHANT2_PASSWORD`（缺省 merchant2-pass）。验证运行时安装或缺失时，看板与 CLI 都设同一个临时 `SOP_BOARD_HOME`。
 
 ### 双机项目
 
@@ -135,7 +136,7 @@ SOP_BOARD_HOME=$HB sop-board serve shop-b --port <端口B> --lan
 ## 设置接口的演示材料
 
 只登记的演示项目：运行 `python3 examples/demo-shop/make_demo.py "$T/repos" --data "$D" --registered-only`。
-生成器只用 init 写入 repos 和 identities，同时复制 env.py、worktree.py、seed.py 与 skills/；完整的候选配置参考 examples/demo-shop/data/config.yaml。
+生成器只用 init 写入 repos 和 identities，同时复制 env.py、worktree.py、seed.py、probe.py 与 state.py；完整的候选配置参考 examples/demo-shop/data/config.yaml。
 设置接口契约见 reference.md“设置接口”。
 
 设置页接入前的双机：按上文生成 A、B，但两条生成命令都省略 --shared-database，并且不运行 init --new/--join。

@@ -72,6 +72,10 @@ def board(app, request):
                   labels=status.LABELS, counts=counts, total=derived['total'], files=files, items=items, held=derived['held'],
                   stats=dict(agent_confirm_rate=stats['agent_confirm_rate'], agent_review_coverage=stats['agent_review_coverage']),
                   configured=app.project.configured, problems=public_problems(app.project.problems, local=request.local))
+    from . import notes
+    with store.records() as db:
+        # 等人处理的备注条数，概况据此提示去备注页。
+        result['notes'] = {key: len(ids) for key, ids in notes.awaiting(db, store).items()}
     if request.local:
         # 本检出的本机环境与各服务状态只在本机页面显示，内网不返回；共享库的位置也只在本机页面显示。
         # 没有声明环境“本机”的项目看板不启停任何环境，没有这一项。
@@ -403,9 +407,51 @@ def attention_page(app, request):
     context = context_for(app, request.query.get('checkout'))
     scenes = scenarios.scan(context.checkout.scenarios_dir(app.project), set(app.project.entries))['scenarios'] \
         if app.project.configured else {}
+    from . import notes
     with app.store.records() as db:
         items = ledger.open_attention(db, app.store, local=request.local, checkout=context.checkout.name, scenes=scenes)
-    return html_response(page(app.project.name, context.checkout.name, items, local=request.local, operator=operator_for(request)))
+        waiting = notes.awaiting(db, app.store)
+    return html_response(page(app.project.name, context.checkout.name, items, local=request.local, operator=operator_for(request),
+                              notes=waiting))
+
+
+@route('GET', r'/p/([^/]+)/notes', 'lan')
+def notes_page(app, request):
+    """产品备注：等人处理的（不符报告、运行提出未经人确认）排在前面；本机可以确认、改写、删除，内网只读。"""
+    from . import notes
+    from .pages import notes as page
+    app.reload()
+    items = notes.listing(app.store)
+    with app.store.records() as db:
+        chars = notes.product_chars(db, app.store)
+    return html_response(page(app.project.name, items, chars=chars, limit=notes.PRODUCT_LIMIT, days=notes.PROPOSAL_DAYS,
+                              local=request.local, operator=operator_for(request)))
+
+
+def note_change(app, request, **options):
+    from . import config, notes
+    note_id = request.json_field('id')
+    if not isinstance(note_id, int) or isinstance(note_id, bool):
+        reject(422, 'invalid-arguments', 'id', '须给出备注编号')
+    return json_response(notes.change(app.store, note_id, by=config.require_operator(), **options))
+
+
+@route('POST', '/api/note/confirm', 'local')
+def note_confirm_api(app, request):
+    return note_change(app, request)
+
+
+@route('POST', '/api/note/edit', 'local')
+def note_edit_api(app, request):
+    text = request.json_field('text')
+    if not isinstance(text, str):
+        reject(422, 'invalid-arguments', 'text', '须给出改写后的备注')
+    return note_change(app, request, text=text)
+
+
+@route('POST', '/api/note/remove', 'local')
+def note_remove_api(app, request):
+    return note_change(app, request, remove=True)
 
 
 def attach(app):

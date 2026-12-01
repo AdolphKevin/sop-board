@@ -87,7 +87,7 @@ def install_templates(data, with_stock=False, *, ports=None, shared=None, regist
         body += '\n' + shared_block(shared)
     if not registered_only:
         (data / 'config.yaml').write_text(registered.rstrip('\n') + '\n' + body + '\n', encoding='utf-8')
-    for name in ('env.py', 'worktree.py', 'seed.py', 'probe.py'):
+    for name in ('env.py', 'worktree.py', 'seed.py', 'probe.py', 'state.py'):
         shutil.copy2(source / name, data / name)
 
 

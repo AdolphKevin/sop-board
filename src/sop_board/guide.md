@@ -75,11 +75,13 @@ environments:                               # 至少一个环境：名称 → �
     credentials: {APP_TOKEN: TEST_APP_TOKEN}   # 可选：这个环境的账号不同时，凭据变量改取哪个环境变量的值
 snapshot_exclude: {app: [docs/test-cases/, tests/, atlas/]}   # 可选：不影响产品运行的材料（如交互地图目录）
 agents: {run: {runner: claude, model: sonnet}, default: {runner: codex}}   # 可选：看板启动无头会话用哪个代理
-fixtures:                                   # 可选：前置数据配方
+fixtures:                                   # 可选：前置数据配方与测试数据现状
   environment: 本机测试库
   scope: [测试订单]
   recipes:
     - {name: seed-order, title: 准备测试订单, params: {order_id: 订单号}, creates: [订单], run: [python3, seed.py]}   # 可加 environments: [本机, test]；不写时只在本机可用
+  state:                                    # 可选：只读命令，准备运行时取得测试数据现状写进 brief（第 5 节）
+    - {name: orders, title: 测试店铺的订单与退款状态, run: [python3, state.py]}   # 可加 timeout、entries、files、environments
 ```
 
 只声明一个环境时，准备运行缺省用它；声明了多个时，`run prepare|launch` 与 `browser open --headed` 都要带 `--env <名称>`，使用者没说用哪个环境时先问使用者。只有环境 `本机` 由看板停启服务；在别的环境里，起点要求依赖故障的场景记未执行。数据配方与临时写入（`fixtures.adhoc_environments`）写明可用的环境，没写的只在 `本机` 可用；配方、入口探测与启动的会话在别的环境里拿到 `SOP_ENVIRONMENT` 与该环境的入口地址变量：看板先去掉继承来的各入口地址变量与换了来源的凭据变量，再注入这个环境的值，所以探测与配方脚本只读本环境的地址，缺了就报错，不回落到本机的地址；运行准备时把地址与凭据来源固定下来，准备后再改配置只影响之后的运行。项目只验已经部署好的环境时可以不声明 `本机`，这时没有 adapter，看板不启停任何环境。
@@ -120,7 +122,9 @@ sop-board note add --text "<一条事实>" [--entry <入口> | --file <场景文
 sop-board note list
 ```
 
-备注按产品存在业务记录库，同一产品的各台机器共用，新成员加入产品后直接可用。执行会话会在运行中补充备注（标为未经人确认）或报告某条与实际不符，由人用 `note confirm|edit|remove` 处理。
+备注按产品存在业务记录库，同一产品的各台机器共用，新成员加入产品后直接可用。执行会话会在运行中补充备注（标为未经人确认，确认前只下发 7 天）或报告某条与实际不符；`status` 与看板的「产品备注」页列出这些，由人在备注页或用 `note confirm|edit|remove` 处理。
+
+测试数据现在怎样（哪个店铺连在哪个品牌、某账号属于哪些组织、当前编号）会被验收运行自己改掉，不写进备注：在 `fixtures.state` 声明只读命令，准备运行时看板按本轮用到的入口（`entries`）与场景文件（`files`）运行有关的几条，把输出写进 brief 的「测试数据现状」，执行者在一组开始前用 `sop-board fixtures state --run N` 重新取得。命令按项目自己的办法只读查询（只读账号、只读事务），输出只写执行者核对起点要用的对象与关系，凭据取值会被遮蔽；写好后在本机用 `sop-board fixtures state <名称>` 核对输出。备注里只写测试对象的名字和用途，例如“组织 A 是验收专用组织，可以临时改”。
 
 ## 6. 启动与核对
 

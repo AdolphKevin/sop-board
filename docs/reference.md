@@ -112,7 +112,7 @@ sop-board check
 | `environments` | 是 | 环境名 → 环境声明，至少一个；见下文“环境”。顶层不再有 `adapter`：写在顶层时配置不合格，问题写明把它移进 `environments.本机.adapter` |
 | `scenario_timeout` | 否 | 1～86400 的整数秒，缺省 900，见 §5“执行进度” |
 | `snapshot_exclude` | 否 | 别名 → 仓内相对路径数组，不计入产品快照（只用于环境“本机”判断要不要重启） |
-| `fixtures` | 否 | 前置数据配方（见 §9） |
+| `fixtures` | 否 | 前置数据配方与测试数据现状命令（见 §9） |
 | `shared_database` | 否 | 多人共享验收记录时的共享库 `{host, port（缺省 5432）, dbname, user, password（可选）}`；password 须为非空单行文字，省略时由 libpq 使用 `~/.pgpass` 或 `PGPASSFILE`。含密码的配置及上一份副本权限为 600。不写时业务记录在本机 `board.sqlite3`，见 §12 |
 | `agents` | 否 | 工作类型 → `{runner: codex\|claude, model?, effort?, args?}`。类型：`default`、`run`、`distill`、`merge`、`author`、`draft`、`atlas`；`effort` 取 `low/medium/high/xhigh/max`。启动器只用 `run`、`distill`，缺省回落 `default`，再回落 codex |
 
@@ -308,6 +308,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | | `draft annotations [文件] [--all]`、`draft resolve <批注编号> [--reject] [--note]`、`draft approve <文件> [场景编号…]`、`draft confirm <文件>` | 见 §9“草稿”；`draft approve` 和 `draft confirm` 没有 `--as` |
 | 其他 | `atlas prepare --entry E [--mode full\|stale]`、`atlas submit --entry E [--work]`、`atlas stale [--entry]` | |
 | | `fixtures run <配方> [--param 名=值]... [--run N] [--scenario]`、`fixtures exec --reason … [--run] -- <命令>` | 环境取运行所选的环境，不带运行时为 `本机`；配方或临时写入在该环境不可用，或要用的凭据缺取值时返回 `fixtures-env`，见 §9 |
+| | `fixtures state [<名称>…] [--run N]` | 现在重新取得测试数据现状（只读）：点名时取这几项，带运行不点名时取与本轮入口、场景文件有关的几项，不带运行时取全部；见 §9“测试数据现状” |
 | | `identity status`、`identity record --identity I --kind login\|code [--run N]` | |
 | | `attention list`、`attention add --kind K --text … [--scenario]... [--run]`、`attention resolve <编号> [--note]` | |
 | | `report [--file 文件] [--zip] [--out 目录] [--branch 分支] [--env 环境]` | 见 §10 |
@@ -348,7 +349,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | `probes.jsonl` | 守护进程按次追加的探测记录，每行 `{source: "prepare"|"manual", at, probes}`；`probes` 同 §2。没有探测命令也可记 `undeclared` |
 | `progress.json` | 计时记录与本机裁决摘要，见本节“执行进度” |
 | `prepare.json` | 首次准备的输出原文，重复准备时原样返回（另加 `resumed: true`） |
-| `brief.md` | 速查卡：所选环境（名称、业务说明、是否由看板启停；不是 `本机` 时写明不能停启服务、凭据变量在该环境改取哪个环境变量的值）、范围计数、入口证据、缺失的入口地址、各服务的状态与业务说明及按服务判定未执行与受阻的规则、浏览器问题、前置数据规则、时间上限、排除的入口、点名命中的卡住项及相关的已解决说明 |
+| `brief.md` | 速查卡：所选环境（名称、业务说明、是否由看板启停；不是 `本机` 时写明不能停启服务、凭据变量在该环境改取哪个环境变量的值）、范围计数、入口证据、缺失的入口地址、各服务的状态与业务说明及按服务判定未执行与受阻的规则、浏览器问题、前置数据规则、时间上限、排除的入口、点名命中的卡住项及相关的已解决说明、产品备注、测试数据现状（§9）与已登记过的前置缺口 |
 | `services.json` | 准备时的环境名与状态、各服务（名称、业务说明、可停、状态，异常退出附日志与末尾）、`not_running`、`missing_address_env` |
 | `scenarios.yaml`、`pending.json` | 本轮场景（带 key、reason）与范围 |
 | `entries.json`、`repos.json` | 用到的入口与地址；检出仓库路径 |
@@ -357,6 +358,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | `evidence/` | 执行者保存的证据：截图、调用方收到的原样响应、命令的原样输出、收到的原样消息（见“results.jsonl”的“证据”） |
 | `steps.jsonl`、`steps/` | 经看板操作身份浏览器的记录、页面结构与截图（§6）；只有截图 `steps/<n>.png` 可以作证据 |
 | `fixtures/` | `fixtures run/exec --run N` 的留痕 |
+| `state.jsonl` | 测试数据现状：准备时与每次 `fixtures state --run N` 各追加一行 `{source: "prepare"\|"manual", at, environment, state}`，`state` 同 §9“测试数据现状”的输出项；本轮没有与之有关的现状命令时不建 |
 
 会话按起点、身份与页面把场景分组，一组开始前用一次 `run begin` 开始组内全部场景；每条得到结果时写入 `results.jsonl` 并立即运行 `run verdict`，最后用 `run submit` 结束本轮。
 
@@ -607,23 +609,37 @@ fixtures:
   recipes:
     - {name: seed-order, title: …, params: {ORDER_STATE: 说明}, creates: [..], run: [./fixtures/seed.py], check: [./fixtures/check.py],
        environments: [本机, test]}   # 可选
+  state:                              # 可选：测试数据现状，见下文
+    - {name: org-a, title: 组织 A 的品牌与店铺, run: [./fixtures/state.py, org-a], timeout: 30,
+       entries: [merchant-app], files: [组织-品牌-店铺], environments: [本机, test]}   # timeout、entries、files、environments 可选
 ```
 
 数据配方与临时写入写明可用的环境：配方的 `environments`、临时写入的 `adhoc_environments` 是已声明的环境名数组（非空、不重复）；没写的只在 `本机` 可用，看板不按环境名另定规则。环境取运行所选的环境（`--run`，其次 `SOP_BOARD_RUN`），不带运行时为 `本机`。所选环境不在可用环境里时返回 `fixtures-env`，写明配方或临时写入可用的环境与这次的环境（没写时写明“没有写可用环境，只能在有 adapter 的环境“本机”使用”），不执行命令、不留痕。`fixtures.credential_env` 里的凭据变量在这次的环境里没有取值（不是 `本机` 的环境换了来源时看来源变量）时同样返回 `fixtures-env`，写明缺的变量，不执行命令、不留痕。
 
 `fixtures run <配方> --param 名=值` 以数据目录为工作目录执行 `run`（参数名转大写注入环境，另注入 `SOP_CHECKOUT`、`SOP_REPO_<别名>`、`SOP_ENVIRONMENT`；不是 `本机` 的环境按 §2“注入”去掉继承的入口地址变量与换了来源的凭据变量，再注入它 `addresses` 的变量与按 `credentials` 换过来源的凭据，带运行时用运行的绑定；超时 600 秒），成功后执行 `check`。`fixtures exec --reason … -- <命令>` 只在 `adhoc: true` 时可用。输出按凭据取值脱敏，留痕写 `fixture_runs`，带 `--run` 时同时写 `runs/<编号>/fixtures/<n>.json`；非零退出返回 `fixture-failed`。`real_only` 对象不得写库代替。
 
+### 测试数据现状
+
+测试数据由验收运行自己改（归档、断开重连、移出成员），写成文字的现状一轮之后就会过时。现状由项目声明的只读命令给出，准备时取得；看板不理解测试对象，输出照录。备注只写测试对象的名字和用途（§9“产品备注”）。
+
+- 声明：`fixtures.state` 是数组，每项 `name`（小写字母、数字与连字符，不重复）、`title`（给出哪些测试数据的现状）、`run`（非空 argv，不经过 shell）必填；`timeout` 为 1～300 的整数秒，缺省 30；`entries`（已声明的入口名）与 `files`（场景文件名，可带 `.yaml`，按去掉后缀的名字比较）为非空、不重复数组；`environments` 同配方，没写的只在 `本机` 取得。不合格时配置不合格，问题指向 `fixtures.state[i].<字段>`。
+- 选取：准备运行时，`entries` 与 `files` 都没写的每轮都取；写了的在本轮用到其中某个入口（含 `--with-identity` 带来的入口）或某个场景文件时取。
+- 运行：以数据目录为工作目录，环境变量同 `fixtures run`（没有参数；不是 `本机` 的环境用运行的绑定），标准输入为空，标准输出与错误合在一起，超过 `timeout` 结束整个进程组；至多 4 条同时运行，准备被中断时结束正在运行的、不再启动排队的。输出按 §2 的遮蔽清单遮蔽凭据取值，保留开头至多 20000 字。所选环境不在可用环境里时不运行（`not-run`）；`fixtures.credential_env` 的凭据在这个环境里没有取值时不运行，记为失败。
+- 写进 brief：`brief.md` 在「产品备注」之后写「测试数据现状」，逐项写名称、说明、取得时间与输出（放在比输出里最长的一串 `~` 更长的围栏里；每项至多 3000 字，超出时写明其余见 `state.jsonl`；命令输出超过 20000 字时写明只保留了开头）；失败写原因（超时、退出码与输出末尾 10 行），不运行写明可用的环境。命令失败不阻止准备。项目没有声明现状命令、或本轮没有有关的现状命令时，这一节写明这一点。全部记录追加到运行目录的 `state.jsonl`（§5）。
+- `fixtures state [<名称>…] [--run N]`：现在重新取得。运行取 `--run`，其次 `SOP_BOARD_RUN`；带运行时环境与绑定取自运行，不点名时取与运行材料（`entries.json`、`scenarios.yaml`）里的入口与场景文件有关的几项，结果追加到该运行的 `state.jsonl`（来源 `manual`）；不带运行时环境为 `本机`（项目没有声明 `本机` 时返回 `env-no-local`），不点名时取全部。输出 `{ok, run, environment, state: [{name, title, at, status: ok|failed|not-run, exit_code, duration_ms, output, truncated, reason}]}`，带运行时另有 `warnings`（停滞提醒）。点名的不存在返回 `state-not-found`，项目没有声明 `fixtures` 返回 `fixtures-not-declared`。
+
 ### 产品备注
 
-团队写给执行会话的事放在产品备注里：怎样登录、数据在哪里看、哪些现象是已知噪声、哪些测试对象可以临时改。备注是自由文本，按产品存在业务记录库，同一产品的各台机器共用；看板不预设类别。项目验证技能已取消，`config.yaml` 出现 `skill` 时配置不合格，问题写明改记为备注。
+团队写给执行会话的事放在产品备注里：怎样登录、数据在哪里看、哪些现象是已知噪声、哪些测试对象可以临时改。测试数据现在怎样由现状命令给出（§9“测试数据现状”），备注里只写测试对象的名字和用途。备注是自由文本，按产品存在业务记录库，同一产品的各台机器共用；看板不预设类别。项目验证技能已取消，`config.yaml` 出现 `skill` 时配置不合格，问题写明改记为备注。
 
 - 挂在哪里：整个产品（缺省）、一个入口（`--entry <入口>`，须已声明，否则 `entry-not-found`）或一个场景文件（`--file <文件>`，须在当前检出，否则 `scenario-file-not-found`），二者只写一个。
-- `note add --text T [--entry E | --file F] [--run N]`：一条不超过 2000 字。运行编号取 `--run`，其次环境变量 `SOP_BOARD_RUN`：没有运行编号时是人写的，署名取操作者，当即算已确认；带运行编号时记为该运行提出、未经人确认，当即生效。
-- `note list [--entry E | --file F] [--all]`：不带范围列出全部，`--all` 含已删除的。每项 `{id, scope, target, text, created_by, created_at, run, machine, confirmed_by, confirmed_at, disputes}`；`scope` 取 `product|entry|file`，`run`、`machine` 只有运行提出的才有值，`disputes` 为 `[{by, at, text, run, machine}]`。
+- `note add --text T [--entry E | --file F] [--run N]`：一条不超过 2000 字。运行编号取 `--run`，其次环境变量 `SOP_BOARD_RUN`：没有运行编号时是人写的，署名取操作者，当即算已确认；带运行编号时记为该运行提出、未经人确认，当即生效，从提出起下发 7 天（`until`），到期后不再写进 brief，留在 `note list` 与看板备注页等人确认；确认或改写后不再有期限。
+- `note list [--entry E | --file F] [--all]`：不带范围列出全部，`--all` 含已删除的。每项 `{id, scope, target, text, created_by, created_at, run, machine, confirmed_by, confirmed_at, disputes, until, delivered}`；`scope` 取 `product|entry|file`，`run`、`machine` 只有运行提出的才有值，`disputes` 为 `[{by, at, text, run, machine}]`；`until` 是运行提出、未经人确认的备注下发到的时刻（其余为 null），`delivered` 表示准备运行时是否写进 brief（过期或已删除为 false）。`note add`、`edit`、`confirm`、`move`、`dispute` 输出的 `note` 同此结构。
 - `note move <编号> [--entry E | --file F]`：改挂到入口、场景文件，都不写时挂到整个产品；内容、来源与确认不变。
 - `note edit <编号> --text T`、`note confirm <编号>`：由人改写或确认，记确认人与时间，并清掉不符报告。`note dispute <编号> --text T [--run N]`：报告与实际不符，追加一条不符报告，备注原文不变。`note remove <编号>`：删除。编号不存在或已删除返回 `note-not-found`。署名规则同其他登记（`--as` 只在使用者明确说是别人时用）。
-- 全产品备注每一轮都带给执行会话，合计以 3000 字为上限：`note add`、`note edit`、`note move` 涉及全产品备注且合计超过上限时，输出 `warnings: [{code: "product-notes-large", total_chars, limit, problem}]`，提示把只和部分场景有关的改挂、把只对某次启动有效的安排改用本轮说明；`status --json` 带 `product_notes: {chars, limit}`，超过时 `notices` 有一条同样的提醒。不超过时 `warnings` 为 `[]`。超过上限不拒绝写入。
-- 准备运行时，`brief.md` 的「产品备注」列出整个产品的备注，加上本轮用到的入口与场景文件的备注，逐条带编号、来源（确认人与日期，或“运行 #N 提出，未经人确认”）和不符报告，并写明提出与报告不符的命令。备注只说明怎样操作与观察，不提供预期。
+- 全产品备注每一轮都带给执行会话，合计以 3000 字为上限：`note add`、`note edit`、`note move` 涉及全产品备注且合计超过上限时，输出 `warnings: [{code: "product-notes-large", total_chars, limit, problem}]`，提示把只和部分场景有关的改挂、把只对某次启动有效的安排改用本轮说明；`status --json` 带 `product_notes: {chars, limit, disputed, unconfirmed, expired}`，超过时 `notices` 有一条同样的提醒。不超过时 `warnings` 为 `[]`。超过上限不拒绝写入。
+- 准备运行时，`brief.md` 的「产品备注」列出仍在下发的整个产品的备注，加上本轮用到的入口与场景文件的备注，逐条带编号与来源（确认人与日期，或“运行 #N 提出，未经人确认，下发到 <日期>”）。有不符报告的排在最前，先写各条报告，原文标为“已报告不符，待人更新”。这一节末尾写明：测试数据现状看「测试数据现状」一节或用 `fixtures state` 取得，起点不符照常写 `gap` 或登记待人处理；只对本轮有意义的观察写进结果行的 `note`；以后每轮都用得上的操作方式与已知现象才提成备注，并给出提出与报告不符的命令。备注只说明怎样操作与观察，不提供预期。
+- **等人处理的备注**：`status --json` 的 `product_notes` 列出 `disputed`（有不符报告的编号）、`unconfirmed`（运行提出、未经人确认的编号）与 `expired`（其中已过期、停止下发的编号），有任何一项时 `notices` 有一条提醒，写明编号与处理办法。看板的「产品备注」页（§10）把这些排在最前；待人处理页与工作台概况写明条数并链接到备注页。确认、改写或删除后不再列出。
 
 ### 产品定义的共享副本
 
@@ -673,13 +689,15 @@ fixtures:
 | （左栏，工作台与业务 SOP 页共用） | | 缺省展开：工作台展开全部文件，场景不超过 40 条的文件连节点一起展开；业务 SOP 页只展开当前打开的文档。点名称与点箭头都是展开或收起。树中分组都已展开时按钮显示「全部收起」，否则显示「全部展开」；有筛选或搜索时只作用于当前显示的结果，不改记住的状态，清除后按记住的状态显示。「全部展开 / 全部收起」切换与手动展开收起一样按项目与页面记在浏览器 localStorage；「隐藏左栏」后右栏占满，左侧窄栏里的「显示左栏」恢复，隐藏状态两页共用。左栏右边缘的手柄拖拽调宽，范围 240px 到窗口宽度的 60%，双击恢复 360px；宽度记在 localStorage（`sop-board-sidebar-width`），两页共用、不分项目，刷新、轮询、隐藏再显示后保持，窗口变窄时按新边界显示。文件、节点与场景标题悬停显示全文。这些都只改本浏览器，不向看板写入 |
 | `GET /p/<项目>/runs` | lan | 启动记录与运行记录 |
 | `GET /p/<项目>/report[?file=&branch=&environment=&download=1]` | lan | 报告预览与 Markdown 下载 |
-| `GET /p/<项目>/attention` | lan | 待人处理 |
+| `GET /p/<项目>/attention` | lan | 待人处理；有等人处理的产品备注时，页首写明有不符报告与未经人确认（其中已停止下发）的条数，链接到备注页 |
+| `GET /p/<项目>/notes` | lan | 产品备注：页首写全产品备注合计字数与上限；「等人处理」列出有不符报告的（先列报告，原文标“原文”）、运行提出未经人确认的（写明下发到哪天，或已超过 7 天、停止下发），其余按整个产品、入口、场景文件分组。每条写挂在哪里、来源与确认。本机每条有「确认」「改写」「删除」（删除前要求确认），署名取本机操作者；内网只读 |
 | `GET /p/<项目>/inbox` | lan | 上传用例/SOP、待答复问题 |
 | `GET /p/<项目>/sop` | lan | 场景目录下的 SOP 原文渲染 |
 | `GET /p/<项目>/atlas` | lan | 交互地图与过期页面 |
-| `GET /api/board`、`/api/scenario?key=`、`/api/runs`、`/api/annotations` | lan | 工作台数据；`/api/board` 与 `/api/scenario` 接受 `branch`、`environment` 查询参数（§1 的筛选），响应带 `filters`、`branches`（业务记录里出现过的分支）与 `environments`（声明的环境 `[{name, about, local}]` 之后接上业务记录里出现过、本机没有声明的环境 `{name, about: null, local: false, declared: false}`）；`/api/board` 的每个场景带 `distill`、`review` 徽标、`branch`、`environment` 与 `at`（状态所取记录的分支、环境与时间）和 `guard`（守护索引条目或 null），`counts` 含 `distill`、`review`，顶层 `guard_index` 为索引问题（没有时为 null），`stats` 含 `agent_confirm_rate`、`agent_review_coverage`（numerator、denominator、value）；只在本机响应中另有 `environment`（本检出的本机环境：状态与各服务的名称、业务说明、状态、可停，项目没有声明 `本机` 时为 null；`holder` 为环境当前属于的检出及在用的运行与身份，`waiting` 为排队的等待者：检出、运行、会话与已等秒数），概况页据此显示“本检出的服务”和环境的占用与排队。`/api/scenario` 另有 `not_executed`（当前指纹上最近一次未执行：`run`、`by`、`at`、`finding`，没有为 null），历史每条带 `environment`，Agent 结果带 `stopped_services`（`[{name, about, text: "执行时 stock（库存查询与扣减）已停止"}]`），内网同样返回，变量名照常遮蔽。`/api/runs` 的运行只在本机带 `service_events` |
+| `GET /api/board`、`/api/scenario?key=`、`/api/runs`、`/api/annotations` | lan | 工作台数据；`/api/board` 与 `/api/scenario` 接受 `branch`、`environment` 查询参数（§1 的筛选），响应带 `filters`、`branches`（业务记录里出现过的分支）与 `environments`（声明的环境 `[{name, about, local}]` 之后接上业务记录里出现过、本机没有声明的环境 `{name, about: null, local: false, declared: false}`）；`/api/board` 另带 `notes: {disputed, unconfirmed, expired}`（等人处理的产品备注条数，概况据此提示去备注页）；每个场景带 `distill`、`review` 徽标、`branch`、`environment` 与 `at`（状态所取记录的分支、环境与时间）和 `guard`（守护索引条目或 null），`counts` 含 `distill`、`review`，顶层 `guard_index` 为索引问题（没有时为 null），`stats` 含 `agent_confirm_rate`、`agent_review_coverage`（numerator、denominator、value）；只在本机响应中另有 `environment`（本检出的本机环境：状态与各服务的名称、业务说明、状态、可停，项目没有声明 `本机` 时为 null；`holder` 为环境当前属于的检出及在用的运行与身份，`waiting` 为排队的等待者：检出、运行、会话与已等秒数），概况页据此显示“本检出的服务”和环境的占用与排队。`/api/scenario` 另有 `not_executed`（当前指纹上最近一次未执行：`run`、`by`、`at`、`finding`，没有为 null），历史每条带 `environment`，Agent 结果带 `stopped_services`（`[{name, about, text: "执行时 stock（库存查询与扣减）已停止"}]`），内网同样返回，变量名照常遮蔽。`/api/runs` 的运行只在本机带 `service_events` |
 | `GET /evidence/<sha256>/<文件名>` | lan | 证据下载；视频支持 Range；压缩包（含早先的 trace）在工作台只给下载链接。只有图片（png、jpeg、gif、webp）、视频与纯文本类（文本、Markdown、CSV、JSON、NDJSON、YAML）在页面里直接打开；HTML、SVG、XML 等其他类型一律按下载返回（`application/octet-stream`、`attachment`）；所有证据响应都带 `Content-Security-Policy: sandbox`，证据里的脚本不能以看板页面的权限运行 |
 | `POST /api/mark` | lan | 复测标注：`verdict` 取 pass/fail/blocked/changed，`defect`、`note`、`by` 都可不填（本机缺省为操作者，内网不填记为未署名）；`fingerprint`（页面上的场景指纹）与 `result`（复核的那条 Agent 结果的编号，页面上没有 Agent 结果时为 null）必填，缺少或类型不对为 422 `mark-invalid`；指纹与场景当前内容不同，或 `result` 不是该场景当前指纹上的 Agent 结果时为 409 `mark-stale`，不登记。`of_result` 记 `result`；`environment` 不给时取这条结果的环境，给 null 或空文字时不记环境，给名称时须是 `environments` 里的一个（否则 422 `mark-invalid`） |
+| `POST /api/note/confirm`、`/api/note/edit`、`/api/note/remove` | local | 备注页的确认、改写、删除：`{id}`，改写另带 `text`；行为与输出同 `note confirm\|edit\|remove`，署名取本机操作者。缺编号或改写没有文字为 422 `invalid-arguments`，编号不存在或已删除为 404 `note-not-found`；内网请求为 403 `local-only` |
 | `POST /api/disposition/set`、`/api/disposition/clear` | local | 本机设置（`{keys: [场景键…], kind, reason}`）、撤销（`{keys: [场景键…]}`）。检出用现有 `checkout` 查询参数。署名取操作者，请求无 `by`。校验与成功响应同 CLI；键不存在为 404，草稿禁止设置、分支未检出为 409，种类及原因不合格为 422；内网请求为 403 `local-only` |
 | `POST /api/inbox`、`/api/answer`、`/api/annotate` | lan | 上传、答复、批注；须有姓名（顶栏署名填一次，浏览器 localStorage 记住，各页面共用；批注在本机不填时为操作者） |
 | `GET /api/draft?file=<草稿>` | lan | 文件面板与节点面板的数据：需求说明、来源、审阅进度、各节点场景的四要素与审阅状态、文件级批注、能否确认；确认命令只在本机响应中 |
@@ -786,6 +804,7 @@ fixtures:
 | `atlas-not-declared` / `atlas-invalid` | 入口未声明 atlas 或 atlas.path / 地图不合格 |
 | `fixtures-not-declared` / `recipe-not-found` / `adhoc-not-allowed` / `fixture-failed` | 前置数据问题 |
 | `fixtures-env` | 配方或临时写入在所选环境不可用（没写可用环境的只能在 `本机` 用），或 `fixtures.credential_env` 的凭据在这个环境里没有取值；写明可用的环境与这次的环境或缺的变量，不执行 |
+| `state-not-found` | `fixtures state` 点名的现状命令没有声明；写明已声明的名称 |
 | `identity-not-found` / `identity-limit` | 身份未声明 / 计数达上限（已登记待人处理） |
 | `local-only` / `token-required` / `cross-origin` / `json-required` | 访问级别或请求格式不符 |
 | `internal-error` | 守护进程未预期错误（HTTP 500） |
@@ -912,7 +931,7 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 ## 13. 设置接口
 
 全部路径仅允许实际回环连接，内网返回 403 `local-only`。写入使用 JSON，沿用同源校验（403 `cross-origin`）。不返回密码及凭据取值。
-每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment（页面标题“环境”）为 environments、可选 scenario_timeout；fixtures 为 fixtures；agents 为 agents。验证入口节的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。环境节逐个编辑环境：名称、业务说明，`本机` 的 adapter，其他环境的入口地址（地址变量名 → 取值，页面列出各入口的地址变量名）与凭据来源；保存只改这一节，其他环境与其他节原样保留。环境节可设单场景超时秒数，清空即回到缺省。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。前置数据节的配方与临时写入各有一组可用环境勾选（选项为声明的环境）：一个都不勾表示未声明、只在 `本机` 可用，勾了就写成 `environments` / `adhoc_environments`。省略字段表示删除该字段。
+每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment（页面标题“环境”）为 environments、可选 scenario_timeout；fixtures 为 fixtures（含数据配方与测试数据现状命令 `state`；现状命令的入口与场景文件清空即不限）；agents 为 agents。验证入口节的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。环境节逐个编辑环境：名称、业务说明，`本机` 的 adapter，其他环境的入口地址（地址变量名 → 取值，页面列出各入口的地址变量名）与凭据来源；保存只改这一节，其他环境与其他节原样保留。环境节可设单场景超时秒数，清空即回到缺省。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。前置数据节的配方与临时写入各有一组可用环境勾选（选项为声明的环境）：一个都不勾表示未声明、只在 `本机` 可用，勾了就写成 `environments` / `adhoc_environments`。省略字段表示删除该字段。
 
 | 方法与路径 | 请求 | 成功响应 |
 | --- | --- | --- |

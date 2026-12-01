@@ -16,49 +16,76 @@ def timeout(entries):
     return sum(entry.get('probe_timeout', PROBE_TIMEOUT) for entry in entries if 'probe' in entry)
 
 
-def execute(argv, *, cwd, env, seconds, secrets):
+class Stopped(Exception):
+    """调用方要求中止正在运行的命令。"""
+
+
+def run_bounded(argv, *, cwd, env, seconds, secrets, what, limit=16384, stop=None):
+    """运行一条命令：不经过 shell、不读标准输入，标准输出与错误合在一起，超过 seconds 秒或 stop（threading.Event）
+    被置位时结束整个进程组。输出按凭据取值遮蔽，保留开头与末尾各至多 limit 字节。返回 {code, failure, head, tail, size, duration_ms}：
+    code 为退出码（被信号结束时为负数，超时、中止或无法启动时为 None），failure 写明超时、中止、信号或无法启动。"""
     started = time.monotonic()
-    code, reason = None, None
-    tail = b''
+    code, failure = None, None
+    kept = dict(head=b'', tail=b'', size=0)
     redactor = StreamRedactor(secrets)
+
+    def keep(data):
+        kept['size'] += len(data)
+        if len(kept['head']) < limit:
+            kept['head'] += data[:limit - len(kept['head'])]
+        kept['tail'] = (kept['tail'] + data)[-limit:]
     try:
         process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     except OSError as error:
-        reason = redact(f'无法启动探测：{error}'.encode(), secrets).decode()
+        failure = redact(f'无法启动{what}：{error}'.encode(), secrets).decode()
     else:
         deadline = started + seconds
         with process.stdout, selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
             try:
-                while selector.select(max(0, deadline - time.monotonic())):
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(argv, seconds)
+                    if stop is not None and stop.is_set():
+                        raise Stopped()
+                    # 有 stop 时分小段等待，置位后不超过 0.2 秒就结束命令。
+                    if not selector.select(min(remaining, 0.2) if stop is not None else remaining):
+                        continue
                     chunk = os.read(process.stdout.fileno(), 16384)
                     if not chunk:
                         code = process.wait(timeout=max(0, deadline - time.monotonic()))
                         break
-                    tail = (tail + redactor.feed(chunk))[-16384:]
-                    if time.monotonic() >= deadline:
-                        break
-                if code is None:
-                    raise subprocess.TimeoutExpired(argv, seconds)
-            except subprocess.TimeoutExpired:
+                    keep(redactor.feed(chunk))
+            except (subprocess.TimeoutExpired, Stopped) as error:
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 process.wait()
-                reason = f'探测超过 {seconds} 秒'
-        tail += redactor.feed(b'', final=True)
+                failure = f'{what}超过 {seconds} 秒' if isinstance(error, subprocess.TimeoutExpired) else f'{what}被中止'
+        keep(redactor.feed(b'', final=True))
         if code is not None and code < 0:
-            reason = f'探测被信号 {-code} 结束'
-    output = '\n'.join(tail.decode('utf-8', 'replace').strip().splitlines()[-10:])
+            failure = f'{what}被信号 {-code} 结束'
+    return dict(code=code, failure=failure, duration_ms=int((time.monotonic() - started) * 1000), **kept)
+
+
+def last_lines(raw, count=10):
+    return '\n'.join(raw.decode('utf-8', 'replace').strip().splitlines()[-count:])
+
+
+def execute(argv, *, cwd, env, seconds, secrets):
+    ran = run_bounded(argv, cwd=cwd, env=env, seconds=seconds, secrets=secrets, what='探测')
+    code, reason = ran['code'], ran['failure']
+    output = last_lines(ran['tail'])
     if output:
         prefix = f'{reason}：' if reason else ''
         reason = prefix + output[-(2000 - len(prefix)):]
     elif reason is None and code != 0:
         reason = f'探测退出码 {code}'
     return dict(status='healthy' if code == 0 else 'unhealthy', reason=reason[-2000:] if reason else None,
-        duration_ms=int((time.monotonic() - started) * 1000), exit_code=code if code is not None and code >= 0 else None)
+        duration_ms=ran['duration_ms'], exit_code=code if code is not None and code >= 0 else None)
 
 
 def external_inputs(project, checkout, environment):

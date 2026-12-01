@@ -37,7 +37,7 @@ uv tool install git+https://github.com/AdolphKevin/sop-board.git   # 或本仓�
 sop-board skills install                    # 安装随包技能到 Codex 与 Claude Code
 # 有 Web 入口时另装 ego 浏览器（ego lite），确认 ego-browser 在 PATH 上，在 ego 窗口里为各身份建好资料
 sop-board init demo /path/to/app /path/to/lib
-sop-board guide                             # 按指引写 config.yaml（入口与环境）、本机环境的 adapter 与产品备注
+sop-board guide                             # 按指引写 config.yaml（入口与环境）、本机环境的 adapter、产品备注与测试数据现状命令
 sop-board serve demo --lan                  # 看板守护进程：工作台、本机环境、浏览器、无头会话
 sop-board check
 ```
@@ -95,7 +95,7 @@ sop-board init demo --new                   # 第一个人新建产品；其他�
 
 | 文档 | 内容 |
 | --- | --- |
-| [`sop-board guide`](src/sop_board/guide.md) | 搭建项目：config.yaml、适配契约、产品备注 |
+| [`sop-board guide`](src/sop_board/guide.md) | 搭建项目：config.yaml、适配契约、产品备注与测试数据现状 |
 | [docs/standard.md](docs/standard.md) | 业务验收与质量改进标准（唯一正文） |
 | [docs/sop-guide.md](docs/sop-guide.md) | SOP 业务场景怎样写 |
 | [docs/reference.md](docs/reference.md) | 命令、文件契约、状态、错误码；Web 场景与浏览器代理见 §6 |

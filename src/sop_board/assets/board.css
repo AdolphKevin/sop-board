@@ -253,6 +253,13 @@ pre.text-evidence { margin: 0; max-height: 280px; overflow: auto; padding: 10px;
 .notes { margin: 6px 0 12px; padding: 0; list-style: none; display: grid; gap: 8px; }
 .notes li { padding: 8px 10px; background: var(--sunken); border-radius: var(--radius-sm); }
 
+/* 产品备注页：每条一张卡，等人处理的排在最前 */
+.note-list { display: grid; gap: 10px; }
+.note-card { display: grid; gap: 6px; padding: 10px 12px; background: var(--sunken); border-radius: var(--radius-sm); }
+.note-card > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.note-card .note-text { margin: 0; white-space: pre-wrap; }
+.note-card .note-actions, .note-card .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
 /* 草稿审阅：单栏详情、路径、规则原文、检查清单、同意、文件与节点面板 */
 .detail-grid.single { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
 /* 隐藏左栏后，详情内容用满让出的宽度；显示左栏时仍沿用原来的阅读宽度。 */

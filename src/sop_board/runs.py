@@ -21,7 +21,7 @@ import sys
 
 import yaml
 
-from . import config, daemon, dispositions, gitops, guards, ledger, probes, progress, scenarios, status, works
+from . import config, daemon, dispositions, fixture_state, gitops, guards, ledger, probes, progress, scenarios, status, works
 from .defect_links import normalize as normalize_defect
 from .entries import identities as entry_identities
 from .errors import APIError, reject
@@ -423,9 +423,16 @@ def prepare(context, requested, *, session=None, launch=None, identities=None, w
                     for cause, item in derived['book'].resolved_holds(key, scenes[key]['fingerprint']).items()]
         browsers = {k: v for k, v in leased.items() if 'space' in v}
         browser_problems = {k: v['problem'] for k, v in leased.items() if 'problem' in v}
+        # 测试数据现状：按本轮用到的入口与场景文件运行项目声明的只读命令；失败照实写进 brief，不阻止准备。
+        binding = None if chosen_env['local'] else dict(addresses=dict(environment.get('address_env', {})),
+                                                         credentials=dict(environment.get('credentials', {})))
+        state = fixture_state.fetch(project, checkout, fixture_state.relevant(project, entries, {scenes[key]['file'] for key in keys}),
+                                    environment=chosen_env['name'], binding=binding)
+        if state:
+            fixture_state.append(directory, 'prepare', chosen_env['name'], state)
         materialize(context, directory, work_id, scope, scenes, entries, environment, browsers, browser_problems,
                     invalid_files(found), selected_dispositions=selected_dispositions, held=held, resolved=resolved,
-                    skipped=skipped, launch=launch)
+                    skipped=skipped, launch=launch, state=state)
         prepared_at = now()
         by_entry = {report['entry']: report['at'] for report in reports}
         data = progress.initial(project.scenario_timeout, prepared_at, [
@@ -530,7 +537,7 @@ def launch_note(context, launch):
 
 
 def materialize(context, directory, work_id, scope, scenes, entries, environment, browsers, browser_problems,
-                invalid_files=(), *, selected_dispositions=(), held=(), resolved=(), skipped=(), launch=None):
+                invalid_files=(), *, selected_dispositions=(), held=(), resolved=(), skipped=(), launch=None, state=()):
     project, checkout = context.project, context.checkout
     reasons = {item['scenario']: item['reason'] for item in scope}
     selected = [dict(scenes[key], key=key, reason=reasons[key]) for key in reasons]
@@ -590,6 +597,7 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
             brief.write(f'\n## 本轮说明（启动 #{launch}）\n\n发起这次启动的人写给本轮的安排，只对本轮有效；与下面的产品备注冲突时以本轮说明为准。\n\n{round_note}\n')
         related = notes.relevant(context.store, entries, {scene['file'] for scene in selected})
         brief.write('\n'.join(notes.brief_lines(related, work_id)) + '\n')
+        brief.write('\n'.join(fixture_state.brief_lines(project, state, work_id)) + '\n')
         with context.store.records() as db:
             gaps = [row['gap'] for row in db.all(
                 'SELECT gap, MAX(seq) AS latest FROM results WHERE product=? AND gap IS NOT NULL GROUP BY gap ORDER BY latest DESC LIMIT 20',

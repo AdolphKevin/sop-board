@@ -1,13 +1,18 @@
 """产品备注：按产品共享的自由文本，挂在产品、入口或场景文件上。
 
 团队想告诉执行会话的事写在这里：怎样登录、数据在哪看、哪些现象是已知噪声、哪些测试对象可以临时改。
+测试数据现在怎样不写在这里，由项目声明的现状命令在准备时取得（fixture_state）。
 看板不预设类别，只保管来源、确认与不符报告；准备运行时把与本轮有关的备注写进 brief。
+运行提出、未经人确认的备注从提出起只下发 PROPOSAL_DAYS 天；不符报告与待确认的备注在 status 与看板备注页上列出，由人处理。
 """
+from datetime import datetime, timedelta
+
 from .errors import reject
 from .store import dumps, loads, now
 
 LIMIT = 2000
 PRODUCT_LIMIT = 3000   # 全产品备注每轮都带；合计超过时提醒改挂到入口或场景文件上
+PROPOSAL_DAYS = 7      # 运行提出、未经人确认的备注从提出起下发的天数
 FIELDS = 'id, scope, target, text, machine, run, created_by, created_at, confirmed_by, confirmed_at, disputes, removed_by, removed_at'
 
 
@@ -36,11 +41,26 @@ def target_of(entry, file, *, entries=(), files=()):
     return 'product', ''
 
 
-def public(row, machines=None):
+def instant(value):
+    return datetime.fromisoformat(value.replace('Z', '+00:00'))
+
+
+def until(row):
+    """运行提出、未经人确认的备注下发到何时；人写的或已确认的没有期限，为 None。"""
+    if row['run'] is None or row['confirmed_by']:
+        return None
+    return (instant(row['created_at']) + timedelta(days=PROPOSAL_DAYS)).isoformat()
+
+
+def public(row, machines=None, at=None):
+    """delivered：准备运行时是否写进 brief。运行提出、未经人确认的过了 until 就停止下发，留在 note list 与备注页等人处理。"""
+    deadline = until(row)
     item = dict(id=row['id'], scope=row['scope'], target=row['target'] or None, text=row['text'], created_by=row['created_by'],
                 created_at=row['created_at'], run=row['run'],
                 machine=(machines or {}).get(row['machine'], row['machine']) if row['run'] is not None else None,
-                confirmed_by=row['confirmed_by'], confirmed_at=row['confirmed_at'], disputes=loads(row['disputes'], []))
+                confirmed_by=row['confirmed_by'], confirmed_at=row['confirmed_at'], disputes=loads(row['disputes'], []),
+                until=deadline, delivered=not row['removed_at'] and (
+                    deadline is None or instant(deadline) > instant(at or now())))
     if row['removed_at']:
         item.update(removed_by=row['removed_by'], removed_at=row['removed_at'])
     return item
@@ -124,27 +144,60 @@ def change(store, note_id, *, by, text=None, dispute=None, run=None, remove=Fals
 
 
 def relevant(store, entries, files):
-    """与本轮有关的备注：整个产品的，加上本轮用到的入口与场景文件的。"""
+    """与本轮有关、仍在下发的备注：整个产品的，加上本轮用到的入口与场景文件的。"""
     wanted = {('entry', name) for name in entries} | {('file', name) for name in files}
-    return [item for item in listing(store) if item['scope'] == 'product' or (item['scope'], item['target']) in wanted]
+    return [item for item in listing(store) if item['delivered']
+            and (item['scope'] == 'product' or (item['scope'], item['target']) in wanted)]
+
+
+def awaiting(db, store, at=None):
+    """等人处理的备注编号：有不符报告的、运行提出未经人确认的，以及其中已过期停止下发的。删除的不算。"""
+    items = [public(row, at=at) for row in db.all(
+        f'SELECT {FIELDS} FROM notes WHERE product=? AND removed_at IS NULL ORDER BY id', (store.product,))]
+    return dict(disputed=[item['id'] for item in items if item['disputes']],
+                unconfirmed=[item['id'] for item in items if not item['confirmed_by']],
+                expired=[item['id'] for item in items if not item['delivered']])
+
+
+def notice(summary):
+    """status 的提醒：有等人处理的备注时给出一句，没有时为 None。"""
+    def numbers(ids):
+        return '、'.join(f'#{n}' for n in ids)
+    parts = []
+    if summary['disputed']:
+        parts.append(f"{numbers(summary['disputed'])} 有不符报告")
+    if summary['unconfirmed']:
+        expired = f"，其中 {numbers(summary['expired'])} 已过 {PROPOSAL_DAYS} 天、停止下发" if summary['expired'] else ''
+        parts.append(f"{numbers(summary['unconfirmed'])} 是运行提出、未经人确认的{expired}")
+    if not parts:
+        return None
+    return ('产品备注等人处理：' + '；'.join(parts) + '。在看板的备注页确认、改写或删除，'
+            '或用 sop-board note confirm|edit|remove <编号>')
 
 
 def brief_lines(items, run):
-    """写进 brief 的备注一节。"""
-    lines = ['', '## 产品备注', '']
+    """写进 brief 的备注一节：有不符报告的先写报告，原文标为待人更新；运行提出、未经人确认的写明下发到哪天。"""
+    from .time_format import local_date
+    lines = ['', '## 产品备注', '', '团队写给执行者的操作方式与已知现象。备注不提供预期；与实际页面不一致时以实际为准。', '']
     if not items:
         lines.append('- 还没有与本轮有关的备注。')
-    for item in items:
+    for item in sorted(items, key=lambda item: (not item['disputes'], item['id'])):
         where = {'product': '', 'entry': f"[入口 {item['target']}] ", 'file': f"[场景文件 {item['target']}] "}[item['scope']]
-        source = (f"{item['confirmed_by']} 确认，{item['confirmed_at'][:10]}" if item['confirmed_by']
-                  else f"运行 #{item['run']} 提出，未经人确认")
-        line = f"- #{item['id']} {where}{item['text']}（{source}）"
+        source = (f"{item['confirmed_by']} 确认，{local_date(item['confirmed_at'])}" if item['confirmed_by']
+                  else f"运行 #{item['run']} 提出，未经人确认，下发到 {local_date(item['until'])}")
+        if not item['disputes']:
+            lines.append(f"- #{item['id']} {where}{item['text']}（{source}）")
+            continue
+        line = f"- #{item['id']} {where}已报告不符，待人更新："
         for report in item['disputes']:
-            line += f"\n  - 有人报告与实际不符：{report['text']}（{report['by']}，{report['at'][:10]}）"
-        lines.append(line)
+            by = f"运行 #{report['run']}，{report['by']}" if report.get('run') is not None else report['by']
+            line += f"\n  - 报告：{report['text']}（{by}，{local_date(report['at'])}）"
+        lines.append(line + f"\n  - 原文：{item['text']}（{source}）")
     lines += ['',
-              '备注说明怎样操作与观察，不提供预期；与实际页面不一致时以实际为准。',
-              f'- 本轮学到、下一轮还用得上的产品事实（怎样登录、数据在哪里看、哪些现象是已知噪声）记成备注：'
-              f'`sop-board note add --run {run} [--entry <入口> | --file <场景文件>] --text <一条事实>`。只记事实，不记点击路线和元素定位。',
+              '- 测试数据现在怎样（对象在哪、关系如何、编号是多少）看「测试数据现状」一节；起点与现状不符时照常写 gap，或登记待人处理。',
+              '- 只对本轮有意义的观察写进结果行的 note。',
+              f'- 以后每轮都用得上的操作方式（怎样登录、数据在哪里看、页面怎样表现）与已知现象记成备注：'
+              f'`sop-board note add --run {run} [--entry <入口> | --file <场景文件>] --text <一条事实>`。'
+              f'一条写一件事实，写操作方式，不写点击路线和元素定位；运行提出的备注经人确认前只下发 {PROPOSAL_DAYS} 天。',
               f'- 某条备注与实际不符：`sop-board note dispute <编号> --run {run} --text <看到的现象>`，然后按实际情况继续。']
     return lines

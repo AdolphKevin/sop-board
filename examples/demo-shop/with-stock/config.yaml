@@ -54,3 +54,8 @@ fixtures:
       params: {order_id: 订单号, paid: 实付金额（缺省 99）, days: 已签收天数（缺省 3）}
       creates: [订单]
       run: [python3, seed.py]
+  # 测试数据现状：准备运行时取得，写进 brief 的「测试数据现状」；执行中用 sop-board fixtures state --run N 重新取得。
+  state:
+    - name: orders
+      title: 本检出演示商城的订单与退款状态
+      run: [python3, state.py]

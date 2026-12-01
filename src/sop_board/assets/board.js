@@ -131,6 +131,13 @@
         run: {...commandField('准备命令'), required: true}, check: commandField('核对命令'),
         environments: envsField('可用的环境'),
       })),
+      state: listField('测试数据现状（只读命令，准备运行时取得并写进 brief）', objectField('现状命令', {
+        name: textField('名称', {required: true}), title: textField('给出哪些测试数据的现状', {required: true}),
+        run: {...commandField('只读命令'), required: true}, timeout: numberField('超时（秒，缺省 30，最多 300）'),
+        entries: linesField('只在本轮用到这些入口时取得（入口与场景文件都不写时每轮都取）', {omitEmpty: true}),
+        files: linesField('只在本轮用到这些场景文件时取得（文件名，不带 .yaml）', {omitEmpty: true}),
+        environments: envsField('可用的环境'),
+      })),
     }, {optional: true})}),
     agents: objectField('无头会话', {agents: objectField('各类工作使用的会话', Object.fromEntries(
       [['default', '缺省'], ['run', '执行场景'], ['distill', '沉淀'], ['merge', '合并用例'],
@@ -1472,6 +1479,15 @@
     return el('section', {class: 'block occupancy'}, el('h3', {}, `环境“${environment.name || '本机'}”的占用与排队`), owner, queue);
   }
 
+  // 等人处理的产品备注：有不符报告或运行提出、未经人确认时提示去备注页。
+  function notesHint(notes) {
+    if (!notes || !(notes.disputed || notes.unconfirmed)) return null;
+    const parts = [notes.disputed ? `${notes.disputed} 条有不符报告` : null,
+      notes.unconfirmed ? `${notes.unconfirmed} 条是运行提出、未经人确认的` + (notes.expired ? `（其中 ${notes.expired} 条已停止下发）` : '') : null];
+    return el('p', {class: 'notice'}, `产品备注等人处理：${parts.filter(Boolean).join('，')}。`,
+      el('a', {href: `/p/${encodeURIComponent(config.project)}/notes`}, '去备注页处理'));
+  }
+
   function renderOverview() {
     const pane = $('#detail');
     const {counts, total, items} = board.data;
@@ -1486,6 +1502,7 @@
         filterText(board.data.filters) ? el('p', {}, `筛选：${filterText(board.data.filters)}，状态、计数与统计只用符合条件的结论。`) : null,
         environmentsBlock(board.data.environments),
         board.data.guard_index ? el('p', {class: 'finding'}, '守护索引不合格：' + board.data.guard_index.problem) : null,
+        notesHint(board.data.notes),
         el('p', {class: 'muted'}, '从左侧选择场景查看四要素、证据并复测。状态取场景当前内容上最新的结论，旁边标出分支、环境与时间；代码改动不改变场景状态。')),
       el('div', {class: 'tiles'}, [['fail', '失败'], ['blocked', '受阻'], ['changed', '需求变更'],
         ['not-run', '未执行'], ['pass', '通过'], ['review', '待人工复核'], ['distill', '待沉淀'],
@@ -1808,9 +1825,39 @@
     }
   }
 
+  // 产品备注页（只在本机有按钮）：确认、改写、删除一条备注，成功后重新载入页面。
+  async function startNotes() {
+    const send = async (path, body, message) => {
+      message.textContent = '正在保存…';
+      try {
+        await post(path, body);
+        location.reload();
+      } catch (error) { message.textContent = '没有保存：' + error.message; }
+    };
+    for (const bar of document.querySelectorAll('.note-actions')) {
+      const id = Number(bar.dataset.note);
+      const form = document.querySelector(`form.note-edit[data-note="${id}"]`);
+      const message = bar.querySelector('.message');
+      bar.addEventListener('click', event => {
+        const action = event.target.closest('button')?.dataset.action;
+        if (action === 'confirm') send('/api/note/confirm', {id}, message);
+        else if (action === 'remove' && window.confirm(`删除备注 #${id}？删除后不再写进 brief。`)) send('/api/note/remove', {id}, message);
+        else if (action === 'edit') { form.hidden = false; bar.hidden = true; form.elements.namedItem('text').focus(); }
+      });
+      form.addEventListener('click', event => {
+        if (event.target.closest('button')?.dataset.action === 'cancel') { form.hidden = true; bar.hidden = false; }
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        send('/api/note/edit', {id, text: form.elements.namedItem('text').value}, form.querySelector('.message'));
+      });
+    }
+  }
+
   renderSigner();
   setupSidebar();
   setupTreeToggle();
-  const start = {workbench: startWorkbench, sop: startSop, runs: startRuns, inbox: startInbox, settings: startSettings}[config.page];
+  const start = {workbench: startWorkbench, sop: startSop, runs: startRuns, inbox: startInbox, settings: startSettings,
+    notes: startNotes}[config.page];
   if (start) start().catch(error => $('main').prepend(el('p', {class: 'error-bar'}, error.message)));
 })();

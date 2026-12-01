@@ -623,7 +623,7 @@ class Project:
             agents = validate_agents(config['agents'], problem)
         if 'fixtures' in config:
             from .ledger import validate_fixtures
-            fixtures = validate_fixtures(config['fixtures'], problem)
+            fixtures = validate_fixtures(config['fixtures'], problem, entries)
         limit = config.get('scenario_timeout', scenario_timeout)
         if type(limit) is not int or not 1 <= limit <= 86400:
             problem('scenario_timeout', '须为 1～86400 的整数秒')

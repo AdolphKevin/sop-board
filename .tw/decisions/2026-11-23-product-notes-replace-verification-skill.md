@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/notes.py", "self:src/sop_board/definitions.py", "sel
 source: ["self:docs/reference.md", "使用者决定（2026-11-23，原已定决策 31 第五段）"]
 status: "accepted"
 tags: ["已定决策 31", "决策 31", "第五段", "产品备注", "note", "本轮说明", "run launch --note", "项目验证技能", "skill", "driver", "产品定义", "共享副本", "definitions", "验证手册", "格式 10"]
-related: ["decisions/2026-11-23-board-operated-browser-and-product-notes.md", "decisions/2026-11-23-group-journey-and-stall-reminder.md", "decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-12-01-primary-value-environments-and-facts.md"]
+related: ["decisions/2026-11-23-board-operated-browser-and-product-notes.md", "decisions/2026-11-23-group-journey-and-stall-reminder.md", "decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-12-01-test-data-state-and-note-lifetime.md"]
 ---
 # 验收知识由 Flow Board 按产品持有：产品备注取代项目验证技能，产品级定义随产品共享
 
@@ -12,8 +12,8 @@ related: ["decisions/2026-11-23-board-operated-browser-and-product-notes.md", "d
 
 决定（使用者 2026-11-23）：
 
-- **产品备注**：团队写给执行者的事（怎样登录、数据在哪看、哪些现象是已知噪声、哪些测试对象可以临时改）是按产品共享的自由文本，挂在产品、入口或场景文件上，带来源与日期，不预设类别。准备运行时把整个产品的备注与本轮入口、场景文件相关的备注写进 brief。备注只说明怎样操作与观察，不提供预期。
-- 执行会话可以在一轮结束时提出备注（当即生效，标明出自哪次运行、未经人确认），也可以报告某条与实际不符，由人在看板或命令行处理。
+- **产品备注**：团队写给执行者的事（怎样登录、数据在哪看、哪些现象是已知噪声、哪些测试对象可以临时改）是按产品共享的自由文本，挂在产品、入口或场景文件上，带来源与日期，不预设类别。准备运行时把整个产品的备注与本轮入口、场景文件相关的备注写进 brief。备注只说明怎样操作与观察，不提供预期。测试数据现在怎样不写进备注，由项目的现状命令在准备时取得（decisions/2026-12-01-test-data-state-and-note-lifetime.md）。
+- 执行会话可以在一轮结束时提出以后每轮都用得上的操作方式与已知现象（当即生效，标明出自哪次运行、未经人确认，确认前只下发 7 天），也可以报告某条与实际不符；有不符报告与未经人确认的备注列在 `status` 与看板的备注页上，由人在备注页或命令行处理（decisions/2026-12-01-test-data-state-and-note-lifetime.md）。
 - 全产品备注每轮都带，合计以 3000 字为上限，超过时提醒改挂到入口或场景文件，不拒绝写入。只对一次启动有效的安排写进 `run launch --note` 的本轮说明，只进这次启动的 brief（协调会话曾把某一轮的安排写成全产品备注）。
 - **取消项目验证技能**：`config.yaml` 的 `skill` 与入口的 `driver` 字段、设置页的技能选择取消，提示词不再要求读它。
 - **产品级定义随产品共享**：入口的类型与操作、观察、留证、隔离说明与凭据变量名，身份代表的角色，服务与数据配方的业务说明，存进业务记录库。本机准备运行或在设置页保存时发布，内容变了才改；新成员加入产品时用它补上本机还没有的入口。运行只读本机配置：本机命令在共享库连不上时也要能用，不做本地缓存。环境的名称、说明与非本机地址同样随产品定义共享（decisions/2026-12-01-primary-value-environments-and-facts.md）。
@@ -39,3 +39,8 @@ related: ["decisions/2026-11-23-board-operated-browser-and-product-notes.md", "d
   重新考虑的条件：无
   来源：使用者决定（2026-11-23）；v10 的 config.yaml `skill` 字段
   关键词：skill、项目验证技能、driver、辅助技能、SKILL.md、skills 目录
+- 执行会话把“本轮学到、下一轮还用得上的产品事实”都记成备注，提出后当即生效、一直下发到有人处理；不符报告只写在 brief 里
+  放弃原因：测试数据的现状被记成备注，一轮之后就过时；同一对象被先后记成互相矛盾的备注；不符报告看不到，一周没人处理，每轮 brief 同时带着旧说法与报告（cw2，2026-12-01）
+  重新考虑的条件：无
+  来源：decisions/2026-12-01-test-data-state-and-note-lifetime.md；cw2 产品备注整理（2026-12-01）
+  关键词：下一轮还用得上的产品事实、运行提出的备注一直有效、备注记现状、现状写进备注、不符报告没人处理

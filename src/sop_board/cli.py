@@ -40,7 +40,7 @@ GROUPS = {
     '沉淀': {'distill': '把独立通过的场景沉淀为测试，登记进守护索引'},
     '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'merge': '合并用例到场景文件', 'ask': '向测试同学提问',
              'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '查看草稿、处理批注、同意与确认'},
-    '其他': {'atlas': '交互地图', 'fixtures': '前置数据配方', 'identity': '身份使用计数',
+    '其他': {'atlas': '交互地图', 'fixtures': '前置数据配方与测试数据现状', 'identity': '身份使用计数',
              'attention': '待人处理', 'note': '产品备注', 'change': '运行中的临时改动', 'report': '导出报告与证据'},
 }
 
@@ -244,9 +244,13 @@ def cmd_status(args):
         with context.store.records() as db:
             from . import notes as product_notes
             size = product_notes.product_chars(db, context.store)
-            result['product_notes'] = dict(chars=size, limit=product_notes.PRODUCT_LIMIT)
+            waiting = product_notes.awaiting(db, context.store)
+            result['product_notes'] = dict(chars=size, limit=product_notes.PRODUCT_LIMIT, **waiting)
             if size > product_notes.PRODUCT_LIMIT:
                 result['notices'].append(dict(field='notes', problem=product_notes.budget(db, context.store, 'product')[0]['problem']))
+            reminder = product_notes.notice(waiting)
+            if reminder:
+                result['notices'].append(dict(field='notes', problem=reminder))
             result['attention'] = ledger.open_attention(db, context.store, local=True, checkout=context.checkout.name,
                                                         scenes=found['scenarios'])
     if args.json:
@@ -968,6 +972,9 @@ def cmd_fixtures(args):
     run = progress.run_number(args.run)
     if args.action == 'run' and len(args.rest) != 1:
         return fail('recipe-required', [dict(field='recipe', problem='请给出一个配方名')], 2, warnings=runs.touch(context, run))
+    if args.action == 'state':
+        emit(run_operation(context, run, lambda: fixture_state_now(context, run, args.rest)))
+        return 0
     def operation():
         # 环境取运行所选的环境；不带运行时为“本机”。
         if run is None:
@@ -982,6 +989,31 @@ def cmd_fixtures(args):
         return ledger.fixture_run(context.project, context.store, context.checkout, **options)
     emit(run_operation(context, run, operation))
     return 0
+
+
+def fixture_state_now(context, run, names):
+    """fixtures state：现在重新取得测试数据现状。点名时取这几项；带运行不点名时取与本轮入口、场景文件有关的几项，
+    不带运行时取全部。带运行时用运行所选的环境与准备时的绑定，并追加到运行目录的 state.jsonl。"""
+    from . import fixture_state, runs
+    from .errors import reject
+    if context.project.fixtures is None:
+        reject(409, 'fixtures-not-declared', 'fixtures', '项目没有声明 fixtures')
+    if run is None:
+        context.project.require_local('不带 --run 的 fixtures state（不带运行时环境为“本机”）')
+        environment, binding, directory = config.LOCAL, None, None
+    else:
+        environment, binding = runs.run_environment(context, run)
+        directory = runs.load_work(context, run)['dir'] or None
+    if names:
+        items = fixture_state.named(context.project, names)
+    elif directory:
+        items = fixture_state.relevant(context.project, *fixture_state.run_scope(directory))
+    else:
+        items = fixture_state.declared(context.project)
+    state = fixture_state.fetch(context.project, context.checkout, items, environment=environment, binding=binding)
+    if directory and state:
+        fixture_state.append(directory, 'manual', environment, state)
+    return dict(ok=True, run=run, environment=environment, state=state)
 
 
 def cmd_identity(args):
@@ -1313,8 +1345,10 @@ def parser():
     p.set_defaults(handler=cmd_atlas)
 
     p = common(sub.add_parser('fixtures'))
-    p.add_argument('action', choices=('run', 'exec'))
-    p.add_argument('rest', nargs='*', metavar='配方或命令', help='run：配方名；exec：-- 之后的命令')
+    p.add_argument('action', choices=('run', 'exec', 'state'),
+                   help='run：执行数据配方；exec：临时写入；state：现在重新取得测试数据现状（只读）')
+    p.add_argument('rest', nargs='*', metavar='配方、命令或现状名',
+                   help='run：配方名；exec：-- 之后的命令；state：现状命令名（可多个；不写时带 --run 取与本轮有关的几项，不带取全部）')
     p.add_argument('--param', action='append', help='run：参数 名=值（可重复）')
     p.add_argument('--run', type=int, help='所属运行编号（留痕写进运行目录）')
     p.add_argument('--scenario')
