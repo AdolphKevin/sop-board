@@ -49,7 +49,6 @@ def listing(db, scenes):
         latest = max([value for value in (
             db.value('SELECT MAX(ended_at) FROM work WHERE product=?', (product['id'],)),
             db.value("SELECT MAX(executed_at) FROM results WHERE product=? AND kind='manual'", (product['id'],)),
-            db.value('SELECT MAX(ran_at) FROM guard_runs WHERE product=?', (product['id'],)),
             db.value('SELECT MAX(created_at) FROM annotations WHERE product=?', (product['id'],)),
             db.value('SELECT MAX(created_at) FROM inbox WHERE product=?', (product['id'],))) if value], default=None)
         items.append(dict(id=product['id'], name=product['name'], created_by=product['created_by'],
@@ -63,7 +62,7 @@ def bind_notes(project, store):
     """绑定时的两条提示：本机已有的结果不带入共享库；regression.yaml 引用、但本机没有登记的仓库别名。"""
     with store.local() as db:
         local = db.execute("SELECT COUNT(*) FROM results WHERE product='local'").fetchone()[0]
-    notes = [f'本机已有的 {local} 条结果不带入共享库；已登记的守护会因验收结果不在共享库而失效，须在共享库里重新验收后再沉淀']
+    notes = [f'本机已有的 {local} 条结果不带入共享库']
     absent = []
     if project.configured and project.scenario_repo:
         from .guards import load_index
@@ -71,17 +70,14 @@ def bind_notes(project, store):
         try:
             index = load_index(project.repos[project.scenario_repo] / project.scenario_path / GUARD_INDEX)
         except ValueError:
-            index = dict(commands={}, guards={})
-        for command in index['commands'].values():
-            if command.get('repo') and command['repo'] not in project.repos and command['repo'] not in absent:
-                absent.append(command['repo'])
+            index = dict(guards={})
         for guard in index['guards'].values():
             for test in guard['tests']:
                 if test.get('repo') and test['repo'] not in project.repos and test['repo'] not in absent:
                     absent.append(test['repo'])
     if absent:
         notes.append('regression.yaml 引用、但本机没有登记的仓库别名：' + '、'.join(absent)
-                     + '；引用它们的守护在本机列为“本机无法运行”')
+                     + '；本机看不到这些测试文件，沉淀时也不能写进这些仓库')
     return dict(local_results=local, unregistered_aliases=absent, notes=notes)
 
 
@@ -141,11 +137,12 @@ def init(project, *, join=None, new=False, name=None, persist=None, prepared=Non
             items = definitions.shared(db, product['id'])
             if persist is None:
                 project.bind(product)
-                # 用产品的共享定义补上本机还没有的入口；服务与配方的说明随输出给出，写适配与配方时照抄。
-                prefilled = definitions.write_prefill(project, items)
+                # 用产品的共享定义补上本机还没有的入口与“本机”以外的环境；服务、配方与环境的说明随输出给出，写适配与配方时照抄。
+                prefilled, environments = definitions.write_prefill(project, items)
             else:
-                prefilled = None
+                prefilled, environments = None, None
             return dict(ok=True, action='join', product=product, previous=current, prefilled_entries=prefilled,
+                        prefilled_environments=environments,
                         definitions=[item for item in items if item['kind'] != 'entry'], **notes), 0
         return dict(ok=False, error_code='product-choice-required', problems=[dict(field='product', problem=(
             '还没有选择产品：问使用者这个项目要加入下面哪个已有产品，还是新建一个；得到答复后运行 '

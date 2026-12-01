@@ -1,57 +1,22 @@
 # guard.json 契约
 
-UTF-8 JSON，放在 `sop-board distill prepare` 给出的工作目录。`sop-board distill submit` 读取、核对并实际运行后，把守护合并进产品仓库 `<场景目录>/regression.yaml`。
+UTF-8 JSON（或 YAML），放在 `sop-board distill prepare` 给出的工作目录。`sop-board distill submit` 读取、核对后，把条目写进产品仓库 `<场景目录>/regression.yaml`，留作未提交改动；不运行测试。
 
 ```json
 {
-  "commands": {
-    "unit": {"repo": "app", "cwd": ".", "argv": ["uv", "run", "pytest", "-q", "--junitxml={junit}"], "timeout": 900},
-    "api": {"repo": "app", "cwd": ".", "argv": ["uv", "run", "pytest", "-q", "tests/api", "--junitxml={junit}"], "timeout": 1800, "environment": true}
-  },
   "guards": {
     "refund#R2-P01": {
-      "acceptance": {"result": 41},
       "tests": [
-        {"id": "amount", "repo": "app", "path": "tests/test_refund.py", "name": "tests/test_refund.py::test_refund_paid_amount", "layer": "unit", "command": "unit"}
-      ],
-      "coverage": {
-        "expected": [{"index": 0, "text": "买家原支付账户到账 99.00 元", "tests": ["amount"]}],
-        "forbidden_effects": [{"index": 0, "text": "退款超过 99 元", "tests": ["amount"]}]
-      },
-      "detection": {"method": "mutation", "assertion": "退款金额等于实付金额", "evidence": "detection-R2-P01.txt"},
-      "ledger": []
+        {"repo": "app", "path": "tests/test_refund.py", "name": "tests/test_refund.py::test_refund_paid_amount"},
+        {"repo": "app", "path": "tests/test_refund.py", "name": "tests/test_refund.py::test_refund_not_over_paid"}
+      ]
     }
   }
 }
 ```
 
-## commands
-
-- 键是命令编号（小写字母、数字、`-`、`_`）。与 regression.yaml 已有的同名命令内容必须相同，否则换一个编号。
-- `repo`：本检出中的仓库别名；`cwd`：仓内相对目录；`argv`：参数数组，不经 shell。`{junit}` 换成 junit 输出路径。
-- `timeout`：秒，1～7200，缺省 900；可选 `env`：额外环境变量（不能以 `SOP_` 开头）。`cwd`、`argv`、`env` 都随 regression.yaml 提交，里面不写本机绝对路径。
-- 测试要调用本检出运行中的服务时，命令写 `environment: true`：运行前看板确保本检出的环境在运行，注入入口地址变量。retest 不提供验收时的运行材料（run.env、identities.json），守护不依赖它们；凭据变量取自启动看板时的环境。
-
-## guards
-
-- 键是场景键 `<文件>#<场景编号>`；一个场景只在全部预期都有测试时才写进来。
-- `acceptance.result`：acceptance.json 中的独立通过结果编号。须是同指纹、经真实入口、执行者与实现者不同的通过；实现者自检、未声明或早先保留（未实际执行）的通过都会被拒。
-- `tests`：`id` 在本守护内唯一；`repo`、`path` 指向本检出中的普通文件（摘要由 submit 计算，不用填）；`name` 是 junit 执行清单中的测试名（pytest 可写 `文件::函数`）；`layer` 为 `unit`、`api`、`component`；`command` 为命令编号。
-- `coverage`：expected 与 forbidden_effects 按原文顺序逐条列全，`index` 从 0 开始，`text` 与原文一字不差，`tests` 为覆盖它的测试 id。缺一条整份拒绝。
-- `detection`：`method` 为 `mutation`（受控改错）或 `known-defect`（复现已知缺陷），`assertion` 写实际失败的业务断言，`evidence` 为证据文件（相对 guard.json）。
-- `ledger`：可选，写空数组或省略。原只用于浏览器层的断言保真检查，已随浏览器层删除。
-
-## 守护什么时候有效
-
-retest 只运行有效守护，以下条件缺一不可：
-
-- 场景存在，当前指纹与登记时相同；
-- 测试文件仍是仓库内的普通文件，且 sha256 一致；
-- coverage 与当前原文逐条一致；
-- 检出能力证据存在；
-- acceptance 是同指纹的独立通过；
-- 没有登记过漏检。
-
-漏检指最近一次守护运行通过，之后真实入口执行或人工复测却发现不通过。漏检后要再次沉淀，须同时满足两点：acceptance 是漏检之后取得的新的独立通过；测试摘要与漏检时不同，即补上了能抓住该问题的断言。
-
-retest 中，每条命令退出码为 0、声明的测试名都在 junit 中且通过、运行前后产品快照不变，才记守护运行通过，场景状态不变；否则场景转为待复测，并附上原因。
+- 只接受 `guards` → 场景键 → `tests`；每个测试只有 `repo`、`path`、`name`。多写字段返回 `report-invalid`。
+- 键是场景键 `<文件>#<场景编号>`。一个场景只在全部 expected 与 forbidden_effects 都有测试覆盖、并证明测试能抓住问题后才写进来。
+- `repo`：已登记的仓库别名（`sop-board checkout show` 的 `branches` 列出本检出的别名）。`path`：仓库内相对路径，指向本检出里的普通文件。`name`：项目测试运行器里的测试名（pytest 可写 `文件::函数`，unittest 写 `模块.类.方法`）。
+- submit 核对：场景在这次沉淀的准备范围内（否则 `distill-invalid`，写明“不在沉淀 #N 的准备范围内”；可以只交回范围的一部分）；场景内容与准备时相同（否则 `distill-changed`，从报告里去掉这些场景再提交其余的）；场景当前状态为通过（否则 `distill-not-passing`）；当前内容上有经真实入口的独立通过（否则 `not-distillable`）；每个测试的仓库已登记、文件存在且是普通文件（否则 `distill-invalid`，逐条写明“仓库没有登记”“测试文件不存在”“不是普通文件”）。任何一条被拒，regression.yaml 与测试文件都不改。
+- 写入的条目是 `{fingerprint: <准备时的场景指纹，即当前指纹>, tests: [...]}`；同一场景已有的条目整条替换，这次沉淀随之结束。看板之后显示“已沉淀”与测试位置；场景内容再改，条目照旧留着并标“测试对应旧内容”。

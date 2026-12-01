@@ -1,9 +1,9 @@
 ---
 title: "用原生 DOM 替换子节点前过滤可选空值"
 scope: ["self:src/sop_board/assets/board.js"]
-source: ["self:docs/sop/setup.yaml#SET-09-P01", "本机设置页浏览器自检（2026-11-13）"]
+source: ["self:docs/sop/onboarding.yaml#ONB-03-P01", "本机设置页浏览器自检（2026-11-13）"]
 verified: {"self": {"commit": "e2593fba1f99d722bb7d4d47f20ffec3408cf921", "date": "2026-11-13"}}
-guards: ["self:docs/sop/setup.yaml#SET-09-P01"]
+guards: ["self:docs/sop/onboarding.yaml#ONB-03-P01"]
 ---
 # 用原生 DOM 替换子节点前过滤可选空值
 

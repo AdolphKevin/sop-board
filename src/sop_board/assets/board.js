@@ -52,9 +52,18 @@
   };
   // 问题的位置与内容：有行号写“第 N 行”，有字段写字段（如 test_cases.1.expected_results），与场景文件不合格的写法一致。
   const problemText = p => `${p.line ? '第 ' + p.line + ' 行 ' : ''}${p.field ? p.field + '：' : ''}${p.problem}`;
+  // 工作台的筛选（分支、环境）放在地址里，随请求一起带给接口。
+  const FILTER_FIELDS = ['branch', 'environment'];
+  // 筛选说明：筛选后状态、计数与历史只用符合条件的结论。
+  const filterText = filters => [filters?.branch ? `分支 ${filters.branch}` : null,
+    filters?.environment ? `环境 ${filters.environment}` : null].filter(Boolean).join('、');
+  // 状态所取记录的分支、环境与时间。
+  const whereText = item => [item.branch, item.environment ? `环境 ${item.environment}` : null, item.at || item.executed_at]
+    .filter(Boolean).join(' · ');
   const query = (extra = {}) => {
     const search = new URLSearchParams({checkout: checkoutName(), ...extra});
     if (!checkoutName()) search.delete('checkout');
+    for (const field of FILTER_FIELDS) if (params().get(field) && !search.has(field)) search.set(field, params().get(field));
     return search.toString();
   };
   const post = (path, body) => api(path, {method: 'POST', body: JSON.stringify(body)});
@@ -69,6 +78,8 @@
   const mapField = (label, item, keyLabel = '名称') => ({label, type: 'map', item, keyLabel});
   const listField = (label, item) => ({label, type: 'list', item});
   const commandField = label => linesField(label, {hint: '每行一个参数，按行顺序执行，不经过 shell。'});
+  // 可用环境：勾选声明的环境；一个都不勾表示未声明，只在“本机”可用。
+  const envsField = label => ({label, type: 'envs'});
   const agentField = objectField('会话配置', {
     runner: {label: '代理', type: 'choice', choices: ['codex', 'claude'], required: true},
     model: textField('模型'), effort: {label: '推理强度', type: 'choice', choices: ['low', 'medium', 'high', 'xhigh', 'max']},
@@ -95,28 +106,38 @@
   });
   const settingsSchemas = {
     verification: objectField('验证入口', {entries: {...mapField('入口列表', entryField, '入口名称'), required: true}}),
-    environment: objectField('环境适配', {scenario_timeout: numberField('停滞提醒（秒，缺省 900）'), adapter: objectField('环境适配配置', {
-      env: {...commandField('环境启动命令'), required: true}, worktree: commandField('建立工作树命令'), cleanup: commandField('清理工作树命令'),
-      ports: linesField('基础端口', {numbers: true}), port_step: numberField('检出端口步长'), ready_timeout: numberField('就绪时限（秒）'),
-      service_timeout: numberField('服务停启时限（秒）'), services: mapField('服务列表', objectField('服务', {
-        about: textField('业务说明', {required: true}), stoppable: boolField('允许停启'),
-      }), '服务名称'),
-    })}),
+    environment: objectField('环境', {scenario_timeout: numberField('停滞提醒（秒，缺省 900）'),
+      environments: {...mapField('环境列表', objectField('环境', {
+        about: textField('业务说明'),
+        adapter: objectField('看板拉起这个环境（adapter，只用于名为“本机”的环境）', {
+          env: {...commandField('环境启动命令'), required: true}, worktree: commandField('建立工作树命令'), cleanup: commandField('清理工作树命令'),
+          ports: linesField('基础端口', {numbers: true}), port_step: numberField('检出端口步长'), ready_timeout: numberField('就绪时限（秒）'),
+          service_timeout: numberField('服务停启时限（秒）'), services: mapField('服务列表', objectField('服务', {
+            about: textField('业务说明', {required: true}), stoppable: boolField('允许停启'),
+          }), '服务名称'),
+        }, {optional: true}),
+        addresses: {...mapField('入口地址（“本机”以外的环境填写）', textField('地址', {required: true}), '地址变量名'),
+          hint: () => addressHint()},
+        credentials: mapField('凭据来源（这个环境的账号不同时填写）', textField('取值所在的环境变量名', {required: true}), '凭据变量名'),
+      }), '环境名称'), required: true},
+    }),
     fixtures: objectField('前置数据', {fixtures: objectField('前置数据配置', {
       environment: textField('环境说明', {required: true, multiline: true}), scope: linesField('可写范围', {required: true}),
-      credential_env: linesField('凭据环境变量名'), adhoc: boolField('允许临时数据命令'), real_only: linesField('必须由人准备的数据'),
+      credential_env: linesField('凭据环境变量名'), adhoc: boolField('允许临时数据命令'),
+      adhoc_environments: envsField('临时数据命令可用的环境'), real_only: linesField('必须由人准备的数据'),
       recipes: listField('数据配方', objectField('配方', {
         name: textField('配方名称', {required: true}), title: textField('配方说明', {required: true}),
         params: mapField('参数说明', textField('说明', {required: true}), '参数名称'), creates: linesField('创建的对象'),
         run: {...commandField('准备命令'), required: true}, check: commandField('核对命令'),
+        environments: envsField('可用的环境'),
       })),
     }, {optional: true})}),
     agents: objectField('无头会话', {agents: objectField('各类工作使用的会话', Object.fromEntries(
-      [['default', '缺省'], ['run', '执行场景'], ['fix', '修复'], ['distill', '沉淀'], ['merge', '合并用例'],
+      [['default', '缺省'], ['run', '执行场景'], ['distill', '沉淀'], ['merge', '合并用例'],
         ['author', '编写业务流程'], ['draft', '编写场景草稿'], ['atlas', '梳理交互地图']]
         .map(([key, label]) => [key, {...agentField, label, optional: true}])))}),
   };
-  const settingsTitles = {local: '本机', repositories: '仓库与场景目录', verification: '验证入口', environment: '环境适配',
+  const settingsTitles = {local: '本机', repositories: '仓库与场景目录', verification: '验证入口', environment: '环境',
     fixtures: '前置数据', agents: '无头会话', shared: '共享库'};
   const settingsState = {data: null, forms: new Map(), busy: false};
 
@@ -167,7 +188,8 @@
       };
       const source = schema.type === 'map' ? Object.entries(value || {}) : (Array.isArray(value) ? value.map((v, i) => [i, v]) : []);
       source.forEach(([key, item]) => add(key, item));
-      host.append(items, el('button', {type: 'button', onclick: () => add()}, '添加' + schema.label.replace('列表', '')));
+      host.append(items, el('button', {type: 'button', onclick: () => add()}, '添加' + schema.label.replace('列表', '').replace(/（.*）$/, '')));
+      if (schema.hint) host.append(el('p', {class: 'muted'}, typeof schema.hint === 'function' ? schema.hint() : schema.hint));
       read = () => {
         if (!rows.length && value === undefined && !schema.required) return undefined;
         if (schema.type === 'list') return rows.map(row => row.editor.read());
@@ -177,6 +199,33 @@
       };
     } else {
       let input;
+      if (schema.type === 'envs') {
+        const current = Array.isArray(value) ? value.map(String) : [];
+        let boxes = [];
+        input = el('span', {class: 'settings-envs'});
+        // 选项取设置页里已保存的环境；环境一节保存后重建选项，保留这里还没保存的勾选。
+        const build = checked => {
+          const declared = Object.keys(settingsState.data?.sections?.environment?.content?.environments || {});
+          const names = declared.concat(checked.filter(name => !declared.includes(name)));
+          boxes = names.map(name => el('input', {type: 'checkbox', value: name, checked: checked.includes(name)}));
+          input.replaceChildren(...(boxes.length ? boxes.map(box => el('label', {}, box, ' ' + box.value)) : ['（还没有声明环境）']));
+        };
+        build(current);
+        (settingsState.envFields ||= new Set()).add(() => {
+          if (!input.isConnected) return false;
+          build(boxes.filter(box => box.checked).map(box => box.value));
+          return true;
+        });
+        read = () => {
+          const chosen = boxes.filter(box => box.checked).map(box => box.value);
+          return chosen.length ? chosen : undefined;
+        };
+        host.append(el('div', {class: 'field'}, el('span', {}, schema.label), input),
+          el('p', {class: 'muted'}, current.length ? '已声明：只在勾选的环境可用；全部取消勾选即改回未声明（只在“本机”可用）。'
+            : '未声明（缺省只在“本机”可用）；勾选后只在勾选的环境可用。'));
+        host.append(errors);
+        return {host, read};
+      }
       if (schema.type === 'choice') {
         let choices = schema.choices.map(c => Array.isArray(c) ? c : [c, c]);
         if (value !== undefined && !choices.some(([v]) => v === String(value))) choices = [[String(value), String(value)], ...choices];
@@ -203,6 +252,13 @@
     return {host, read};
   }
 
+  // 环境的入口地址按变量名填写：列出各入口的地址变量名，方便对照。
+  function addressHint() {
+    const entries = settingsState.data?.sections?.verification?.content?.entries || {};
+    const pairs = Object.entries(entries).filter(([, entry]) => entry?.address_env).map(([name, entry]) => `入口 ${name} 用 ${entry.address_env}`);
+    return '地址变量名取自入口的 address_env' + (pairs.length ? '：' + pairs.join('，') : '') + '。看板不启停这些环境，只用这里写的地址。';
+  }
+
   function settingsProblems(form, problems) {
     form.fields.forEach(field => field.errors.replaceChildren());
     form.problems.replaceChildren();
@@ -217,7 +273,7 @@
   function occupantText(item) {
     if (item.kind === 'environment') return `检出 ${item.checkout} 的环境正在运行`;
     if (item.kind === 'browser') return `检出 ${item.checkout} 的身份 ${item.identity} 的浏览器正在使用`;
-    const label = {work: '工作', launch: '启动', fix: '修复'}[item.kind] || item.kind;
+    const label = {work: '工作', launch: '启动'}[item.kind] || item.kind;
     return `${label} #${item.id}（检出 ${item.checkout}）`;
   }
 
@@ -251,6 +307,9 @@
       if (saved) {
         settingsState.data = data;
         renderSettingsSection(form.key);
+        if (form.key === 'environment') {
+          for (const refresh of [...(settingsState.envFields || [])]) if (!refresh()) settingsState.envFields.delete(refresh);
+        }
         settingsExtras();
         settingsState.forms.get(form.key).message.textContent = '已保存，已生效';
       }
@@ -328,7 +387,7 @@
     const connect = (action, extra = {}) => {
       if (!tested && action !== 'keep') return;
       const label = action === 'new' ? '新建产品 ' + extra.name : action === 'join' ? '加入所选产品' : '保存连接与密码';
-      if (confirm(label + '？本机已有的结果不带入共享库，已登记的守护须重新验收后再沉淀。')) {
+      if (confirm(label + '？本机已有的结果不带入共享库。')) {
         settingsAction(form, '/api/settings/shared/connect', {digest: settingsState.data.digest, ...candidate(), action, ...extra});
       }
     };
@@ -348,7 +407,7 @@
           el('p', {}, product.hint), bound?.id === product.id ? el('span', {class: 'chip'}, '当前产品')
             : el('button', {type: 'button', onclick: () => connect('join', {product_id: product.id})}, '加入 ' + product.name))),
         ...result.notes.map(note => el('p', {class: 'settings-note'}, note)),
-        el('p', {class: 'muted'}, result.unregistered_aliases.length ? '本机未登记的仓库别名：' + result.unregistered_aliases.join('、') : '没有引用本机未登记仓库的守护'),
+        el('p', {class: 'muted'}, result.unregistered_aliases.length ? '本机未登记的仓库别名：' + result.unregistered_aliases.join('、') : '守护索引没有引用本机未登记的仓库'),
         el('label', {class: 'field'}, el('span', {}, '新产品名称'), name),
         el('button', {type: 'button', onclick: () => connect('new', {name: name.value})}, '新建产品')));
       choices.oninput = event => event.stopPropagation(); choices.onchange = event => event.stopPropagation();
@@ -408,6 +467,23 @@
       if (confirm('重新载入会放弃页面上尚未保存的输入，继续？')) reload().catch(error => { $('#settings-message').textContent = error.message; });
     };
     await reload();
+  }
+
+  // 分支与环境筛选：分支的选项是业务记录里出现过的分支，环境的选项是声明的环境加上业务记录里出现过的环境；
+  // 筛选后状态、计数与历史只用符合条件的结论推导。
+  function fillFilter(field, everything, names, active) {
+    const host = $(`#${field}-field`), select = $(`#${field}`);
+    if (!host || !select) return;
+    host.hidden = false;
+    const current = active || '';
+    const options = names.includes(current) || !current ? names : names.concat([current]);
+    select.replaceChildren(el('option', {value: '', selected: !current}, everything),
+      ...options.map(name => el('option', {value: name, selected: name === current}, name)));
+    select.onchange = () => {
+      const search = params();
+      if (select.value) search.set(field, select.value); else search.delete(field);
+      location.assign(location.pathname + '?' + search.toString() + location.hash);
+    };
   }
 
   function fillCheckouts(checkouts, current) {
@@ -606,13 +682,13 @@
 
   // ---- 工作台 ----
 
-  const LABELS = {'retest': '待复测', 'fail': '失败', 'blocked': '受阻', 'changed': '需求变更', 'distill': '待沉淀', 'review': '待人工复核',
+  const LABELS = {'fail': '失败', 'blocked': '受阻', 'changed': '需求变更', 'distill': '待沉淀', 'review': '待人工复核',
     'not-run': '未执行', 'pass': '通过', 'skip': '跳过', 'draft': '草稿'};
   const VERDICTS = [['pass', '通过'], ['fail', '不通过'], ['blocked', '阻塞'], ['changed', '需求变更']];
   const BADGES = ['review', 'distill'];
   const DISPOSITIONS = {human: '由人验收', shelved: '已搁置'};
   // selected：右栏打开的场景键；panel：右栏打开的草稿文件面板（node 为空）或节点面板。
-  const board = {data: null, signature: '', filter: null, search: '', selected: null, panel: null};
+  const board = {data: null, signature: '', options: '', filter: null, search: '', selected: null, panel: null};
 
   // 读不到业务记录（例如连不上共享库）时在页面上方说明原因；恢复后自动消失。本机写明主机，内网只说明连不上。
   function boardProblem(message) {
@@ -636,6 +712,13 @@
       hint.replaceChildren(...(data.configured ? [] : [el('h2', {}, '项目配置还没完成'),
         el('ul', {}, (data.problems || []).map(p => el('li', {}, problemText(p)))),
         config.local ? el('a', {href: `/p/${encodeURIComponent(config.project)}/settings`}, '去设置页补全配置') : null]));
+    }
+    // 筛选选项（业务记录里出现过的分支、声明与出现过的环境）可能随新结果变化：变了就重填，选择取地址里的当前筛选。
+    const options = JSON.stringify([data.branches || [], (data.environments || []).map(e => e.name)]);
+    if (options !== board.options) {
+      board.options = options;
+      fillFilter('branch', '全部分支', data.branches || [], data.filters?.branch);
+      fillFilter('environment', '全部环境', (data.environments || []).map(e => e.name), data.filters?.environment);
     }
     const signature = JSON.stringify([data.counts, data.files.map(f => [f.name, f.invalid, f.nodes]),
       Object.entries(data.items).map(([k, v]) => [k, v.state, v.distill, v.review, v.title, v.draft_review, v.disposition]), data.stats]);
@@ -733,7 +816,7 @@
     const chip = (name, label, count) => el('button', {type: 'button', class: 'filter' + (board.filter === name ? ' active' : ''),
       onclick: () => { board.filter = board.filter === name ? null : name; renderFilters(); renderTree(); }},
       name ? el('span', {class: `dot ${name}`}) : null, label, el('span', {class: 'count'}, count));
-    const always = ['retest', 'fail', 'review', 'not-run', 'pass'];
+    const always = ['fail', 'review', 'not-run', 'pass'];
     $('#filters').replaceChildren(chip(null, '全部', board.data.total),
       ...config.states.concat(BADGES).filter(name => counts[name] || always.includes(name) || board.filter === name)
         .map(name => chip(name, LABELS[name] || name, counts[name] || 0)),
@@ -757,9 +840,8 @@
       item.review ? el('span', {class: 'tag review', title: '待人工复核'}, '核') : null,
       item.reservation ? el('span', {class: 'tag review', title: '带保留的通过：' + item.reservation}, '留') : null,
       item.distill ? el('span', {class: 'tag distill', title: '待沉淀'}, '沉') : null,
-      item.source_branch ? el('span', {class: 'tag branch', title: item.merged ? `来自 ${item.source_branch}（已并入）` : '来源分支 ' + item.source_branch},
-        item.merged ? `${item.source_branch}（已并入）` : item.source_branch) : null,
-      item.unsynced ? el('span', {class: 'tag guard', title: item.unsynced}, '未同步') : null);
+      item.guard ? el('span', {class: 'tag guard' + (item.guard.stale ? ' old' : ''),
+        title: (item.guard.stale ? '已沉淀，测试对应旧内容：' : '已沉淀：') + item.guard.tests.map(testLocation).join('；')}, '测') : null);
   }
 
   function renderTree() {
@@ -850,13 +932,20 @@
       others.map(item => el('details', {class: 'evidence-file'}, el('summary', {}, item.name), evidenceView(item))));
   }
 
-  function numbered(values, part, coverage, kind) {
+  function numbered(values, kind) {
     if (!values?.length) return el('p', {class: 'muted'}, '无');
-    return el('ol', {class: `numbered ${kind}`}, values.map((text, index) => {
-      const tests = coverage?.[part]?.[index];
-      return el('li', {}, el('span', {class: 'text'}, text),
-        tests ? el('span', {class: 'tag guard', title: '守护测试：' + tests.join('、')}, '已守护') : null);
-    }));
+    return el('ol', {class: `numbered ${kind}`}, values.map(text => el('li', {}, el('span', {class: 'text'}, text))));
+  }
+
+  const testLocation = test => `${test.repo}:${test.path} ${test.name}`;
+
+  // 守护索引：场景沉淀成了哪些测试。测试由项目自己的 CI 运行，看板不运行。
+  function guardBlock(guard) {
+    if (!guard) return null;
+    return section('已沉淀', guard.stale ? el('p', {}, el('span', {class: 'tag old'}, '测试对应旧内容'),
+        ' 场景内容在沉淀之后改过，这些测试按旧内容写成。') : null,
+      el('ul', {class: 'links'}, guard.tests.map(test => el('li', {class: 'mono'}, testLocation(test)))),
+      el('p', {class: 'muted'}, '测试由项目自己的 CI 运行，看板不运行。'));
   }
 
   const section = (title, ...content) => el('section', {class: 'block'}, el('h3', {}, title), ...content);
@@ -873,22 +962,16 @@
   }
 
   // 最近一次未执行：不是结果，不改变状态，只说明谁、什么时候、缺什么。
-  // 其他机器（及本机其他检出）上的情况：受阻、跳过、未执行与守护未通过，不改变本看板的状态。
+  // 其他机器（及本机其他检出）上的情况：受阻、跳过与未执行，不改变本看板的状态。
   function elsewhereBlock(items) {
     if (!items?.length) return null;
     return el('section', {class: 'block elsewhere'}, el('h3', {}, '其他机器上的情况'),
       el('ul', {class: 'timeline'}, items.map(item => el('li', {class: 'event'},
-        el('div', {class: 'event-head'}, pill(item.kind === 'guard-failed' ? 'retest' : item.kind === 'not-executed' ? 'not-run' : item.kind, item.label),
-          el('span', {class: 'muted'}, item.at || ''), el('span', {class: 'muted'}, `${item.by || '未署名'} · ${item.machine} · 检出 ${item.checkout}`)),
+        el('div', {class: 'event-head'}, pill(item.kind === 'not-executed' ? 'not-run' : item.kind, item.label),
+          el('span', {class: 'muted'}, item.at || ''), el('span', {class: 'muted'}, `${item.by || '未署名'} · ${item.machine} · 检出 ${item.checkout}`
+            + ` · 分支 ${item.branch} · ${item.environment ? '环境 ' + item.environment : '未记环境'}`)),
         item.reason ? el('p', {class: 'finding'}, causeNote(item), item.reason) : null))),
       el('p', {class: 'muted'}, '这些情况只影响产出它的机器和检出，不改变这里的状态。'));
-  }
-
-  function fixesNote(items) {
-    if (!items?.length) return null;
-    const label = {open: '修复中', submitted: '已提交修复，待独立复验', verified: '已独立复验，待关闭'};
-    return el('p', {class: 'fixes-note'}, el('strong', {}, '进行中的修复'),
-      '：' + items.map(f => `#${f.id}（${label[f.status] || f.status}，${f.machine} 的 ${f.checkout} 检出）`).join('；'));
   }
 
   function causeNote(item) {
@@ -911,26 +994,27 @@
       causeNote(item), item.finding, ' · ', el('a', {href: `${path}#attention-${item.attention}`}, `待人处理 #${item.attention}`))));
   }
 
-  // 产出机器与分支：每条记录都写明；结论来自其他分支时另标“来源分支”。
-  const origin = entry => `${entry.machine} · 分支 ${entry.branch}` + (entry.checkout && entry.checkout !== 'main' ? ` · 检出 ${entry.checkout}` : '');
+  // 产出机器、分支与环境：每条记录都写明。
+  const origin = entry => `${entry.machine} · 分支 ${entry.branch} · ${entry.environment ? '环境 ' + entry.environment : '未记环境'}`
+    + (entry.checkout && entry.checkout !== 'main' ? ` · 检出 ${entry.checkout}` : '');
 
   function historyItem(entry) {
     const who = entry.kind === 'manual' ? `复测人 ${entry.marked_by}` :
+      // 实现者两种声明方式：--implemented-by 的操作者（内网也显示），--implementer 的会话编号（只在本机响应里有）。
       [entry.independence, entry.implemented_by ? `实现者 ${entry.implemented_by}` : null,
+        entry.implementer ? `实现者会话 ${entry.implementer}` : null,
         entry.run ? `运行 #${entry.run}` : null, entry.launch ? `启动 #${entry.launch}` : null,
-        entry.executor ? `执行者 ${entry.executor}` : null, entry.snapshot ? `快照 ${entry.snapshot}` : null].filter(Boolean).join(' · ');
+        entry.executor ? `执行者 ${entry.executor}` : null].filter(Boolean).join(' · ');
     return el('li', {class: 'event'},
       el('div', {class: 'event-head'}, pill(stateOf(entry), entry.label), el('span', {class: 'muted'}, entry.executed_at),
-        el('span', {class: 'muted'}, who), entry.current ? null : el('span', {class: 'tag old'}, '旧内容'),
-        entry.merged ? el('span', {class: 'tag branch', title: '这条结论来自已并入本分支的提交'}, `来自 ${entry.branch}（已并入）`)
-          : entry.other_branch ? el('span', {class: 'tag branch', title: '这条结论来自其他分支'}, '来源分支 ' + entry.branch) : null),
+        el('span', {class: 'muted'}, who), el('span', {class: 'tag branch', title: '这条记录出自的分支'}, entry.branch),
+        entry.environment ? el('span', {class: 'tag environment', title: '这条记录所在的环境'}, entry.environment) : null,
+        entry.current ? null : el('span', {class: 'tag old'}, '旧内容')),
       el('p', {class: 'origin muted'}, '产出：' + origin(entry)),
       entry.finding ? el('p', {class: 'finding'}, causeNote(entry), entry.finding) : null,
       stoppedServices(entry),
       entry.note ? el('p', {class: 'note'}, '说明：' + entry.note) : null,
-      entry.allowed_open_fix ? el('p', {class: 'muted'}, `准备时修复 #${entry.allowed_open_fix} 进行中`) : null,
       entry.defect ? el('p', {}, '缺陷：', /^https?:/.test(entry.defect) ? el('a', {href: entry.defect, target: '_blank', rel: 'noopener'}, entry.defect) : entry.defect) : null,
-      entry.product_changed?.length ? el('p', {class: 'muted'}, '执行期间产品变化（只作版本记录）：' + entry.product_changed.slice(0, 5).join('、')) : null,
       entry.evidence?.length ? el('details', {class: 'event-evidence'}, el('summary', {}, `证据 ${entry.evidence.length} 份`), gallery(entry.evidence)) : null);
   }
 
@@ -940,6 +1024,18 @@
     const note = el('textarea', {name: 'note', rows: 3, placeholder: '例如：阻塞原因、需求怎样变了'});
     const defectField = el('label', {class: 'field', hidden: true}, el('span', {}, '缺陷链接', el('em', {}, '可选')), defect);
     const noteField = el('label', {class: 'field'}, el('span', {}, '说明', el('em', {}, '可选')), note);
+    // 复核的是“最新执行结果与证据”里显示的那条 Agent 结果（筛选后即符合筛选的最新一条）：提交它的编号与场景指纹，由服务端配对。
+    // 环境：缺省为这条结果的环境，可以改选或留空（没有环境的标注只在不按环境筛选时参与推导）。
+    const reviewed = data.latest;
+    const latestEnvironment = reviewed?.environment || '';
+    const names = (data.environments || []).map(e => e.name);
+    const environment = el('select', {name: 'environment'}, el('option', {value: '', selected: !latestEnvironment}, '不记环境'),
+      ...names.concat(latestEnvironment && !names.includes(latestEnvironment) ? [latestEnvironment] : [])
+        .map(name => el('option', {value: name, selected: name === latestEnvironment}, name)));
+    // 使用者没动环境选择时不带 environment，由服务端从所复核的结果推导；改选或选“不记环境”时照选的提交。
+    let environmentChosen = false;
+    environment.addEventListener('change', () => { environmentChosen = true; });
+    const environmentField = el('label', {class: 'field'}, el('span', {}, '环境', el('em', {}, '可选')), environment);
     const message = el('p', {class: 'message'});
     const submit = el('button', {type: 'submit', class: 'primary block', disabled: true}, '提交复测结论');
     const choices = VERDICTS.map(([value, label]) => el('button', {type: 'button', class: `verdict ${value}`, role: 'radio', 'aria-checked': 'false',
@@ -959,12 +1055,20 @@
       message.textContent = '提交中…';
       try {
         await post('/api/mark', {checkout: data.checkout, scenario: data.key, verdict, by: storedName() || null,
-          defect: defectField.hidden ? null : defect.value.trim() || null, note: note.value.trim() || null});
+          defect: defectField.hidden ? null : defect.value.trim() || null, note: note.value.trim() || null,
+          ...(environmentChosen ? {environment: environment.value || null} : {}),
+          result: reviewed?.id ?? null, fingerprint: data.scene.fingerprint});
         await loadBoard();
         await loadDetail(data.key, {keep: true});
-      } catch (error) { message.textContent = '提交失败：' + error.message; submit.disabled = false; }
-    }}, el('div', {class: 'verdicts', role: 'radiogroup', 'aria-label': '复测结论'}, choices), defectField, noteField, signer, submit, message);
-    return el('div', {class: 'card mark'}, el('h3', {}, '复测'), el('p', {class: 'muted small'}, '按上面的四要素操作后登记结论；缺陷链接与姓名都可不填。'), form);
+      } catch (error) {
+        // 页面停留期间场景内容变了：不登记，请测试同学看过新内容再标注。
+        message.replaceChildren('提交失败：' + error.message, ...(error.code === 'mark-stale' ? [' ',
+          el('button', {type: 'button', class: 'link', onclick: () => loadDetail(data.key, {keep: true})}, '重新查看')] : []));
+        submit.disabled = false;
+      }
+    }}, el('div', {class: 'verdicts', role: 'radiogroup', 'aria-label': '复测结论'}, choices), defectField, noteField, environmentField, signer, submit, message);
+    return el('div', {class: 'card mark'}, el('h3', {}, '复测'), el('p', {class: 'muted small'}, '按上面的四要素操作后登记结论；缺陷链接与姓名都可不填。'
+      + (reviewed ? `复核的是上面显示的执行结果（${whereText(reviewed)}）。` : '')), form);
   }
 
   function dispositionCard(data) {
@@ -1143,11 +1247,11 @@
       reviewHistory(data)));
   }
 
-  function contentSections(scene, coverage = null) {
+  function contentSections(scene) {
     return [section('起点', scene.initial_state?.length ? el('ul', {class: 'plain'}, scene.initial_state.map(t => el('li', {}, t))) : el('p', {class: 'muted'}, '无')),
-      section('步骤', numbered(scene.steps, null, null, 'steps')),
-      section('预期', numbered(scene.expected, 'expected', coverage, 'expected')),
-      section('禁止', numbered(scene.forbidden_effects, 'forbidden_effects', coverage, 'forbidden'))];
+      section('步骤', numbered(scene.steps, 'steps')),
+      section('预期', numbered(scene.expected, 'expected')),
+      section('禁止', numbered(scene.forbidden_effects, 'forbidden'))];
   }
 
   // ---- 草稿审阅：文件面板与节点面板 ----
@@ -1254,13 +1358,20 @@
     };
     const action = (label, hint, handler, disabled) => el('button', {type: 'button', class: 'action', disabled, onclick: handler},
       el('strong', {}, label), el('span', {}, hint));
+    // 声明了多个环境时先选在哪个环境重跑；只声明一个时缺省用它。
+    const declared = (data.environments || []).filter(e => e.declared !== false);
+    const environment = declared.length > 1 ? el('select', {'aria-label': '重跑的环境'}, el('option', {value: ''}, '选择环境'),
+      ...declared.map(e => el('option', {value: e.name}, e.name + (e.about ? `（${e.about}）` : '')))) : null;
+    const rerun = event => {
+      if (environment && !environment.value) { message.textContent = '先选择在哪个环境重跑'; return; }
+      return call('/api/launch', {checkout: data.checkout, scenario: data.key, environment: environment ? environment.value : null},
+        r => `已在环境 ${r.launch.environment} 启动无头会话 #${r.launch.id}，结果会回到这里；进度见运行记录`)(event);
+    };
     return el('div', {class: 'card'}, el('h3', {}, '本机操作'),
+      environment ? el('label', {class: 'field'}, el('span', {}, 'AI 重跑的环境'), environment) : null,
       el('div', {class: 'actions'},
-        action('AI 重跑此场景', '启动无头会话经真实入口执行', call('/api/launch', {checkout: data.checkout, scenario: data.key},
-          r => `已启动无头会话 #${r.launch.id}，结果会回到这里；进度见运行记录`)),
-        action('运行守护', '直接运行守护测试，不启动 AI', call('/api/retest', {checkout: data.checkout, scenario: data.key},
-          r => r.summary || '守护测试已运行')),
-        action('沉淀', data.state.distill ? '启动沉淀会话写守护测试' : '需要当前状态为通过且满足待沉淀条件', call('/api/distill', {checkout: data.checkout, scenario: data.key},
+        action('AI 重跑此场景', '启动无头会话经真实入口执行', rerun),
+        action('沉淀', data.state.distill ? '启动沉淀会话写测试并登记进守护索引' : '需要当前状态为通过且满足待沉淀条件', call('/api/distill', {checkout: data.checkout, scenario: data.key},
           r => `已启动沉淀会话 #${r.launch.id}`), !data.state.distill)),
       message);
   }
@@ -1290,23 +1401,23 @@
         el('span', {class: 'chip'}, scene.polarity === 'positive' ? '正向' : '反向' + (scene.negative_type ? ' · ' + scene.negative_type : '')),
         el('span', {class: 'chip'}, '角色 ' + scene.actor)),
       el('div', {class: `banner ${data.state.state}`}, pill(data.state.state, data.state.label),
-        data.state.source_branch ? (data.state.merged
-          ? el('span', {class: 'tag branch', title: '这条结论取证时的提交已并入本分支'}, `来自 ${data.state.source_branch}（已并入）`)
-          : el('span', {class: 'tag branch', title: '本分支还没有结论，状态取自其他分支的结论'}, '来源分支 ' + data.state.source_branch)) : null,
+        data.state.at ? el('span', {class: 'tag branch', title: '状态所取记录的分支、环境与时间'}, whereText(data.state)) : null,
         el('span', {class: 'reason'}, data.state.reason || ''), data.state.review ? el('span', {class: 'tag review'}, '待人工复核') : null,
         data.disposition ? pill(data.disposition.kind, DISPOSITIONS[data.disposition.kind]) : null,
         data.state.distill ? el('span', {class: 'tag distill'}, '待沉淀') : null,
-        (data.state.state === 'pass' && data.state.guard?.unsynced) || data.state.guard?.unrunnable ? el('span', {class: 'tag guard'}, data.state.guard.reason) : null),
+        data.state.guard ? el('span', {class: 'tag guard'}, '已沉淀') : null,
+        data.state.guard?.stale ? el('span', {class: 'tag old'}, '测试对应旧内容') : null),
+      filterText(data.filters) ? el('p', {class: 'muted'}, `筛选：${filterText(data.filters)}（状态与历史只用符合条件的结论）`) : null,
       heldNote(data),
       notExecutedNote(data.not_executed),
       dispositionCard(data),
-      fixesNote(data.fixes),
       elsewhereBlock(data.elsewhere),
-      ...contentSections(scene, data.coverage),
+      ...contentSections(scene),
+      guardBlock(data.state.guard),
       section('最新执行结果与证据', latest ? el('div', {},
         el('div', {class: 'event-head'}, pill(stateOf(latest), latest.label), el('span', {class: 'muted'}, latest.executed_at),
-          latest.merged ? el('span', {class: 'tag branch'}, `来自 ${latest.branch}（已并入）`)
-            : latest.other_branch ? el('span', {class: 'tag branch'}, '来源分支 ' + latest.branch) : null),
+          el('span', {class: 'tag branch'}, latest.branch),
+          latest.environment ? el('span', {class: 'tag environment'}, latest.environment) : null),
         el('p', {class: 'origin muted'}, '产出：' + origin(latest)),
         latest.actual ? el('p', {}, latest.actual) : null,
         latest.finding ? el('p', {class: 'finding'}, causeNote(latest), latest.finding) : null,
@@ -1315,10 +1426,7 @@
       markCard(data),
       localCard(data),
       el('details', {class: 'block history'}, el('summary', {}, el('h3', {}, '历史'), el('span', {class: 'muted'}, `${data.history.length} 条，当前内容 ${current.length} 条`)),
-        data.history.length ? el('ul', {class: 'timeline'}, data.history.map(historyItem)) : el('p', {class: 'muted'}, '没有记录'),
-        data.guard_runs.length ? el('div', {}, el('h4', {}, '守护运行'), el('ul', {class: 'timeline'}, data.guard_runs.map(run =>
-          el('li', {class: 'event'}, el('div', {class: 'event-head'}, pill(run.status === 'pass' ? 'pass' : 'fail', run.status === 'pass' ? '守护运行通过' : '守护运行未通过'),
-            el('span', {class: 'muted'}, run.ran_at), el('span', {class: 'muted'}, `${run.operator} · 快照 ${run.snapshot}`)), run.reason ? el('p', {}, run.reason) : null)))) : null));
+        data.history.length ? el('ul', {class: 'timeline'}, data.history.map(historyItem)) : el('p', {class: 'muted'}, '没有记录')));
     // 单栏：从上到下依次是 标题与徽标、状态与原因、四要素、最新结果与证据、复测标注、本机按钮、历史（设计“看板”一节的 1→7）。
     pane.replaceChildren(el('div', {class: 'detail-grid single'}, main));
     pane.scrollTop = keep ? top : 0;
@@ -1328,12 +1436,21 @@
   const percent = value => { const x = value * 100, r = Math.round(x); return r - x === 0.5 && r % 2 ? r - 1 : r; };
   const ratio = item => item.denominator ? `${item.numerator}/${item.denominator}（${percent(item.value)}%）` : '—';
 
+  // 声明的环境：名称、业务说明与是否由看板启停；业务记录里出现过、本机没有声明的环境另外标出。
+  function environmentsBlock(environments) {
+    if (!environments?.length) return null;
+    return el('p', {class: 'muted environments'}, '环境：', environments.map((e, i) => el('span', {},
+      i ? '、' : '', el('strong', {}, e.name),
+      e.local ? '（看板拉起）' : e.declared === false ? '（本机没有声明，出现在业务记录里）' : '（看板不启停）',
+      e.about ? `：${e.about}` : '')));
+  }
+
   // 本检出各服务的状态与业务说明，只在本机页面显示（内网接口不返回 environment）。
   function servicesBlock(environment) {
     if (!config.local || !environment?.services?.length) return null;
     const ENV = {ready: '就绪', starting: '启动中', failed: '启动失败', stopped: '未运行'};
     const tone = {running: 'pass', stopped: 'skip', absent: 'not-run', crashed: 'fail', unreported: 'blocked', down: 'skip'};
-    return el('section', {class: 'block services'}, el('h3', {}, `本检出的服务（环境${ENV[environment.state] || environment.state}）`),
+    return el('section', {class: 'block services'}, el('h3', {}, `本检出的服务（环境“${environment.name || '本机'}”${ENV[environment.state] || environment.state}）`),
       el('ul', {class: 'service-list'}, environment.services.map(s => el('li', {},
         pill(tone[s.state] || 'skip', s.label), el('span', {class: 'mono'}, ' ' + s.name), el('span', {class: 'muted'}, `（${s.about}）`),
         s.stoppable ? el('span', {class: 'tag'}, '可停') : null))));
@@ -1352,7 +1469,7 @@
           `检出 ${w.checkout} · 会话 ${w.session}` + (w.identities.length ? ` · 身份 ${w.identities.join('、')}` : '')
           + ` · 已等 ${w.waited} 秒` + (w.waiting ? '' : '（暂时断开，保留位置）'))))
       : el('p', {class: 'muted'}, '没有排队的会话。');
-    return el('section', {class: 'block occupancy'}, el('h3', {}, '环境占用与排队'), owner, queue);
+    return el('section', {class: 'block occupancy'}, el('h3', {}, `环境“${environment.name || '本机'}”的占用与排队`), owner, queue);
   }
 
   function renderOverview() {
@@ -1361,13 +1478,16 @@
     const tile = (state, label) => el('button', {type: 'button', class: `tile ${state}`,
       onclick: () => { board.filter = state; renderFilters(); renderTree(); }},
       el('strong', {}, counts.disposed[state] ?? counts[state] ?? 0), el('span', {}, label));
-    const urgent = Object.entries(items).filter(([, item]) => !item.disposition && ['retest', 'fail', 'blocked', 'changed'].includes(item.state));
+    const urgent = Object.entries(items).filter(([, item]) => !item.disposition && ['fail', 'blocked', 'changed'].includes(item.state));
     pane.replaceChildren(el('div', {class: 'overview'},
       el('div', {}, el('h1', {}, `检出 ${board.data.checkout} · ${total} 条场景`),
         el('p', {class: 'muted'}, `产品 ${board.data.product.name}` + (board.data.product.shared ? '（共享库' + (board.data.product.database ? ' ' + board.data.product.database : '') + '）' : '（本机）')
           + ` · 分支 ${board.data.branch || '（无分支）'} · 本机 ${board.data.machine}`),
-        el('p', {class: 'muted'}, '从左侧选择场景查看四要素、证据并复测。代码改动不改变场景状态，结果记下取证时的快照。')),
-      el('div', {class: 'tiles'}, [['retest', '待复测'], ['fail', '失败'], ['blocked', '受阻'], ['changed', '需求变更'],
+        filterText(board.data.filters) ? el('p', {}, `筛选：${filterText(board.data.filters)}，状态、计数与统计只用符合条件的结论。`) : null,
+        environmentsBlock(board.data.environments),
+        board.data.guard_index ? el('p', {class: 'finding'}, '守护索引不合格：' + board.data.guard_index.problem) : null,
+        el('p', {class: 'muted'}, '从左侧选择场景查看四要素、证据并复测。状态取场景当前内容上最新的结论，旁边标出分支、环境与时间；代码改动不改变场景状态。')),
+      el('div', {class: 'tiles'}, [['fail', '失败'], ['blocked', '受阻'], ['changed', '需求变更'],
         ['not-run', '未执行'], ['pass', '通过'], ['review', '待人工复核'], ['distill', '待沉淀'],
         ['human', '由人验收'], ['shelved', '搁置']].map(([s, l]) => tile(s, l))),
       el('p', {class: 'muted metrics'}, `Agent 独立通过的人工确认率 ${ratio(board.data.stats.agent_confirm_rate)} · 复核覆盖 ${ratio(board.data.stats.agent_review_coverage)}`),
@@ -1378,7 +1498,7 @@
           el('div', {class: 'row selectable', onclick: () => select(key, {fromHash: true})},
             el('span', {class: `dot ${item.state}`}), el('span', {class: 'sid'}, key), el('span', {class: 'stitle'}, item.title),
             el('span', {class: 'reason'}, item.label + (item.reason ? '：' + item.reason : ''))))))
-          : el('p', {class: 'muted'}, '没有待复测、失败、受阻或需求变更的场景'))));
+          : el('p', {class: 'muted'}, '没有失败、受阻或需求变更的场景'))));
   }
 
   async function startWorkbench() {
@@ -1406,7 +1526,7 @@
   // ---- 业务 SOP ----
 
   const docs = {data: null, filter: null, search: '', selected: null};
-  const ANSWER = {answered: ['pass', '已答复'], open: ['retest', '待答复']};
+  const ANSWER = {answered: ['pass', '已答复'], open: ['warn', '待答复']};
 
   function docOutline(doc) {
     // 把节组织成：概览（0、1 级）+ 2 级分组（含其下 3 级）+ 无上级的 3 级。
@@ -1486,7 +1606,7 @@
         const open = questions.filter(s => s.answer === 'open').length;
         groups.push(group('d:' + doc.name, false, filtering,
           el('span', {class: 'group-label'}, el('span', {class: 'fname', title: doc.name}, doc.name.replace(/\.md$/, '')),
-            questions.length ? el('span', {class: 'tag ' + (open ? 'retest' : 'pass')}, open ? `待答复 ${open}` : `已答复 ${questions.length}`) : null),
+            questions.length ? el('span', {class: 'tag ' + (open ? 'warn' : 'pass')}, open ? `待答复 ${open}` : `已答复 ${questions.length}`) : null),
           el('div', {class: 'nodes'}, doc.problem ? el('p', {class: 'finding'}, doc.problem) : rows), 'group file'));
       }
       tree.replaceChildren(...(groups.length ? groups : [el('p', {class: 'muted pad'}, docs.data.documents.length ? '没有符合条件的章节' : '场景目录下没有业务 SOP（.md）')]));
@@ -1614,12 +1734,14 @@
     const data = await api('/api/runs?' + query());
     const boardData = await api('/api/board?' + query());
     fillCheckouts(boardData.checkouts, data.checkout);
-    const launchState = {running: ['retest', '运行中'], exited: ['pass', '已结束'], 'no-work': ['fail', '未产生运行'], failed: ['fail', '失败'], stopped: ['skip', '已停止']};
+    const launchState = {running: ['warn', '运行中'], exited: ['pass', '已结束'], 'no-work': ['fail', '未产生运行'], failed: ['fail', '失败'], stopped: ['skip', '已停止']};
     $('#launches').replaceChildren(table(['编号', '类型', '代理', '场景', '状态', '开始', '发起人', config.local ? '本机' : null],
       data.launches.map(item => {
         const [cls, label] = item.status === 'exited' && item.unsubmitted?.length
           ? ['fail', '有工作未提交'] : launchState[item.status] || ['skip', item.status];
-        return el('tr', {}, el('td', {class: 'mono'}, '#' + item.id), el('td', {}, item.kind === 'run' ? '场景执行' : '回归沉淀'), el('td', {}, item.agent),
+        return el('tr', {}, el('td', {class: 'mono'}, '#' + item.id),
+          el('td', {}, item.kind === 'run' ? '场景执行' : '回归沉淀', item.environment ? el('div', {class: 'muted'}, '环境 ' + item.environment) : null),
+          el('td', {}, item.agent),
           el('td', {class: 'mono'}, item.scope.join('、'),
             item.runs.map(run => el('div', {}, `运行 #${run.id}`, runProgress(run)))),
           el('td', {}, item.attempts?.map(a => el('div', {}, `第 ${a.attempt} 次会话 · ${a.started_at}` +
@@ -1629,11 +1751,12 @@
           el('td', {}, item.started_at || ''), el('td', {}, item.requested_by),
           config.local ? el('td', {}, el('a', {href: `/api/launches/${item.id}/log`, target: '_blank'}, '日志'), item.session ? el('span', {class: 'muted mono'}, ' ' + item.session) : null) : null);
       }), '没有启动记录'));
-    const runState = {prepared: ['retest', '进行中'], submitted: ['pass', '已提交'], abandoned: ['skip', '已放弃']};
+    const runState = {prepared: ['warn', '进行中'], submitted: ['pass', '已提交'], abandoned: ['skip', '已放弃']};
     $('#runs').replaceChildren(table(['编号', '类型', '状态', '场景', '结果', '开始', config.local ? '会话' : null],
       data.runs.map(item => {
         const [cls, label] = runState[item.status] || ['skip', item.status];
-        return el('tr', {}, el('td', {class: 'mono'}, '#' + item.id), el('td', {}, item.kind === 'run' ? (item.fix ? `修复 #${item.fix} 的复验` : '执行') : '沉淀'),
+        return el('tr', {}, el('td', {class: 'mono'}, '#' + item.id),
+          el('td', {}, item.kind === 'run' ? '执行' : '沉淀', item.environment ? el('div', {class: 'muted'}, '环境 ' + item.environment) : null),
           el('td', {}, pill(cls, label)), el('td', {class: 'mono'}, item.scope.join('、')),
           el('td', {}, runProgress(item), `登记 ${item.recorded}` + (item.voided.length ? `，内容变化未登记 ${item.voided.length}` : '') + (item.not_executed.length ? `，未执行 ${item.not_executed.length}` : ''),
             item.service_events?.length ? el('ul', {class: 'service-events'}, item.service_events.map(e => el('li', {class: 'muted'},

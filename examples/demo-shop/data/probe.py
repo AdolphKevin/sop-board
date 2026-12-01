@@ -1,4 +1,7 @@
-"""经本检出的地址核对演示商城，供 entries.*.probe 调用。"""
+"""经所选环境的地址核对演示商城，供 entries.*.probe 调用。
+
+环境“本机”有 SOP_ENV_LOG_DIR：其中的 <入口>.probe-fail、<入口>.probe-slow 是验收用的故障标记。
+别的环境（例如 test）没有这个目录，只按声明的地址核对。"""
 import argparse
 import json
 import os
@@ -12,14 +15,14 @@ def main():
     parser.add_argument('entry', choices=('api', 'web'))
     entry = parser.parse_args().entry
     checkout = os.environ['SOP_CHECKOUT']
-    directory = Path(os.environ['SOP_ENV_LOG_DIR'])
+    directory = Path(os.environ['SOP_ENV_LOG_DIR']) if os.environ.get('SOP_ENV_LOG_DIR') else None
     address_var, route = ('APP_URL', '/api/orders?id=probe') if entry == 'api' else ('WEB_URL', '/')
     address = os.environ.get(address_var)
-    print(f'{entry} · {checkout} · {address_var}={address or "未设置"}', flush=True)
-    if (directory / f'{entry}.probe-fail').is_file():
+    print(f'{entry} · {checkout} · 环境 {os.environ.get("SOP_ENVIRONMENT", "?")} · {address_var}={address or "未设置"}', flush=True)
+    if directory and (directory / f'{entry}.probe-fail').is_file():
         print('demo probe unavailable')
         return 1
-    if (directory / f'{entry}.probe-slow').is_file():
+    if directory and (directory / f'{entry}.probe-slow').is_file():
         time.sleep(3)
     if not address:
         return 1

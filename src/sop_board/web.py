@@ -6,7 +6,7 @@ import json
 import re
 from urllib.parse import quote
 
-from . import checkouts as checkout_store, dispositions, guards, scenarios, status
+from . import checkouts as checkout_store, dispositions, scenarios, status
 from .cli import Context, scene_board
 from .errors import reject
 from .evidence_types import content_type, video_response
@@ -27,11 +27,16 @@ def context_for(app, name):
     return Context(app.project, app.store, app.checkout(name))
 
 
+def active_filters(request):
+    """查询参数里的筛选条件（branch=…、environment=…）。"""
+    return status.filters(**{field: request.query.get(field) for field in status.FILTER_FIELDS})
+
+
 def board(app, request):
     from . import peers
     peers.ensure_registered(app)
     context = context_for(app, request.query.get('checkout'))
-    found, snapshot, derived = scene_board(context)
+    found, derived = scene_board(context, active_filters(request))
     files = []
     for name, info in sorted(found['files'].items()):
         item = dict(name=name, status=info.get('status'), requirement=info.get('requirement'),
@@ -45,13 +50,10 @@ def board(app, request):
         items[key] = dict(state=info['state'], label=info['label'], reason=info['reason'], distill=info['distill'],
                           review=info['review'], reservation=info['reservation'], disposition=info['disposition'],
                           id=scene['id'], file=scene['file'], node=scene['node'], title=scene['title'],
-                          priority=scene['priority'], verify=scene['verify'], polarity=scene['polarity'], actor=scene['actor'])
-        if info.get('source_branch'):
-            items[key]['source_branch'] = info['source_branch']
-            if info.get('merged'):
-                items[key]['merged'] = True
-        if info['state'] == 'pass' and info['guard'].get('unsynced'):
-            items[key]['unsynced'] = info['guard']['reason']
+                          priority=scene['priority'], verify=scene['verify'], polarity=scene['polarity'], actor=scene['actor'],
+                          branch=status.branch_label(info['branch']) if info.get('at') else None,
+                          environment=info['environment'] if info.get('at') else None,
+                          at=local_time(info['at']) if info.get('at') else None, guard=info['guard'])
         if 'draft_review' in info:
             draft = info['draft_review']
             items[key]['draft_review'] = dict(state=draft['state'], label=draft['label'], approvers=draft['approvers'])
@@ -63,24 +65,35 @@ def board(app, request):
     from .entries import public_problems
     result = dict(ok=True, project=app.project.name, local=request.local, checkout=context.checkout.name,
                   branch=derived['book'].viewer.branch, machine=store.machine['name'],
+                  filters=derived['filters'], branches=derived['branches'], environments=derived['environments'],
+                  guard_index=guard_index_view(derived['guard_index'], local=request.local),
                   product=dict(name=store.product_name(), shared=bool(store.shared)),
                   checkouts=[dict(name=c.name, kind=c.kind) for c in app.checkouts()],
                   labels=status.LABELS, counts=counts, total=derived['total'], files=files, items=items, held=derived['held'],
                   stats=dict(agent_confirm_rate=stats['agent_confirm_rate'], agent_review_coverage=stats['agent_review_coverage']),
-                  product_snapshot=dict(dirty=snapshot['dirty'], digest=snapshot['product_digest'][:12]),
                   configured=app.project.configured, problems=public_problems(app.project.problems, local=request.local))
     if request.local:
-        # 本检出的环境与各服务状态只在本机页面显示，内网不返回；共享库的位置也只在本机页面显示。
-        environment = app.envs.status(context.checkout)
-        result['environment'] = dict(state=environment['state'], services=[
-            dict(name=s['name'], about=s['about'], state=s['state'], label=s['label'], stoppable=s['stoppable'])
-            for s in environment['services']])
-        # 环境当前属于哪个检出、哪些运行与身份在用、谁在等。
-        if hasattr(app, 'gate'):
-            result['environment'].update(app.gate.snapshot())
+        # 本检出的本机环境与各服务状态只在本机页面显示，内网不返回；共享库的位置也只在本机页面显示。
+        # 没有声明环境“本机”的项目看板不启停任何环境，没有这一项。
+        result['environment'] = None
+        if app.project.local is not None:
+            environment = app.envs.status(context.checkout)
+            result['environment'] = dict(name=environment['name'], state=environment['state'], services=[
+                dict(name=s['name'], about=s['about'], state=s['state'], label=s['label'], stoppable=s['stoppable'])
+                for s in environment['services']])
+            # 环境当前属于哪个检出、哪些运行与身份在用、谁在等。
+            if hasattr(app, 'gate'):
+                result['environment'].update(app.gate.snapshot())
         if store.shared:
             result['product']['database'] = f"{store.shared['host']}:{store.shared['port']}/{store.shared['dbname']}"
     return result
+
+
+def guard_index_view(problem, *, local):
+    """守护索引不合格时的说明；内网不带本机路径。"""
+    if problem is None:
+        return None
+    return dict(problem=problem['problem'], path=problem['path'] if local else None)
 
 
 def evidence_items(db, store, result_id, machine, names, availability):
@@ -110,8 +123,7 @@ def history_entry(db, store, book, row, *, local, stopped=None, project=None, av
                 cause=row['cause'] if row['kind'] == 'agent' else None,
                 suspect_defect=row['kind'] == 'agent' and bool(row['suspect_defect']),
                 machine=book.machine_name(row['machine']), branch=status.branch_label(row['branch']), checkout=row['checkout'],
-                here=row['machine'] == viewer.machine, other_branch=bool(viewer.branch != row['branch'] and status.conclusion(row)),
-                merged=bool(row.get('merged') and viewer.branch != row['branch']))
+                environment=row.get('environment'), here=row['machine'] == viewer.machine)
     if row['kind'] == 'manual':
         item.update(label='人工复测' + status.MANUAL[row['status']], marked_by=row['marked_by'] or '未署名')
     else:
@@ -120,9 +132,7 @@ def history_entry(db, store, book, row, *, local, stopped=None, project=None, av
             label += '（沿用早先结果的证据，未实际执行）'
         work = book.works.get(row['work']) or {}
         item.update(label=label, independence=INDEPENDENCE.get(row['independence'], '独立性未声明'), run=work.get('local_id'),
-                    snapshot=row['product_digest'][:12] if row['product_digest'] else None,
-                    product_changed=json.loads(row['product_changed']), submitted_by=work.get('submitted_by'),
-                    implemented_by=row['implemented_by'], allowed_open_fix=work.get('allowed_open_fix'))
+                    submitted_by=work.get('submitted_by'), implemented_by=row['implemented_by'])
         names_ = ((stopped or {}).get(row['work']) or {}).get(scenarios.key(row['file'], row['scenario']), [])
         if names_ and project is not None:
             from .envs import stopped_labels
@@ -137,19 +147,12 @@ def history_entry(db, store, book, row, *, local, stopped=None, project=None, av
 def detail(app, request):
     context = context_for(app, request.query.get('checkout'))
     key = request.query.get('key', '')
-    found, snapshot, derived = scene_board(context)
+    found, derived = scene_board(context, active_filters(request))
     if key not in found['scenarios']:
         reject(404, 'scenario-not-found', 'key', f'场景不存在：{key}')
     scene, info = found['scenarios'][key], derived['items'][key]
     book = derived['book']
-    coverage = {'expected': {}, 'forbidden_effects': {}}
-    if info['guard']['valid']:
-        guard = guards.load_index(guards.index_path(context))['guards'][key]
-        for part in coverage:
-            coverage[part] = {item['index']: item['tests'] for item in guard['coverage'][part]}
     from .envs import stopped_during
-    from . import fixes
-    identity = (scene['file'], scene['id'], scene['fingerprint'])
     rows = book.history(scene)
     availability = {}
     with app.store.records() as db:
@@ -158,19 +161,13 @@ def detail(app, request):
                                       availability=availability),
                         current=row['fingerprint'] == scene['fingerprint'])
                    for row in rows]
-        active_fixes = [f for f in fixes.active(db, app.store) if key in f['scenarios']]
     skipped = book.not_executed(scene)
-    guard_runs = [dict(status=r['status'], reason=r['reason'], ran_at=local_time(r['ran_at']), operator=r['operator'],
-                       snapshot=r['product_digest'][:12],
-                       evidence=[dict(name=o['name'], url=f"/evidence/{o['sha256']}/{quote(o['name'])}", type='text/plain')
-                                 for o in json.loads(r['output'])])
-                  for r in book.own_guard_runs(identity)]
-    elsewhere = [dict(item, at=local_time(item['at']) if item['at'] else None, branch=status.branch_label(item['branch'])
-                      if item['branch'] is not None else None)
+    elsewhere = [dict(item, at=local_time(item['at']) if item['at'] else None, branch=status.branch_label(item['branch']))
                  for item in book.elsewhere(scene)]
     latest = next((h for h in history if h['current'] and h['kind'] == 'agent'), None)
     fields = {name: scene.get(name, []) for name in (*scenarios.CONTENT_FIELDS, 'refs', 'evidence_hints')}
     result = dict(ok=True, key=key, local=request.local, checkout=context.checkout.name, branch=book.viewer.branch,
+                  filters=derived['filters'], branches=derived['branches'], environments=derived['environments'],
                   disposition=info['disposition'], other_dispositions=book.other_dispositions(key),
                   held=[item for item in derived['held'] if item['key'] == key],
                   scene=dict(id=scene['id'], file=scene['file'], node=scene['node'], node_title=scene['node_title'],
@@ -178,14 +175,15 @@ def detail(app, request):
                              polarity=scene['polarity'], negative_type=scene.get('negative_type'), draft=scene.get('status') == 'draft',
                              fingerprint=scene['fingerprint'], **fields),
                   state=dict(state=info['state'], label=info['label'], reason=info['reason'], distill=info['distill'],
-                             review=info['review'], guard=info['guard'], source_branch=info.get('source_branch'),
-                             merged=bool(info.get('merged'))),
-                  coverage=coverage, latest=latest, history=history, guard_runs=guard_runs, annotations=[],
+                             review=info['review'], guard=info['guard'],
+                             branch=status.branch_label(info['branch']) if info.get('at') else None,
+                             environment=info['environment'] if info.get('at') else None,
+                             at=local_time(info['at']) if info.get('at') else None),
+                  latest=latest, history=history, annotations=[],
                   # 最近一次未执行（谁、什么时候、缺什么）：不是结果，不改变状态，也不进历史。
                   not_executed=dict(skipped, at=local_time(skipped['at'])) if skipped else None,
-                  # 其他机器（及本机其他检出）上的情况：受阻、跳过、未执行与守护未通过，不改变本看板的状态。
-                  elsewhere=elsewhere,
-                  fixes=[dict(id=f['id'], status=f['status'], machine=f['machine'], checkout=f['checkout']) for f in active_fixes])
+                  # 其他机器（及本机其他检出）上的情况：受阻、跳过与未执行，不改变本看板的状态。
+                  elsewhere=elsewhere)
     if scene.get('status') == 'draft':
         result.update(draft_detail(app, context, scene, info['draft_review']))
     return result
@@ -238,6 +236,10 @@ def scenario_api(app, request):
     return json_response(detail(app, request))
 
 
+INLINE_EVIDENCE = {'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain', 'text/markdown', 'text/csv',
+                   'application/json', 'application/x-ndjson', 'application/yaml'}
+
+
 @route('GET', r'/evidence/([0-9a-f]{64})/([^/]+)', 'lan')
 def evidence(app, request):
     """证据：本机有文件时直接读取；在别的机器上的，从产出机器的看板读取并核对 sha256（不在本机保存）。"""
@@ -257,7 +259,13 @@ def evidence(app, request):
                 where = '、'.join(names.get(m, m) for m in machines)
                 reject(404, 'evidence-elsewhere', 'evidence', f'证据在 {where} 的机器上（那台看板没开、没加 --lan 或地址已失效）')
     kind = content_type(name)
-    headers = [('Content-Disposition', "inline; filename*=UTF-8''" + quote(name))]
+    # 只有图片、视频与不会执行的文本在页面里直接打开；HTML、SVG、XML 等可能带脚本的一律下载，
+    # 所有证据响应都在沙箱里：别人的证据不能以看板页面的权限运行脚本。
+    inline = kind in INLINE_EVIDENCE or kind.startswith('video/')
+    if not inline:
+        kind = 'application/octet-stream'
+    headers = [('Content-Disposition', ('inline' if inline else 'attachment') + "; filename*=UTF-8''" + quote(name)),
+               ('Content-Security-Policy', 'sandbox; default-src \'none\'; img-src \'self\'; media-src \'self\'')]
     if kind.startswith('video/'):
         code, body, extra = video_response(raw, request.headers.get('Range'))
         return Response(code, body, kind, headers + extra)
@@ -271,8 +279,18 @@ def mark_api(app, request):
     by = request.json_field('by')
     if request.local and not (isinstance(by, str) and by.strip()):
         by = config.operator()
+    # 复核的是页面上看到的那条 Agent 结果：页面带上它的编号（没有 Agent 结果时为 null）与场景指纹，服务端核对后配对。
+    body = request.body if isinstance(request.body, dict) else {}
+    fingerprint, result = body.get('fingerprint'), body.get('result')
+    if not isinstance(fingerprint, str) or not fingerprint:
+        reject(422, 'mark-invalid', 'fingerprint', '须带页面上的场景指纹')
+    if 'result' not in body or not (result is None or (isinstance(result, int) and not isinstance(result, bool))):
+        reject(422, 'mark-invalid', 'result', '须带复核的 Agent 结果编号，页面上没有 Agent 结果时为 null')
+    # 环境：不给时取所复核的 Agent 结果的环境；给 null 或空文字时不记环境；给名称时须是可选的环境之一。
+    options = dict(environment=body['environment']) if 'environment' in body else {}
     return json_response(runs.mark(context, request.json_field('scenario') or '', request.json_field('verdict'),
-                                   by=by, defect=request.json_field('defect'), note=request.json_field('note')))
+                                   by=by, defect=request.json_field('defect'), note=request.json_field('note'),
+                                   reviewed=(fingerprint, result), **options))
 
 
 @route('POST', '/api/launch', 'local')
@@ -283,7 +301,8 @@ def launch_api(app, request):
         reject(422, 'scenario-required', 'scenario', '须给出场景')
     from . import config
     return json_response(dict(ok=True, launch=app.launcher.start(
-        context.checkout, 'run', [key], requested_by=(config.operator() or '本机') + '（工作台）')))
+        context.checkout, 'run', [key], requested_by=(config.operator() or '本机') + '（工作台）',
+        environment=request.json_field('environment'))))
 
 
 @route('POST', '/api/disposition/set', 'local')
@@ -308,13 +327,15 @@ def runs_api(app, request):
         launches = [state(db, row, local=request.local, store=app.store)[0]
                     for row in db.execute('SELECT * FROM launches WHERE checkout=? ORDER BY id DESC LIMIT 50', (context.checkout.id,))]
         works = []
-        for row in db.execute("SELECT * FROM local_work WHERE checkout=? AND kind IN ('run','distill') ORDER BY id DESC LIMIT 50",
-                              (context.checkout.id,)):
-            item = dict(id=row['id'], kind=row['kind'], status=row['status'], launch=row['launch'], fix=row['fix'],
+        rows = [dict(row) for row in db.execute(
+            "SELECT * FROM local_work WHERE checkout=? AND kind IN ('run','distill') ORDER BY id DESC LIMIT 50", (context.checkout.id,))]
+        for row in rows:
+            item = dict(id=row['id'], kind=row['kind'], status=row['status'], launch=row['launch'],
                         created_at=local_time(row['created_at']), ended_at=local_time(row['ended_at']) if row['ended_at'] else None,
                         scope=[s['scenario'] for s in json.loads(row['scope'])])
             summary = json.loads(row['result']) if row['result'] else {}
             if row['kind'] == 'run':
+                item['environment'] = summary.get('environment')
                 work = dict(row)
                 data = progress.observe(app.store, work)
                 item.update(progress.view(work, local=request.local, data=data),
@@ -358,11 +379,21 @@ def report_page(app, request):
     from . import reports
     from .pages import report as page
     context = context_for(app, request.query.get('checkout'))
-    markdown, evidence, _, _ = reports.build(context, file=request.query.get('file') or None, local=request.local)
+    active = active_filters(request)
+    file = request.query.get('file') or None
+    markdown, evidence, _, _ = reports.build(context, file=file, local=request.local, active=active)
     if request.query.get('download'):
         return Response(200, markdown.encode(), 'text/markdown; charset=utf-8',
                         [('Content-Disposition', f"attachment; filename*=UTF-8''{quote(context.checkout.name)}-report.md")])
-    return html_response(page(app.project.name, context.checkout.name, markdown, evidence, local=request.local, operator=operator_for(request)))
+    with app.store.records() as db:
+        branches = sorted(row['branch'] for row in db.execute(
+            'SELECT DISTINCT branch FROM results WHERE product=? AND branch IS NOT NULL', (app.store.product,)))
+        recorded = sorted(row['environment'] for row in db.execute(
+            'SELECT DISTINCT environment FROM results WHERE product=? AND environment IS NOT NULL', (app.store.product,)))
+    environments = list(app.project.environments) + [name for name in recorded if name not in app.project.environments]
+    return html_response(page(app.project.name, context.checkout.name, markdown, evidence, local=request.local,
+                              operator=operator_for(request), file=file, active=active, branches=branches,
+                              environments=environments))
 
 
 @route('GET', r'/p/([^/]+)/attention', 'lan')

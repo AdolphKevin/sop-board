@@ -3,7 +3,7 @@ title: "草稿每条场景都在当前内容上被同意、批注都处理后才
 scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/status.py", "self:src/sop_board/web.py", "self:src/sop_board/cli.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/sop-board/references/draft.md"]
 source: ["使用者决定（2026-11-12，原已定决策 20）", "self:docs/reference.md"]
 verified: {"self": {"commit": "1bb388f063d4b7529bd5c7c6cf668608aea9ac86", "date": "2026-11-18"}}
-guards: ["self:docs/sop/authoring.yaml#AUT-02-P01", "self:docs/sop/authoring.yaml#AUT-02-P02", "self:docs/sop/authoring.yaml#AUT-02-P04", "self:docs/sop/authoring.yaml#AUT-02-N02", "self:docs/sop/authoring.yaml#AUT-02-N03", "self:docs/sop/authoring.yaml#AUT-02-N04", "self:docs/sop/authoring.yaml#AUT-02-N05"]
+guards: ["self:docs/sop/rules.yaml#RUL-02-P01", "self:docs/sop/rules.yaml#RUL-02-N01", "self:docs/sop/rules.yaml#RUL-02-N02"]
 tags: ["草稿", "审阅", "同意", "批注", "draft approve", "draft confirm", "确认人", "待审", "有批注", "已同意", "节点面板", "文件面板"]
 related: ["rules/operator-signing.md", "decisions/2026-11-12-draft-review-in-workbench.md"]
 ---

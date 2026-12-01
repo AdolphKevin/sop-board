@@ -2,8 +2,6 @@
 
 运行目录：$directory（检出 $checkout）
 
-$verify_note
-
 先读 brief.md：各入口的操作、观察与留证说明在 entries.json，团队写给执行者的产品备注在 brief 的「产品备注」一节。预期只来自 scenarios.yaml；入口说明与备注只说明怎样操作、观察和留证。
 
 ## 材料
@@ -13,11 +11,12 @@ $verify_note
 - scenarios.yaml：本轮场景原文（key 为 `<文件>#<编号>`，reason 为本轮原因）。
 - pending.json：范围与原因；entries.json：入口声明与本检出的入口地址；repos.json：本检出各仓库的目录。
 - services.json：项目声明了服务时，准备时各服务的状态（运行中、已停止、本机未搭建、异常退出、未上报）与业务说明；brief.md 的“服务”一节是它的摘要。
-- run.env：入口地址变量、SOP_BOARD_RUN，有 Web 场景时另有 SOP_BOARD_IDENTITIES（指向 identities.json：各入口本轮持有的身份、ego 资料、任务空间与 problem）。执行命令前 `set -a; . ./run.env; set +a`。
+- run.env：所选环境的入口地址变量、SOP_BOARD_RUN、SOP_BOARD_ENVIRONMENT（本轮的环境名），有 Web 场景时另有 SOP_BOARD_IDENTITIES（指向 identities.json：各入口本轮持有的身份、ego 资料、任务空间与 problem）。执行命令前 `set -a; . ./run.env; set +a`。
 
-环境由看板守护进程按本检出启动，adapter 输出就绪即可执行，不一定每个服务都在运行。环境只经 sop-board 命令改变：场景起点要求某个依赖不可用时，用 `sop-board env stop <服务>` 停、`sop-board env start <服务>` 启（只对声明为可停的服务，停启记进本轮运行，提交时还停着的自动恢复）；进程、配置、adapter 脚本与仓库文件保持原样。场景起点用业务语言写依赖，按服务的业务说明对应到服务名。
+本轮的环境由使用者选定，写在 brief.md 的“环境”一节，所有操作都经这个环境的入口地址进行。
 
-看板可能在执行中途经 `sop-board restart` 换守护进程：身份浏览器、租约与本轮运行都保留，环境中断几十秒后重新就绪，运行摘要会记下这段中断。入口暂时不应答时运行 `sop-board env status`，等环境就绪后从头重做受影响的场景，按重做的结果写结果。
+- **环境“本机”**：看板守护进程按本检出启动，adapter 输出就绪即可执行，不一定每个服务都在运行。环境只经 sop-board 命令改变：场景起点要求某个依赖不可用时，用 `sop-board env stop <服务>` 停、`sop-board env start <服务>` 启（只对声明为可停的服务，停启记进本轮运行，提交时还停着的自动恢复）；进程、配置、adapter 脚本与仓库文件保持原样。场景起点用业务语言写依赖，按服务的业务说明对应到服务名。看板可能在执行中途经 `sop-board restart` 换守护进程：身份浏览器、租约与本轮运行都保留，环境中断几十秒后重新就绪，运行摘要会记下这段中断。入口暂时不应答时运行 `sop-board env status`，等环境就绪后从头重做受影响的场景，按重做的结果写结果。
+- **其他环境**（例如 test、prod）：环境由使用者自己启停，看板只用声明的入口地址，别的运行可能同时在用它。这个环境的进程与配置原样保留；服务停启只属于“本机”。
 
 本轮每条场景都经真实入口实际执行，并保存新证据。
 
@@ -38,24 +37,27 @@ $verify_note
 
 命令输出出现 `scenario-timeout`，说明已开始的场景连续超过上限没有新的裁决：已有真实可判定结果的先裁决；其余记下已取得的证据，判断不了的记 blocked，转向下一组。因预算用完而未做或未裁决的场景保持未裁决，启动器会按本次实际新裁决与剩余范围决定是否接续。仍有场景在进行而无法裁决时，保留现场并结束会话，供接续者还原。
 
-- 字段：scenario（场景 key）、status（pass/fail/blocked/skip/not-executed）、actual、executed_at（带时区的 ISO 8601，实际执行的时刻）、evidence（`steps/` 或 `evidence/` 下的相对路径数组），可选 finding、note、reservation、gap，原因字段见下文；其他字段会被拒绝。
+- 字段：scenario（场景 key）、status（pass/fail/blocked/skip/not-executed）、actual、executed_at（带时区的 ISO 8601，实际执行的时刻）、evidence（证据路径数组：`evidence/` 下的文件，或截图 `steps/<n>.png`），可选 finding、note、reservation、gap，原因字段见下文；其他字段会被拒绝。
 - reservation 只用于 pass：预期都核对到了，但过程与场景写的不完全一样（换了入口或地址、有一项预期只能间接核对、重试后才成），用一句话写明差在哪里。没有这类情况不写。
 - gap 只用于 blocked、cause: precondition：用一个名词短语写缺的对象或数据，brief「已登记过的前置缺口」里有同一个时照抄它的写法。
-- 实际执行的 pass、fail 至少有一份真实证据，放在 evidence/。blocked、skip、not-executed 必须写 finding。
+- **证据是用户看到的内容**，实际执行的 pass、fail 至少附一份。Web 入口附截图：`browser do --shot` 的 `steps/<n>.png`，或存进 `evidence/` 的图片。接口、命令行与消息入口附调用方收到的原样内容，存进 `evidence/<场景键，# 换成 __>/`：接口是带状态行、响应头与正文的原样响应（`curl -i` 的输出），命令行是完整命令、原样输出与退出码，消息入口是收到的原样消息。页面结构 `steps/<n>.txt` 与操作记录 `steps.jsonl` 是找路的材料，裁决只认截图与原样内容。
+- **actual** 按场景的每条 expected 与 forbidden_effects 逐条写实际看到了什么：数值、文案、状态、状态码。
+- **定位交给项目自己的追踪链路**：失败时把页面或响应里能看到的请求编号、trace ID 抄进 finding，开发拿它到项目自己的系统里查。结果行写用户在入口上看到的现象；数据库查询、抓包、服务日志、根因与修复范围属于开发的定位工作。
+- blocked、skip、not-executed 必须写 finding。
 - 判定只依据真实入口的观察；不能只看源码或地图就判通过。
 
 执行不了的场景按性质写，不看发生在开始前还是执行中：
 
-- **not-executed**（未执行：本机暂时不具备，补齐或换一台机器就能执行）：场景用到的服务本机未搭建或被人停着；缺少入口声明的凭据变量；等人处理的事，即真实账号或未声明账号的登录、人机验证、浏览器权限请求、只发到使用者本人设备的验证码、身份使用次数到上限。写 scenario、status、cause、finding，不附证据。未执行不登记结果、不改变场景状态；是否自动入选取决于有无处置或卡住。
-- **blocked**（受阻：意外故障，或全队都不具备的能力）：服务异常退出（finding 附日志末尾）；浏览器不可用（`browser-unavailable`，finding 照抄原因）；前置数据准备失败；证据丢失；出现 browser may not be secure；入口或观察能力还没建设；需要停外部共享中间件或不可停服务的故障场景。finding 写明原因。
-- **入口整体不可用**：同一个入口看起来对任何操作都失败时，先运行 `sop-board env probe <入口>`，结合真实操作及日志判断。连续挡住 2 条场景时，中止这个入口的其余场景。这 2 条写 blocked、cause: environment，finding 附现象与日志末尾。其余写 not-executed、同类别，finding 写“入口 <名称> 不可用，本轮中止”。用 `sop-board attention add --kind 环境问题 --run $run --text <入口与现象>` 登记一条。别的入口的场景照常执行，最后照常提交。修复复验不接受 not-executed：保留已裁决项，有条件的场景完成裁决，欠条件的场景留作未裁决。没有完整复验时回报现象。
+- **not-executed**（未执行：所选环境暂时不具备，补齐、换一台机器或换一个环境就能执行）：场景用到的服务本机未搭建或被人停着；场景起点要求某个依赖故障而所选环境不能停启服务（finding 写“所选环境 <名称> 不能停启服务”）；缺少入口声明的凭据变量；等人处理的事，即真实账号或未声明账号的登录、人机验证、浏览器权限请求、只发到使用者本人设备的验证码、身份使用次数到上限。写 scenario、status、cause、finding，不附证据。未执行不登记结果、不改变场景状态；是否自动入选取决于有无处置或卡住。
+- **blocked**（受阻：意外故障，或全队都不具备的能力）：服务异常退出（finding 写入口上看到的现象，例如连不上、返回 5xx）；浏览器不可用（`browser-unavailable`，finding 照抄原因）；前置数据准备失败；证据丢失；出现 browser may not be secure；入口或观察能力还没建设；需要停外部共享中间件或不可停服务的故障场景。finding 写明原因。
+- **入口整体不可用**：同一个入口看起来对任何操作都失败时，先运行 `sop-board env probe <入口>`，结合真实操作判断。连续挡住 2 条场景时，中止这个入口的其余场景。这 2 条写 blocked、cause: environment，finding 写入口上看到的现象与能看到的请求编号。其余写 not-executed、同类别，finding 写“入口 <名称> 不可用，本轮中止”。用 `sop-board attention add --kind 环境问题 --run $run --text <入口与现象>` 登记一条。别的入口的场景照常执行，最后照常提交。
 - 中途停止本轮时，因以上阻点未做的场景写 not-executed，cause 与 finding 按实际阻点填写。
 
 blocked 与 not-executed 必填 `cause`，以实际阻点选用：
 
 | 类别 | 何时使用 |
 | --- | --- |
-| `environment` | 本机缺服务、服务被人为停着或缺凭据变量记未执行。服务异常退出、浏览器不可用、证据丢失或 browser may not be secure 记受阻 |
+| `environment` | 本机缺服务、服务被人为停着、缺凭据变量，或所选环境不能停启服务而起点要求依赖故障，记未执行。服务异常退出、浏览器不可用、证据丢失或 browser may not be secure 记受阻 |
 | `precondition` | 前置数据准备失败，记受阻。拿不准是前置造不出还是产品缺陷时，给受阻行加 `"suspect_defect": true`，finding 写已核对到的现象 |
 | `dependency` | 外部依赖在执行中意外故障记受阻，本机暂缺该依赖记未执行 |
 | `scenario` | 场景起点、操作或预期有疑义，无法裁决，记受阻 |
@@ -68,8 +70,9 @@ pass、fail 和 skip 沿用原字段。疑似缺陷只在 blocked 行标记，�
 
 起点要求某个依赖不可用（例如“库存查询不可用”）时：
 
+0. 本轮环境不是“本机”时，这条场景写 not-executed、cause: environment，finding 写“所选环境 <名称> 不能停启服务”，转向下一条；换到声明了可停服务的“本机”就能执行。
 1. 按 brief.md“服务”一节的业务说明找到对应的服务，确认它可停且正在运行。
-2. `sop-board env stop <服务>`：命令等服务真正停下才返回，停启记进 run.env 里 SOP_BOARD_RUN 指的运行。失败时按返回的 error_code 处理（service-not-stoppable 写 blocked/capability；service-timeout 写 blocked/environment，finding 写实际超时；env-shared 写 not-executed/environment，finding 写明是哪些运行）。
+2. `sop-board env stop <服务>`：命令等服务真正停下才返回，停启记进 run.env 里 SOP_BOARD_RUN 指的运行。失败时按返回的 error_code 处理（service-not-stoppable 写 blocked/capability；service-timeout 写 blocked/environment，finding 写实际超时；env-shared 写 not-executed/environment，finding 写明是哪些运行；env-not-local 同第 0 步）。
 3. 经真实入口执行场景，executed_at 写停着期间的实际执行时刻。结果详情会显示“执行时 <服务> 已停止”。
 4. 写好结果后 `sop-board env start <服务>`；忘了也没关系，提交时自动恢复并记录。
 
@@ -77,7 +80,7 @@ pass、fail 和 skip 沿用原字段。疑似缺陷只在 blocked 行标记，�
 
 ## 凭据
 
-入口 credential_env 只列变量名，取值在本会话环境中。声明的测试账号声明即授权：未登录时用这些变量直接登录、申请并从声明的测试邮箱读取验证码，不另向使用者要授权。取值只用于声明它的入口；不打印、不写入脚本文件、截图、结果或日志；证据先脱敏。缺少入口声明的凭据变量时，涉及该入口的场景写 not-executed、cause: environment，finding 只写变量名（“缺少凭据变量 <变量名>”）。
+入口 credential_env 只列变量名，取值在本会话环境中。声明的账号声明即授权，不论在哪个环境：未登录时用这些变量直接登录、申请并从声明的测试邮箱读取验证码，不另向使用者要授权；以账号权限像真实用户一样操作，不篡改数据。真实用户本人的账号与未声明的账号由人在 ego 窗口里登录（cause: human）。所选环境的账号不同时，brief.md 的“环境”一节写明凭据变量改取哪个环境变量的值。取值只用于声明它的入口；不打印、不写入脚本文件、截图、结果或日志；证据先脱敏。缺少入口声明的凭据变量时，涉及该入口的场景写 not-executed、cause: environment，finding 只写变量名（“缺少凭据变量 <变量名>”）。
 
 用 Web 身份登录或请求验证码之前，先运行 `sop-board identity record --identity <身份> --kind login|code`；返回 `identity-limit` 时不登录，该场景写 not-executed、cause: human。口令只经 `--script -` 的标准输入传给 `page.fill`：heredoc 不加引号、由 shell 展开凭据变量（`"$$<变量名>"`），不写进脚本文件；看板记录脚本时遮蔽取值。不对含口令的页面加 `--shot`。
 
@@ -102,7 +105,7 @@ pass、fail 和 skip 沿用原字段。疑似缺陷只在 blocked 行标记，�
 - **标签页**：返回里的 `tabs` 列出任务空间的标签页，`current` 是当前标签页，也是下一次调用的 `page`。换标签页用 `board.use("<标签>")`（或传 ego 的 Page），它返回那个标签页，并把之后的页面结构、截图和下一次的 `page` 换过去；`board.current()` 给出当前标签。点击打开的新标签页在 `await task.tabs()` 里，没有标签的先 `await task.adopt(...)`。自己 `task.newPage()` 开的标签页用完 `close()`；当前标签页被关掉时看板回落到活动的或第一个标签页。原生对话框写在返回的 `page.dialog`，用 `page.acceptDialog()` 或 `page.dismissDialog()` 处理。
 - **看板管的事**：任务空间的结束、交出与释放（`task.finish/handOff/release`）、`task.cdp`、取用别的任务空间与资料（`taskSpace`、`claimTaskSpace`、`takeOverTaskSpace`、`listTaskSpaces`、`profiles`），以及清掉整份资料的 `Network.clearBrowserCookies`、`Network.clearBrowserCache`、`Storage.clearCookies`，在脚本里会抛出“由看板管理，脚本里不能调用”。只清一个站点的数据用 `page.cdp("Storage.clearDataForOrigin", …)`。
 - **交给了真人**：命令返回 `browser-user-control`，或输出带 `user_control`，表示 ego 把任务空间交给了使用者（浏览器权限请求，例如页面要访问本地网络；人机验证；或使用者正在窗口里操作）。浏览器权限与人机验证只能由人在 ego 窗口里处理，脚本处理不了。用 `sop-board attention add --kind <权限放行|人机验证> --run $run --scenario <场景键> --text <身份、哪一页、要人做什么>` 登记，告诉使用者处理完运行 `sop-board browser release --identity <身份>`；等不到时该场景写 not-executed、cause: human，转向别的组；交还后重做被打断的那次调用。
-- **留证**：要核对的内容出现在页面上时加 `--shot`（脚本结束后当前标签页的截图）。每次调用的页面结构保存为 `steps/<n>.txt`，截图为 `steps/<n>.png`，n 是返回里的 `n`；结果行的 evidence 直接写这些路径，同一个文件可以写进多条场景。只读查询、接口响应等自己保存的证据放在 `evidence/<场景键，# 换成 __>/`。
+- **留证**：要核对的内容出现在页面上时加 `--shot`，截图是脚本结束后的当前标签页，存为 `steps/<n>.png`（n 是返回里的 `n`）；结果行的 evidence 直接写这个路径，同一张截图可以写进多条场景。页面上显示的请求编号一并截进图里。
 - **多身份**：每个身份各有任务空间，切换身份就是换 `--identity`。多个身份须同时动作或卡时间的断言，按顺序对各身份调用 `browser do`，在结果行的 actual 里写明各步的时刻；做不到场景要求的精度时写 blocked、cause: capability。
 
 ## 完成

@@ -11,7 +11,7 @@ from . import daemon, progress
 from .store import now
 
 FILENAME = 'activity.json'
-KINDS = ('launches', 'runs', 'retest', 'distill')
+KINDS = ('launches', 'runs', 'distill')
 MAX_AGE = 10
 
 
@@ -62,7 +62,7 @@ def _valid(value, project):
         if not isinstance(item, dict) or set(item) != {'checkout', *KINDS} or not isinstance(item['checkout'], str):
             return False
         names.append(item['checkout'])
-        if not all(_numbers(item[k]) for k in ('launches', 'retest', 'distill')) or not isinstance(item['runs'], list):
+        if not all(_numbers(item[k]) for k in ('launches', 'distill')) or not isinstance(item['runs'], list):
             return False
         if not all(isinstance(run, dict) and set(run) == {'run', 'progress'} and _valid_progress(run['progress'])
                    for run in item['runs']):
@@ -123,7 +123,7 @@ class Activity:
     def snapshot(self):
         from .launcher import finishing, read_attempts
         with self.store.local() as db:
-            items = {r['id']: dict(checkout=r['name'], launches=[], runs=[], retest=[], distill=[])
+            items = {r['id']: dict(checkout=r['name'], launches=[], runs=[], distill=[])
                      for r in db.execute('SELECT id, name FROM checkouts WHERE removed_at IS NULL ORDER BY name')}
             for row in db.execute("SELECT * FROM launches WHERE status IN ('running','exited','failed') ORDER BY id"):
                 attempts = read_attempts(row) if row['status'] != 'running' else []

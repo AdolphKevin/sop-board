@@ -2,6 +2,9 @@
 
 python3 server.py --port 8100 --db shop.sqlite3 --lib <lib 仓库目录> [--stock-url <库存服务地址>]
 
+每个请求有一个请求编号：响应头 X-Request-Id 带上它，接口的错误响应体写在 request_id，商家订单页显示在页脚；
+商城日志（标准输出）每个请求一行，带同一个编号，开发拿用户看到的编号到日志里查这一次请求。
+
 下单（POST /api/purchases）先经库存服务扣减库存，成功后才生成订单；没有给出库存服务地址或它无法应答时，
 返回 503 与降级提示“库存服务暂不可用，请稍后再试”，不生成订单（库存演示项目的 SOP stock.md 规则 R2）。
 """
@@ -121,10 +124,33 @@ def purchase(db, data, stock):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
+    def log_message(self, format, *args):
+        # 每个请求一行：时间、请求编号、来源、请求行与状态码。
+        print(f'{self.log_date_time_string()} {getattr(self, "request_id", "-")} {self.address_string()} {format % args}', flush=True)
+
+    def parse_request(self):
+        self.request_id = 'req-' + secrets.token_hex(6)
+        return super().parse_request()
+
+    def send_response(self, code, message=None):
+        # 每个响应（含标准库处理的错误）都带同一个请求编号，与日志里的一行对得上。
+        super().send_response(code, message)
+        self.send_header('X-Request-Id', getattr(self, 'request_id', '-'))
+
+    def send_error(self, code, message=None, explain=None):
+        # 标准库的错误（不支持的方法、请求行不合格等）同样回 JSON，正文带请求编号。
+        self.close_connection = True
+        reason = message or self.responses.get(code, ('error',))[0]
+        if self.command == 'HEAD' or code < 200 or code in (204, 304):
+            self.send_response(code, message)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        self.send(code, {'error': reason})
 
     def send(self, status, body, kind='application/json; charset=utf-8', headers=()):
+        if status >= 400 and isinstance(body, dict):
+            body = dict(body, request_id=getattr(self, 'request_id', '-'))
         raw = body if isinstance(body, bytes) else (json.dumps(body, ensure_ascii=False) if not isinstance(body, str) else body).encode()
         self.send_response(status)
         self.send_header('Content-Type', kind)
@@ -166,7 +192,8 @@ class Handler(BaseHTTPRequestHandler):
                               (user,)).fetchall()
             items = ''.join(f'<tr><td>{html.escape(r["id"])}</td><td>{r["paid"]:.2f}</td><td>{html.escape(r["status"] or "未退款")}</td></tr>' for r in rows)
             return self.send(200, f'<!doctype html><html><head><meta charset="utf-8"><title>订单</title></head><body><h1>订单</h1>'
-                             f'<table><thead><tr><th>订单</th><th>实付</th><th>退款状态</th></tr></thead><tbody>{items}</tbody></table></body></html>',
+                             f'<table><thead><tr><th>订单</th><th>实付</th><th>退款状态</th></tr></thead><tbody>{items}</tbody></table>'
+                             f'<footer><small>请求编号 <span id="request-id">{self.request_id}</span></small></footer></body></html>',
                              'text/html; charset=utf-8')
         if path == '/api/refunds':
             order = parse_qs(urlsplit(self.path).query).get('order_id', [''])[-1]

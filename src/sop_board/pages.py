@@ -56,6 +56,8 @@ def tree_page(kind, search, empty):
         <label class="field compact"><span>检出</span><select id="checkout"></select></label>
         <button type="button" class="icon-button" data-sidebar="hide" aria-controls="sidebar" title="隐藏左栏" aria-label="隐藏左栏">«</button>
       </div>
+      <label id="branch-field" class="field compact" hidden title="筛选后状态、计数与历史只用这个分支的结论"><span>分支</span><select id="branch"></select></label>
+      <label id="environment-field" class="field compact" hidden title="筛选后状态、计数与历史只用这个环境的结论"><span>环境</span><select id="environment"></select></label>
       <input id="search" class="search" type="search" placeholder="{search}">
       <div id="filters" class="filters"></div>
       <div class="tree-tools"><button type="button" id="tree-all" class="tree-all" aria-controls="tree" disabled>全部展开</button></div>
@@ -101,14 +103,28 @@ def runs(project, *, local, operator=None):
     return layout(project, '运行记录', body, local=local, active='/runs', page='runs', operator=operator)
 
 
-def report(project, checkout, markdown, evidence, *, local, operator=None):
+def report(project, checkout, markdown, evidence, *, local, operator=None, file=None, active=None, branches=(), environments=()):
+    from urllib.parse import urlencode
+    active = active or {}
     links = ''.join(f'<li><a href="/evidence/{sha}/{quote(path.split("-", 1)[1])}">{escape(path)}</a></li>'
                     for path, sha in evidence)
     zip_hint = '<span class="muted">证据 zip 用命令导出：sop-board report --zip</span>' if local else ''
+    query = dict(checkout=checkout, **({'file': file} if file else {}), **active)
+
+    def select(field, label, everything, names):
+        current = active.get(field, '')
+        options = ''.join(f'<option value="{escape(name)}"{" selected" if name == current else ""}>{escape(name)}</option>'
+                          for name in names)
+        return (f'<label>{label} <select name="{field}" onchange="this.form.submit()">'
+                f'<option value="">{everything}</option>{options}</select></label>')
+    hidden = ''.join(f'<input type="hidden" name="{name}" value="{escape(value)}">'
+                     for name, value in dict(checkout=checkout, **({'file': file} if file else {})).items())
+    picker = (f'<form method="get" class="inline">{hidden}{select("branch", "分支", "全部分支", branches)} '
+              f'{select("environment", "环境", "全部环境", environments)}</form>')
     body = f'''
 <section class="page">
   {page_head('报告', f'检出 {escape(checkout)} 的场景状态、证据、独立性与人工复测。')}
-  <div class="toolbar"><a class="button primary" href="?checkout={quote(checkout)}&download=1">下载 Markdown</a>{zip_hint}</div>
+  <div class="toolbar"><a class="button primary" href="?{escape(urlencode(dict(query, download=1)))}">下载 Markdown</a>{picker}{zip_hint}</div>
   <div class="card"><pre class="report">{escape(markdown)}</pre></div>
   <div class="card"><h2>所引证据</h2><ul class="links">{links or '<li class="muted">无</li>'}</ul></div>
 </section>'''
@@ -169,7 +185,7 @@ def inbox(project, items, questions, *, local, operator=None):
                       f'<label class="field"><span>答复</span><textarea name="answer" rows="3" required></textarea></label>'
                       f'{signer_line()}<div class="form-actions"><button class="primary" type="submit">提交答复</button>'
                       f'<span class="message"></span></div></form>')
-        pending = '' if q['answer'] else '<span class="pill retest">待答复</span>'
+        pending = '' if q['answer'] else '<span class="pill warn">待答复</span>'
         cards.append(f'<article class="question"><header><span class="mono">#{q["id"]}</span>'
                      f'<span class="chip">关于 {escape(q["about"])}</span>{pending}'
                      f'<span class="muted">提问人 {escape(q["asked_by"])}</span></header>'
@@ -207,7 +223,7 @@ def atlas(project, checkout, entries, *, local, operator=None):
         rows = []
         for page in item['document']['pages']:
             controls = '、'.join(escape(next((t['text'] for t in c['name']), c['id'])) for c in page.get('controls', [])[:12])
-            mark = f' <span class="pill retest">已过期：{escape("、".join(stale[page["id"]]))}</span>' if page['id'] in stale else ''
+            mark = f' <span class="pill warn">已过期：{escape("、".join(stale[page["id"]]))}</span>' if page['id'] in stale else ''
             title = ' / '.join(t['text'] for t in page.get('title', [])) or page['id']
             rows.append(f'<tr><td class="mono">{escape(page["id"])}</td><td>{escape(title)}{mark}</td>'
                         f'<td class="mono">{escape(page.get("route") or "")}</td><td>{controls}</td></tr>')

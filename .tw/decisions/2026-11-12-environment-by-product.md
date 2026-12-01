@@ -1,7 +1,7 @@
 ---
 title: "声明了 adapter 的环境按服务上报状态，部分就绪即可执行，故障场景在运行中经 env stop|start 模拟"
 scope: ["self:src/sop_board/envs.py", "self:src/sop_board/runs.py", "self:src/sop_board/config.py", "self:src/sop_board/prompts/**", "self:examples/demo-shop/**"]
-source: ["使用者决定（2026-11-12，原已定决策 22，同日经审查修订）", "使用者决定（2026-12-01，已定决策 33）", "self:docs/sop/environment.yaml", "self:docs/sop/run.yaml"]
+source: ["使用者决定（2026-11-12，原已定决策 22，同日经审查修订）", "使用者决定（2026-12-01，已定决策 33）", "self:docs/sop/local-environment.yaml", "self:docs/sop/acceptance.yaml"]
 status: "accepted"
 tags: ["已定决策 22", "环境", "adapter", "服务", "部分就绪", "adapter.services", "服务状态", "故障模拟", "env stop", "env start", "依赖故障", "降级", "自动恢复", "未执行", "受阻", "本机未搭建", "异常退出", "库存演示项目"]
 related: ["rules/adapter-services-contract.md", "rules/not-executed-vs-blocked.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-11-13-one-environment-per-machine.md"]

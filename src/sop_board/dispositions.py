@@ -30,7 +30,7 @@ def change(context, keys, *, clear=False, kind=None, reason=None):
         if not isinstance(reason, str) or not reason.strip() or '\x00' in reason:
             reject(422, 'disposition-invalid', 'reason', '须给出非空的处置原因')
         reason = reason.strip()
-    found, _, derived = scene_board(context)
+    found, derived = scene_board(context)
     branch = derived['book'].viewer.branch
     if branch is None:
         reject(409, 'disposition-branch-required', 'branch', '当前检出未在分支上，无法更改处置')

@@ -1,10 +1,10 @@
 """数据库：本机状态库、业务记录库、跨进程操作锁与按内容寻址的证据存储。
 
 两组表：
-- 本机状态始终在项目数据目录的 board.sqlite3：检出、运行与修复的本机部分、启动、环境、浏览器、租约、身份计数、配方留痕、服务停启。
+- 本机状态始终在项目数据目录的 board.sqlite3：检出、运行与编写工作的本机部分、启动、环境、浏览器、租约、身份计数、配方留痕、服务停启。
 - 业务记录在业务记录库：config.yaml 写了 shared_database 时是共享的 PostgreSQL，否则是同一个 board.sqlite3。
   两种库同一套表与 SQL（占位符写 ?，取新行编号用 RETURNING，去重用 ON CONFLICT），只有连接、事务和加锁按库分开写。
-  结果、标注、守护运行、修复关闭（以及运行记录）共用 counters 表里的一串递增序号，状态推导只比较序号。
+  结果、标注（以及运行记录）共用 counters 表里的一串递增序号，状态推导只比较序号。
 证据文件不在数据库里：按 sha256 存放在数据根目录（项目数据目录的上一级）的 evidence/，不随项目数据目录重建而丢失。
 """
 from contextlib import closing, contextmanager
@@ -22,7 +22,7 @@ import uuid
 
 from .errors import APIError
 
-VERSION = 10         # 业务记录表（共享库与本机库里的业务记录）的格式
+VERSION = 11         # 业务记录表（共享库与本机库里的业务记录）的格式
 LOCAL_VERSION = 8    # 本机状态库（board.sqlite3 的 user_version）的格式，与业务记录的格式分开
 LOCAL_PRODUCT = 'local'
 RECORDS_LOCK = 7210021
@@ -59,9 +59,9 @@ CREATE TABLE notes(
 """
 
 DEFINITIONS_DDL = """
-CREATE TABLE definitions(
+CREATE TABLE {table}(
   product TEXT NOT NULL REFERENCES products(id),
-  kind TEXT NOT NULL CHECK (kind IN ('entry', 'service', 'recipe')),
+  kind TEXT NOT NULL CHECK (kind IN ({kinds})),
   name TEXT NOT NULL,
   body TEXT NOT NULL,
   machine TEXT,
@@ -69,6 +69,34 @@ CREATE TABLE definitions(
   updated_at TEXT NOT NULL,
   PRIMARY KEY (product, kind, name))
 """
+DEFINITION_KINDS_10 = "'entry', 'service', 'recipe'"
+DEFINITION_KINDS = "'entry', 'service', 'recipe', 'environment'"
+
+# 运行摘要（work.result 与本机 local_work.result）里不再使用的字段：格式 11 升级从业务摘要与本机摘要里去掉。
+OBSOLETE_SUMMARY_FIELDS = ('product_changed', 'allowed_open_fix')
+
+
+def rename_rebuilt_constraints(db):
+    """PostgreSQL 按建表时的表名（definitions_11）给重建的产品定义表起约束名；改回新建库的名字，之后的升级按名称找得到。
+    SQLite 的约束没有名字，不用改。"""
+    if db.dialect != 'postgres':
+        return
+    for row in db.all("SELECT conname FROM pg_constraint WHERE conrelid = 'definitions'::regclass"):
+        name = row['conname']
+        if name.startswith('definitions_11_'):
+            db.execute(f'ALTER TABLE definitions RENAME CONSTRAINT "{name}" TO "definitions_{name[len("definitions_11_"):]}"')
+
+
+def drop_obsolete_summary_fields(db):
+    """格式 11 升级的最后一步：逐条去掉运行业务摘要里不再使用的字段，其余原样写回。"""
+    rows = db.execute("SELECT id, result FROM work WHERE result IS NOT NULL").fetchall()
+    for row in rows:
+        summary = loads(row['result'])
+        if isinstance(summary, dict) and any(field in summary for field in OBSOLETE_SUMMARY_FIELDS):
+            for field in OBSOLETE_SUMMARY_FIELDS:
+                summary.pop(field, None)
+            db.execute('UPDATE work SET result=? WHERE id=?', (dumps(summary), row['id']))
+
 
 UPGRADES = {
     7: ('创建处置表并更新业务记录格式', (DISPOSITIONS_DDL,)),
@@ -79,9 +107,37 @@ UPGRADES = {
     )),
     9: ('创建产品备注与产品定义表，结果增加保留意见与前置缺口', (
         NOTES_DDL,
-        DEFINITIONS_DDL,
+        DEFINITIONS_DDL.format(table='definitions', kinds=DEFINITION_KINDS_10),
         'ALTER TABLE results ADD COLUMN reservation TEXT',
         'ALTER TABLE results ADD COLUMN gap TEXT',
+    )),
+    # 格式 11 只在这一处定义：结论只记事实，修复交给项目自己的流程，守护只记索引；结果与运行记下环境（已定决策 33）。
+    # 决策 33 之前只有 adapter 拉起的本机环境，已有的 Agent 结果与运行记为“本机”；复核了 Agent 结果的人工标注随所复核的结果
+    # （与现行“标注缺省取所复核结果的环境”同一条规则），没有关联结果的人工标注不记环境。
+    # SQLite 不能改 CHECK 约束，产品定义表用两种库都能执行的同一组语句重建，另可记环境。
+    10: ('删除修复、守护运行、漏检与沉淀登记以及结果与运行上的快照列；结果与运行记下环境，已有的 Agent 结果与运行记为“本机”', (
+        'DROP TABLE guard_misses',
+        'DROP TABLE guard_runs',
+        'DROP TABLE distillations',
+        'DROP TABLE fixes',
+        'ALTER TABLE results DROP COLUMN product_digest',
+        'ALTER TABLE results DROP COLUMN product_changed',
+        'ALTER TABLE work DROP COLUMN snapshot',
+        'ALTER TABLE work DROP COLUMN product_digest',
+        'ALTER TABLE work DROP COLUMN fix',
+        'ALTER TABLE results ADD COLUMN environment TEXT',
+        'ALTER TABLE work ADD COLUMN environment TEXT',
+        "UPDATE results SET environment = '本机' WHERE kind = 'agent'",
+        "UPDATE work SET environment = '本机' WHERE kind = 'run'",
+        "UPDATE results SET environment = (SELECT reviewed.environment FROM results reviewed WHERE reviewed.id = results.of_result) "
+        "WHERE kind = 'manual' AND of_result IS NOT NULL",
+        DEFINITIONS_DDL.format(table='definitions_11', kinds=DEFINITION_KINDS),
+        'INSERT INTO definitions_11(product, kind, name, body, machine, updated_by, updated_at) '
+        'SELECT product, kind, name, body, machine, updated_by, updated_at FROM definitions',
+        'DROP TABLE definitions',
+        'ALTER TABLE definitions_11 RENAME TO definitions',
+        rename_rebuilt_constraints,
+        drop_obsolete_summary_fields,
     )),
 }
 
@@ -100,18 +156,15 @@ CREATE TABLE IF NOT EXISTS checkouts(
 
 CREATE TABLE IF NOT EXISTS local_work(
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL CHECK(kind IN ('run','fix','distill','merge','author','draft','atlas')),
+  kind TEXT NOT NULL CHECK(kind IN ('run','distill','merge','author','draft','atlas')),
   checkout INTEGER NOT NULL REFERENCES checkouts(id),
   status TEXT NOT NULL CHECK(status IN ('prepared','submitted','abandoned')),
   session TEXT,
   operator TEXT NOT NULL,
   implementer TEXT,
-  fix INTEGER,
   launch INTEGER,
   dir TEXT NOT NULL,
   scope TEXT NOT NULL DEFAULT '[]',
-  snapshot TEXT NOT NULL DEFAULT '{}',
-  product_digest TEXT,
   branch TEXT,
   result TEXT,
   record INTEGER,
@@ -120,16 +173,6 @@ CREATE TABLE IF NOT EXISTS local_work(
 -- 同一检出可以有多个 prepared 的运行（按身份分开）；沉淀仍只能有一个。
 CREATE UNIQUE INDEX IF NOT EXISTS local_work_one_distill ON local_work(checkout)
   WHERE status='prepared' AND kind='distill';
-
-CREATE TABLE IF NOT EXISTS local_fixes(
-  fix INTEGER PRIMARY KEY,
-  product TEXT NOT NULL,
-  checkout INTEGER NOT NULL REFERENCES checkouts(id),
-  dir TEXT NOT NULL,
-  base_files TEXT NOT NULL,
-  changes TEXT,
-  verified_work INTEGER,
-  verified_files TEXT);
 
 CREATE TABLE IF NOT EXISTS launches(
   id INTEGER PRIMARY KEY,
@@ -242,19 +285,17 @@ CREATE TABLE IF NOT EXISTS work(
   origin TEXT NOT NULL,
   local_id BIGINT NOT NULL,
   seq BIGINT,
-  kind TEXT NOT NULL CHECK(kind IN ('run','fix','distill','merge','author','draft','atlas')),
+  kind TEXT NOT NULL CHECK(kind IN ('run','distill','merge','author','draft','atlas')),
   checkout TEXT NOT NULL,
   branch TEXT,
+  environment TEXT,
   session TEXT,
   operator TEXT NOT NULL,
   implementer TEXT,
   implemented_by TEXT,
   independence TEXT,
-  fix BIGINT,
   launch BIGINT,
   scope TEXT NOT NULL DEFAULT '[]',
-  snapshot TEXT NOT NULL DEFAULT '{}',
-  product_digest TEXT,
   result TEXT,
   services TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
@@ -270,11 +311,10 @@ CREATE TABLE IF NOT EXISTS results(
   machine TEXT NOT NULL,
   checkout TEXT NOT NULL,
   branch TEXT,
+  environment TEXT,
   file TEXT NOT NULL,
   scenario TEXT NOT NULL,
   fingerprint TEXT NOT NULL,
-  product_digest TEXT,
-  product_changed TEXT NOT NULL DEFAULT '[]',
   kind TEXT NOT NULL CHECK(kind IN ('agent','manual')),
   status TEXT NOT NULL CHECK(status IN ('pass','fail','blocked','skip','changed')),
   actual TEXT,
@@ -310,68 +350,6 @@ CREATE TABLE IF NOT EXISTS result_evidence(
   name TEXT NOT NULL,
   sha256 TEXT NOT NULL,
   PRIMARY KEY(result, ordinal));
-
-CREATE TABLE IF NOT EXISTS guard_runs(
-  id {id},
-  product TEXT NOT NULL REFERENCES products(id),
-  seq BIGINT NOT NULL,
-  machine TEXT NOT NULL,
-  checkout TEXT NOT NULL,
-  branch TEXT,
-  file TEXT NOT NULL,
-  scenario TEXT NOT NULL,
-  fingerprint TEXT NOT NULL,
-  product_digest TEXT NOT NULL,
-  tests_digest TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('pass','fail')),
-  reason TEXT,
-  output TEXT NOT NULL DEFAULT '[]',
-  operator TEXT NOT NULL,
-  ran_at TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS guard_runs_lookup ON guard_runs(product, file, scenario, fingerprint);
-CREATE TABLE IF NOT EXISTS guard_misses(
-  id {id},
-  product TEXT NOT NULL REFERENCES products(id),
-  file TEXT NOT NULL,
-  scenario TEXT NOT NULL,
-  fingerprint TEXT NOT NULL,
-  tests_digest TEXT NOT NULL,
-  result BIGINT REFERENCES results(id),
-  machine TEXT,
-  checkout TEXT,
-  recorded_at TEXT NOT NULL,
-  UNIQUE(product, file, scenario, fingerprint, tests_digest));
-CREATE TABLE IF NOT EXISTS distillations(
-  id {id},
-  product TEXT NOT NULL REFERENCES products(id),
-  work BIGINT REFERENCES work(id),
-  file TEXT NOT NULL,
-  scenario TEXT NOT NULL,
-  fingerprint TEXT NOT NULL,
-  tests_digest TEXT NOT NULL,
-  distilled_by TEXT NOT NULL,
-  machine TEXT NOT NULL,
-  checkout TEXT NOT NULL,
-  branch TEXT,
-  registered_at TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS distillations_lookup ON distillations(product, file, scenario, fingerprint);
-
-CREATE TABLE IF NOT EXISTS fixes(
-  id {id},
-  product TEXT NOT NULL REFERENCES products(id),
-  machine TEXT NOT NULL,
-  checkout TEXT NOT NULL,
-  branch TEXT,
-  session TEXT NOT NULL,
-  operator TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('open','submitted','verified','closed','abandoned')),
-  problems TEXT NOT NULL,
-  answer TEXT,
-  seq BIGINT,
-  close TEXT,
-  created_at TEXT NOT NULL,
-  ended_at TEXT);
-CREATE UNIQUE INDEX IF NOT EXISTS fixes_one_open ON fixes(product, machine, checkout) WHERE status='open';
 
 CREATE TABLE IF NOT EXISTS inbox(
   id {id},
@@ -440,11 +418,10 @@ CREATE TABLE IF NOT EXISTS attention(
   resolved_at TEXT,
   note TEXT,
   hold TEXT)
-""" + ';' + DISPOSITIONS_DDL + ';' + NOTES_DDL + ';' + DEFINITIONS_DDL
+""" + ';' + DISPOSITIONS_DDL + ';' + NOTES_DDL + ';' + DEFINITIONS_DDL.format(table='definitions', kinds=DEFINITION_KINDS)
 
 # 业务记录库中按产品区分的表（导入、核对与行数统计用）。
-RECORD_TABLES = ('products', 'machines', 'work', 'results', 'evidence', 'result_evidence', 'guard_runs', 'guard_misses',
-                 'distillations', 'fixes', 'inbox', 'questions', 'annotations', 'draft_approvals', 'attention', 'dispositions',
+RECORD_TABLES = ('products', 'machines', 'work', 'results', 'evidence', 'result_evidence', 'inbox', 'questions', 'annotations', 'draft_approvals', 'attention', 'dispositions',
                  'notes', 'definitions', 'counters', 'meta')
 ID_COLUMN = {'sqlite': 'INTEGER PRIMARY KEY', 'postgres': 'BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY'}
 
@@ -576,7 +553,7 @@ class DB:
         return None if row is None else row['id']
 
     def next_seq(self):
-        """业务记录库的统一递增序号：结果、标注、守护运行、修复关闭与运行记录共用。行锁使序号顺序与提交顺序一致。"""
+        """业务记录库的统一递增序号：结果、标注与运行记录共用。行锁使序号顺序与提交顺序一致。"""
         return self.value("UPDATE counters SET value=value+1 WHERE name='seq' RETURNING value")
 
     def lock_sequence(self):
@@ -675,8 +652,47 @@ def require_shared_config(project):
     return project.shared
 
 
+def tidy_local_state(connection, *, dry_run):
+    """升级的本机步骤：整理执行命令的这台机器上、所选项目的本机状态（本机状态格式仍为 8），幂等。
+    - 本机运行摘要里没有环境的（升级前准备的运行）记为“本机”，并去掉不再使用的摘要字段；
+    - 准备范围里没有指纹的进行中沉淀（升级前准备的）标为放弃：测试文件与 guard.json 原样保留，重新 distill prepare 后提交；
+    - 删掉不再使用的 local_fixes 表，以及 local_work 上不再使用的 fix、snapshot、product_digest 列。
+    预演只列出计划，不改动。"""
+    runs, distills = [], []
+    for row in connection.execute("SELECT id, kind, status, scope, result FROM local_work WHERE kind IN ('run', 'distill')").fetchall():
+        if row['kind'] == 'run':
+            summary = loads(row['result'], {}) if row['result'] else {}
+            if not isinstance(summary, dict):
+                summary = {}
+            if 'environment' in summary and not any(field in summary for field in OBSOLETE_SUMMARY_FIELDS):
+                continue
+            summary.setdefault('environment', '本机')
+            for field in OBSOLETE_SUMMARY_FIELDS:
+                summary.pop(field, None)
+            runs.append(row['id'])
+            if not dry_run:
+                connection.execute('UPDATE local_work SET result=? WHERE id=?', (dumps(summary), row['id']))
+        elif row['status'] == 'prepared' and any(
+                not isinstance(item, dict) or 'fingerprint' not in item for item in loads(row['scope'], [])):
+            distills.append(row['id'])
+            if not dry_run:
+                connection.execute("UPDATE local_work SET status='abandoned', ended_at=? WHERE id=?", (now(), row['id']))
+    dropped = [row['name'] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='local_fixes'").fetchall()]
+    columns = [row['name'] for row in connection.execute('PRAGMA table_info(local_work)').fetchall()
+               if row['name'] in ('fix', 'snapshot', 'product_digest')]
+    if not dry_run:
+        for name in dropped:
+            connection.execute(f'DROP TABLE {name}')
+        for name in columns:
+            connection.execute(f'ALTER TABLE local_work DROP COLUMN {name}')
+    notes = [f"放弃了升级前准备的沉淀 #{work}（测试文件与 guard.json 原样保留）：重新 sop-board distill prepare 后提交"
+             for work in distills]
+    return dict(runs=runs, abandoned_distills=distills, dropped_tables=dropped, dropped_columns=columns, notes=notes)
+
+
 def upgrade_records(project, *, dry_run=False):
-    """显式升级选定的业务库，串行执行并在取锁后读取版本。"""
+    """显式升级选定的业务库，串行执行并在取锁后读取版本；再整理这台机器上本项目的本机状态（tidy_local_state）。"""
     shared = require_shared_config(project)
     path = project.data / 'board.sqlite3'
 
@@ -693,7 +709,10 @@ def upgrade_records(project, *, dry_run=False):
         if not dry_run:
             for version, ddl in statements:
                 for statement in ddl:
-                    db.execute(statement.replace('{id}', ID_COLUMN[db.dialect]))
+                    if callable(statement):
+                        statement(db)
+                    else:
+                        db.execute(statement.replace('{id}', ID_COLUMN[db.dialect]))
                 db.execute("UPDATE meta SET value=? WHERE key='format'", (str(version),))
         return dict(ok=True, database='postgresql' if shared else 'sqlite', current_version=current,
                     target_version=target, dry_run=dry_run, steps=steps)
@@ -706,20 +725,31 @@ def upgrade_records(project, *, dry_run=False):
         try:
             with pg_connect(shared) as connection:
                 if dry_run:
-                    return upgrade(DB(connection, 'postgres', shared), pg_version(connection))
-                with connection.transaction():
-                    connection.execute(f'SELECT pg_advisory_xact_lock({RECORDS_LOCK})')
-                    return upgrade(DB(connection, 'postgres', shared), pg_version(connection))
+                    result = upgrade(DB(connection, 'postgres', shared), pg_version(connection))
+                else:
+                    with connection.transaction():
+                        connection.execute(f'SELECT pg_advisory_xact_lock({RECORDS_LOCK})')
+                        result = upgrade(DB(connection, 'postgres', shared), pg_version(connection))
         except psycopg.OperationalError as error:
             if not error.sqlstate or error.sqlstate.startswith('08'):
                 raise unreachable(shared, error) from error
             raise
+        # 共享库已是当前格式时本机步骤照常执行：共用这个库的每台机器各运行一次，整理自己的本机状态。
+        result['local'] = None
+        if path.exists():
+            with closing(sqlite_connect(path, mode='ro' if dry_run else 'rw')) as local, local:
+                local.execute('BEGIN' if dry_run else 'BEGIN IMMEDIATE')
+                check_local_version(local, path)
+                result['local'] = tidy_local_state(local, dry_run=dry_run)
+        return result
     if not path.exists():
         raise version_error(None, project, shared=False)
     with closing(sqlite_connect(path, mode='ro' if dry_run else 'rw')) as connection, connection:
         connection.execute('BEGIN' if dry_run else 'BEGIN IMMEDIATE')
         check_local_version(connection, path)
-        return upgrade(DB(connection, 'sqlite'), sqlite_version(connection))
+        result = upgrade(DB(connection, 'sqlite'), sqlite_version(connection))
+        result['local'] = tidy_local_state(connection, dry_run=dry_run)
+        return result
 
 
 def create_records(db, *, created_by):
@@ -962,14 +992,16 @@ class Store:
     def evidence_path(self, sha):
         return self.evidence_root() / sha[:2] / sha
 
-    def put_evidence(self, raw, name=''):
-        """把证据文件按内容存进本机证据目录（幂等，原子写入）；返回 sha256。"""
+    def put_evidence(self, raw, name='', also=()):
+        """把证据文件按内容存进本机证据目录（幂等，原子写入）；返回保存的字节的 sha256。
+        文本证据（含压缩包里的文本）先按项目的遮蔽清单（加上运行绑定的来源变量 also）遮蔽凭据取值与已保存的共享库密码，
+        图片与视频保持原字节。"""
         from .redaction import response_bytes
         from .evidence_types import content_type
         kind = content_type(name) if name else 'application/octet-stream'
         if raw.startswith(b'PK\x03\x04'):
             kind = 'application/zip'
-        raw = response_bytes(raw, kind, (), local=True)
+        raw = response_bytes(raw, kind, sorted(self.project.credential_names(also)), local=True)
         sha = hashlib.sha256(raw).hexdigest()
         path = self.evidence_path(sha)
         if not path.exists():

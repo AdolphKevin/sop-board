@@ -7,8 +7,8 @@ entries:
     probe: [python3, probe.py, api]
     probe_timeout: 10
     operate: "按 app 仓库 docs/operations/verification.md 第 2 节 api 入口，用 curl 调用 APP_URL 下的接口"
-    observe: ["按同手册第 3 节核对响应与演示 SQLite 中的退款记录"]
-    evidence: ["请求与完整响应原文", "只读 SQLite 查询与输出"]
+    observe: ["按同手册第 3 节核对接口返回的状态码与响应正文"]
+    evidence: ["原样响应（curl -i：状态行、响应头与正文）"]
     isolation: "按同手册第 4 节：订单编号带运行编号前缀，只清理本轮创建的数据"
   web:
     surface: web
@@ -16,21 +16,28 @@ entries:
     probe: [python3, probe.py, web]
     probe_timeout: 10
     operate: "按同手册第 2 节 web 入口，经看板浏览器（身份 merchant 或 merchant2）打开 WEB_URL"
-    observe: ["按同手册第 3 节核对页面显示与 SQLite 数据"]
-    evidence: ["截图", "页面文本"]
+    observe: ["按同手册第 3 节核对页面上显示的内容"]
+    evidence: ["截图"]
     isolation: "按同手册第 4 节"
     credential_env: [DEMO_MERCHANT_PASSWORD, DEMO_MERCHANT2_PASSWORD]
     # 每个身份是 ego 里一份资料上的任务空间；资料由人在 ego 窗口里建立，名称照此填写。
     identities: [{id: merchant, label: 商家, profile: sop-demo-merchant, limits: {logins_per_day: 2, codes_per_day: 2}},
                  {id: merchant2, label: 第二个商家账号, profile: sop-demo-merchant2, limits: {logins_per_day: 2, codes_per_day: 2}}]
     atlas: {repos: [app], languages: [zh], path: app:atlas}
-adapter:
-  env: [python3, env.py]
-  ports: [28080]
-  port_step: 100
-  worktree: [python3, worktree.py, create]
-  cleanup: [python3, worktree.py, cleanup]
-  ready_timeout: 60
+# 环境：“本机”由看板按检出拉起（adapter）；test 是测试者在终端启动的演示测试环境，看板只用它的入口地址、不启停它。
+environments:
+  本机:
+    about: 看板按检出拉起的演示商城
+    adapter:
+      env: [python3, env.py]
+      ports: [28080]
+      port_step: 100
+      worktree: [python3, worktree.py, create]
+      cleanup: [python3, worktree.py, cleanup]
+      ready_timeout: 60
+  test:
+    about: 演示测试环境：测试者用 test_env.py 在终端启动，商城 28480，已修好预埋缺陷
+    addresses: {APP_URL: "http://127.0.0.1:28480", WEB_URL: "http://127.0.0.1:28480"}
 snapshot_exclude: {app: [docs/, tests/, atlas/]}
 agents: {default: {runner: claude}}
 fixtures:

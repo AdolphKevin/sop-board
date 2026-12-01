@@ -1,4 +1,7 @@
-"""按检出运行 adapter.env（守护进程侧）：端口偏移、跨项目端口租约、就绪等待、进程组清理与各服务的状态和停启。
+"""按检出运行环境“本机”的 adapter.env（守护进程侧）：端口偏移、跨项目端口租约、就绪等待、进程组清理与各服务的状态和停启。
+
+只有名为“本机”的环境声明 adapter，由看板拉起；其他环境看板不启停，这里也不管。没有声明“本机”的项目调用这些操作时返回 env-no-local。
+选了别的环境的运行不占用本机环境，停启服务被拒（env-not-local）。
 
 适配契约：adapter.env 在前台运行，就绪时输出一行 `sop-board: ready`，可在同一行后附 JSON 对象
 给出本检出的入口地址等变量（如 `sop-board: ready {"APP_URL": "http://127.0.0.1:8100"}`）。输入变量：
@@ -87,8 +90,16 @@ def not_running(services):
                  **({'log': s['log']} if s.get('log') else {})) for s in services if s['state'] != 'running']
 
 
+def local_runs(db, checkout_id=None):
+    """选了环境“本机”的 prepared 运行（本机状态库的行，按编号）。"""
+    from .config import LOCAL
+    sql = "SELECT * FROM local_work WHERE kind='run' AND status='prepared'" + (' AND checkout=?' if checkout_id is not None else '')
+    rows = db.execute(sql + ' ORDER BY id', (checkout_id,) if checkout_id is not None else ()).fetchall()
+    return [row for row in rows if json.loads(row['result'] or '{}').get('environment') == LOCAL]
+
+
 def missing_addresses(project, address_env):
-    """ready 输出里缺少的入口地址变量：入口名 → 变量名。"""
+    """ready 输出（或声明的环境地址）里缺少的入口地址变量：入口名 → 变量名。"""
     return {name: entry['address_env'] for name, entry in project.entries.items()
             if isinstance(entry, dict) and entry.get('address_env') and entry['address_env'] not in address_env}
 
@@ -285,7 +296,7 @@ class Environment:
             self.process = process
             self.manager.record(checkout, 'starting', pid=process.pid, ports=ports, log=self.log, digest=digest)
             ready = threading.Event()
-            secrets = [os.environ[n] for n in names(project.entries) if os.environ.get(n)]
+            secrets = [os.environ[n] for n in project.credential_names() if os.environ.get(n)]
 
             def read():
                 redactor = StreamRedactor(secrets)
@@ -386,7 +397,7 @@ class Manager:
 
     def snapshot_digest(self, checkout):
         from .guards import test_exclusions_for
-        return gitops.snapshot(checkout.paths, self.project.exclusions(test_exclusions_for(self.project, checkout)))['product_digest']
+        return gitops.product_digest(checkout.paths, self.project.exclusions(test_exclusions_for(self.project, checkout)))
 
     def busy_owner(self, checkout):
         """port_step 为 0 时其他检出的环境占用同一组端口。"""
@@ -399,16 +410,16 @@ class Manager:
         return None
 
     def up(self, checkout, *, restart_on_change=True):
-        """确保检出的环境就绪；产品快照与启动时不同则重启。返回状态。"""
+        """确保检出的本机环境就绪；产品快照与启动时不同则重启。返回状态。"""
         self.project.reload()
         self.project.require()
-        if not self.project.adapter.get('env'):
-            raise ValueError('项目没有声明 adapter.env')
+        self.project.require_local('env up')
         with self.lock(checkout):
             owner = self.busy_owner(checkout)
             if owner is not None:
                 with self.store.local() as db:
-                    run = db.execute("SELECT id FROM local_work WHERE checkout=? AND kind='run' AND status='prepared'", (owner.id,)).fetchone()
+                    runs_ = local_runs(db, owner.id)
+                run = runs_[0] if runs_ else None
                 using = f'（运行 #{run["id"]} 正在使用）' if run else ''
                 raise EnvBusy(f'各检出共用端口（port_step 为 0），检出 {owner.name} 的环境正在运行{using}；'
                               f'先运行 sop-board env down --checkout {owner.name}',
@@ -423,6 +434,7 @@ class Manager:
             return self.status(checkout)
 
     def down(self, checkout):
+        self.project.require_local('env down')
         with self.lock(checkout):
             environment = self.environment(checkout)
             environment.stop()
@@ -445,13 +457,14 @@ class Manager:
         result['services'] = self.services(checkout, alive=alive and result['state'] == 'ready')
         result['not_running'] = not_running(result['services'])
         result['missing_address_env'] = missing_addresses(self.project, result['address_env']) if alive else {}
+        result['name'] = self.project.local['name'] if self.project.local else None
         return result
 
     def services(self, checkout, *, alive):
         """声明的服务及其状态（按声明顺序）；环境没有运行时都是 down。异常退出附日志末尾（按凭据取值脱敏）。"""
         declared = self.project.adapter.get('services') or {}
         directory = services_dir(self.project, checkout)
-        secrets = [os.environ[n] for n in names(self.project.entries) if os.environ.get(n)]
+        secrets = [os.environ[n] for n in self.project.credential_names() if os.environ.get(n)]
         result = []
         for name, spec in declared.items():
             info = read_state(directory, name) if alive else dict(state='down')
@@ -471,11 +484,14 @@ class Manager:
     def service_run(self, checkout, run_id):
         """停启记进哪个运行：--run，其次 SOP_BOARD_RUN（CLI 传入）；本检出只有一个 prepared 运行时就是它。
 
-        这套环境上还有别的（已准备好的）运行时返回 env-shared：停服务会影响它们。"""
+        运行选的不是环境“本机”时返回 env-not-local：看板不能停启那个环境的服务。
+        这套本机环境上还有别的（已准备好的）运行时返回 env-shared：停服务会影响它们。"""
+        from .config import LOCAL
         with self.store.local() as db:
-            rows = db.execute("SELECT id, dir FROM local_work WHERE checkout=? AND kind='run' AND status='prepared' ORDER BY id",
+            rows = db.execute("SELECT id, dir, result FROM local_work WHERE checkout=? AND kind='run' AND status='prepared' ORDER BY id",
                               (checkout.id,)).fetchall()
         prepared = [r['id'] for r in rows]
+        chosen = {r['id']: json.loads(r['result'] or '{}').get('environment') for r in rows}
         if run_id is None:
             if not prepared:
                 raise APIError(409, 'run-required', [dict(field='run', problem=(
@@ -488,7 +504,12 @@ class Manager:
             run_id = prepared[0]
         elif run_id not in prepared:
             raise APIError(409, 'run-required', [dict(field='run', problem=f'运行 #{run_id} 不是检出 {checkout.name} 上 prepared 的运行')])
-        others = [r['id'] for r in rows if r['dir'] and r['id'] != run_id]
+        if chosen[run_id] != LOCAL:
+            raise APIError(409, 'env-not-local', [dict(field='environment', problem=(
+                f'运行 #{run_id} 选的是环境 {chosen[run_id]}：所选环境 {chosen[run_id]} 不能停启服务，只有环境“{LOCAL}”能停启。'
+                f'场景起点要求某个依赖故障时记未执行（cause: environment），finding 写“所选环境 {chosen[run_id]} 不能停启服务”'))],
+                run=run_id, environment=chosen[run_id])
+        others = [r['id'] for r in rows if r['dir'] and r['id'] != run_id and chosen[r['id']] == LOCAL]
         if others:
             raise APIError(409, 'env-shared', [dict(field='run', problem=(
                 f"这套环境上还有别的运行（{'、'.join(f'#{r}' for r in others)}）：停启服务会影响它们，等它们提交或放弃之后再停启"))],
@@ -514,17 +535,20 @@ class Manager:
     def service(self, checkout, name, action, *, operator, run=None):
         """env stop|start <服务>：写或删请求文件，等状态变为目标值才返回；超时撤回停止请求并返回 service-timeout。"""
         self.project.reload()
+        self.project.require_local(f'env {action}')
+        # 先核对运行所选的环境（别的环境返回 env-not-local），再核对服务名与可停属性。
+        run = dict(id=self.service_run(checkout, run))
         declared = self.project.adapter.get('services') or {}
         if not declared:
             raise APIError(409, 'service-not-declared', [dict(field='service', problem=(
-                '项目没有在 config.yaml 的 adapter.services 声明服务，不能停启单个服务；运行之外要恢复环境，用 sop-board env restart'))])
+                '环境“本机”没有在 config.yaml 的 environments.本机.adapter.services 声明服务，不能停启单个服务；'
+                '运行之外要恢复环境，用 sop-board env restart'))])
         if name not in declared:
             raise APIError(409, 'service-unknown', [dict(field='service', problem=(
-                f'服务 {name} 不在 adapter.services 中；已声明的服务：' + '、'.join(declared)))])
+                f'服务 {name} 不在环境“本机”的 adapter.services 中；已声明的服务：' + '、'.join(declared)))], services=list(declared))
         if not declared[name]['stoppable']:
             raise APIError(409, 'service-not-stoppable', [dict(field='service', problem=(
                 f"服务 {name}（{declared[name]['about']}）没有声明为可停（stoppable: true），不能用 env stop|start 停启"))])
-        run = dict(id=self.service_run(checkout, run))
         about = declared[name]['about']
         timeout = self.project.adapter.get('service_timeout', 60)
         with self.lock(checkout):

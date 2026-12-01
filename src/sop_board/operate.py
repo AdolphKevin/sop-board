@@ -5,7 +5,6 @@
 每次调用记进运行目录的 steps.jsonl（脚本原文脱敏），页面结构与截图存为 steps/<n>.txt、steps/<n>.png。
 """
 import json
-import os
 from pathlib import Path
 import threading
 
@@ -54,8 +53,10 @@ class Driver:
         if row is None or row['holder'] != holder:
             reject(409, 'browser-not-held', 'identity', f'运行 #{run_id} 没有持有身份 {identity} 的浏览器')
         manager = self.app.browsers
-        secrets = [os.environ[name] for name in redaction.names(self.app.project.entries) if os.environ.get(name)]
+        # 页面结构、返回文字、日志、地址与标题在落盘和返回之前都按遮蔽清单（加上运行绑定的来源变量）遮蔽凭据取值。
+        secrets = self.app.project.credential_values(also=runs.bound_sources(work))
         hide = lambda text: redaction.redact(text.encode(), secrets).decode()
+        hide_value = lambda value: json.loads(redaction.redact(json.dumps(value, ensure_ascii=False).encode(), secrets))
         with manager.lock(identity):
             scenarios = [item['scenario'] for item in progress.in_progress(progress.read(work))]
             with self.lock(('record', run_id)):
@@ -73,50 +74,51 @@ class Driver:
                 if error.code == 'deadline':
                     reject(504, 'browser-script-timeout', 'script', f'一次调用超过 {browsers.MAX_CALL_SECONDS} 秒没有结束，ego 已中止；'
                            '分成几次调用，页面状态以下一次取到的页面结构为准')
-                manager.unavailable(identity, str(error), checkout=context.checkout, holder=holder)
-                reject(409, 'browser-unavailable', 'identity', manager.problem_text(identity, error))
+                manager.unavailable(identity, hide(str(error)), checkout=context.checkout, holder=holder)
+                reject(409, 'browser-unavailable', 'identity', hide(manager.problem_text(identity, error)))
             if not outcome.get('ok'):
+                failure = hide(str(outcome.get('error') or ''))
                 if outcome.get('user_control'):
-                    reject(409, 'browser-user-control', 'identity', self.user_control_text(identity, outcome.get('error')))
+                    reject(409, 'browser-user-control', 'identity', self.user_control_text(identity, failure))
                 if outcome.get('code') in ('profile-missing', 'profile-mismatch'):
-                    reject(409, 'browser-unavailable', 'identity', outcome.get('error', ''))
-                manager.unavailable(identity, outcome.get('error', ''), checkout=context.checkout, holder=holder)
-                reject(409, 'browser-unavailable', 'identity', f"身份 {identity} 的 ego 浏览器不可用：{outcome.get('error', '')}")
+                    reject(409, 'browser-unavailable', 'identity', failure)
+                manager.unavailable(identity, failure, checkout=context.checkout, holder=holder)
+                reject(409, 'browser-unavailable', 'identity', f"身份 {identity} 的 ego 浏览器不可用：{failure}")
             manager.found(identity, outcome)
             run = outcome.get('run') or {}
-            output = text_of(run.get('value')) if run.get('ok') else run.get('error', '')
+            output = hide(text_of(run.get('value')) if run.get('ok') else run.get('error', ''))
             files, final = {}, None
             taken = outcome.get('snapshot')
             if snapshot and taken:
                 if taken.get('text') is not None:
-                    text = taken['text']
+                    text = hide(taken['text'])
                     (store / f'{number}.txt').write_text(text + '\n', encoding='utf-8')
                     files['snapshot'] = f'steps/{number}.txt'
                     final = dict(text=text[:INLINE_LIMIT], file=files['snapshot'], truncated=len(text) > INLINE_LIMIT)
                 else:
-                    final = dict(text=None, file=None, truncated=False, error=taken.get('error', '')[:500])
+                    final = dict(text=None, file=None, truncated=False, error=hide(taken.get('error', ''))[:500])
             if shot and shot_file.exists():
                 files['screenshot'] = f'steps/{number}.png'
-            result = dict(ok=bool(run.get('ok')), output=output[:INLINE_LIMIT], logs=run.get('logs') or [])
+            result = dict(ok=bool(run.get('ok')), output=output[:INLINE_LIMIT], logs=hide_value(run.get('logs') or []))
             if len(output) > INLINE_LIMIT:
                 (store / f'{number}.out.txt').write_text(output, encoding='utf-8')
                 result.update(output_file=f'steps/{number}.out.txt', truncated=True)
             if run.get('timed_out'):
                 result['timed_out'] = True
-            page = outcome.get('page') or {}
+            page = hide_value(outcome.get('page') or {})
             line = dict(n=number, at=started, identity=identity, command=['script', hide(script)], ok=result['ok'],
                         duration_ms=run.get('ms', 0), url=page.get('url'), scenarios=scenarios, **files)
             if not result['ok']:
-                line['error'] = hide(output)[:1000]
+                line['error'] = output[:1000]
             with self.lock(('record', run_id)), (directory / RECORD).open('a', encoding='utf-8') as stream:
                 stream.write(json.dumps(line, ensure_ascii=False) + '\n')
         response = dict(ok=True, run=run_id, identity=identity, n=number, space=outcome.get('space'),
-                        current=outcome.get('current'), tabs=outcome.get('tabs'), result=result, page=page, snapshot=final,
+                        current=outcome.get('current'), tabs=hide_value(outcome.get('tabs')), result=result, page=page, snapshot=final,
                         screenshot=files.get('screenshot'), in_progress=scenarios, warnings=runs.touch(context, run_id))
         if outcome.get('user_control'):
             response['user_control'] = self.user_control_text(identity, outcome['user_control'])
         if outcome.get('screenshot_error'):
-            response['screenshot_error'] = outcome['screenshot_error']
+            response['screenshot_error'] = hide(str(outcome['screenshot_error']))
         return response
 
     @staticmethod

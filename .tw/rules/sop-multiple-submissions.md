@@ -1,9 +1,9 @@
 ---
 title: "一次 SOP 编写工作逐份登记文件，并累计更新同一条业务记录"
 scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/works.py", "self:src/sop_board/prompts/author-sop.md", "self:src/sop_board/skills/sop-board/references/author-sop.md"]
-source: ["self:docs/reference.md", "self:docs/sop/authoring.yaml", "统一验收缺陷 F1 第 2 轮修复（2026-11-13），修法由审核方确定"]
+source: ["self:docs/reference.md", "self:docs/sop/rules.yaml", "统一验收缺陷 F1 第 2 轮修复（2026-11-13），修法由审核方确定"]
 verified: {"self": {"commit": "60d1c86a0ad464e07ad86ad10898b99006e0b416", "date": "2026-11-13"}}
-guards: ["self:docs/sop/authoring.yaml#AUT-01-P01", "self:docs/sop/authoring.yaml#AUT-01-N01"]
+guards: ["self:docs/sop/rules.yaml#RUL-01-P01", "self:docs/sop/rules.yaml#RUL-01-N01"]
 tags: ["sop submit", "多份 SOP", "业务交叉", "work-not-found", "work-state-invalid", "sources.json"]
 ---
 # 一次 SOP 编写工作逐份登记文件，并累计更新同一条业务记录

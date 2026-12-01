@@ -4,7 +4,7 @@
     python3 make_demo.py <目标目录> --data <数据根目录>     # 另外 init 为项目 demo，并装好数据目录模板
 
 库存演示项目（--with-stock）另生成第三个仓库 stock（库存服务，商城下单依赖它），app 多出场景文件 stock、
-SOP stock.md 与守护命令 api，配置声明 shop、stock 两个服务（adapter.services）：
+SOP stock.md 与守护索引，配置声明 shop、stock 两个服务（adapter.services）：
 
     python3 make_demo.py <目标目录> --with-stock --data <数据根目录>                         # 登记 app、lib、stock
     python3 make_demo.py <目标目录> --with-stock --reuse --shop-only --data <另一个数据根目录>  # 同一份仓库只登记 app、lib（只搭商城）
@@ -16,6 +16,13 @@ SOP stock.md 与守护命令 api，配置声明 shop、stock 两个服务（adap
     SOP_BOARD_HOME=$HA python3 make_demo.py $TA --data $HA --shared-database 127.0.0.1:55432/sopboard/sopboard
     SOP_BOARD_HOME=$HB python3 make_demo.py $TB --clone-of $TA --project shop-b --ports 28300 --data $HB \
         --shared-database 127.0.0.1:55432/sopboard/sopboard
+
+配置声明两个环境：“本机”由看板按检出拉起（adapter），test 指向测试者在终端启动的演示测试环境（端口 28480，
+库存演示项目另有库存服务 28490），看板只用它的入口地址、不启停它。演示测试环境用同一份演示仓库另起、修好预埋缺陷：
+
+    python3 test_env.py <目标目录>        # 前台运行，Ctrl-C 停止
+
+只要环境“本机”的项目（单环境项目、只搭商城、双机项目里还没加入产品的机器 B）加 --local-only。
 
 生成的 lib 带一个预埋缺陷：refundlib.can_apply 多放行一天，签收第 8 天仍可申请退款（打败 SHOP-R1-N01）。
 提交只用一次性的作者变量，不改动仓库或全局的 git 配置。
@@ -43,7 +50,7 @@ def git(repo, *args):
 def make_repo(name, target, with_stock=False):
     shutil.copytree(HERE / name, target, ignore=IGNORE)
     if name == 'app' and with_stock:
-        # 库存演示项目：场景文件 stock、SOP stock.md、带 api 守护命令的 regression.yaml，手册追加下单与库存一节。
+        # 库存演示项目：场景文件 stock、SOP stock.md、守护索引 regression.yaml，手册追加下单与库存一节。
         shutil.copytree(STOCK / 'app', target, ignore=IGNORE, dirs_exist_ok=True)
         manual = target / 'docs' / 'operations' / 'verification.md'
         manual.write_text(manual.read_text(encoding='utf-8') + (STOCK / 'verification-stock.md').read_text(encoding='utf-8'),
@@ -61,13 +68,19 @@ def clone_repo(name, source, target):
     git(target, 'remote', 'add', 'origin', ORIGIN.format(name))
 
 
-def install_templates(data, with_stock=False, *, ports=None, shared=None, registered_only=False):
+def install_templates(data, with_stock=False, *, ports=None, shared=None, registered_only=False, local_only=False):
     """把 data/ 模板装进项目数据目录：config.yaml 保留 init 写入的 repos 与 identities，其余取模板。
-    ports 改 adapter.ports 的基础端口（双机项目两边的环境同时运行时错开）；shared 写 shared_database。"""
+    ports 改环境“本机” adapter.ports 的基础端口（双机项目两边的环境同时运行时错开）；shared 写 shared_database；
+    local_only 去掉环境 test，只声明“本机”。"""
     source = HERE / 'data'
     registered = (data / 'config.yaml').read_text(encoding='utf-8')
     template = (STOCK if with_stock else source) / 'config.yaml'
-    body = '\n'.join(line for line in template.read_text(encoding='utf-8').splitlines() if not line.startswith('#'))
+    lines = [line for line in template.read_text(encoding='utf-8').splitlines() if not line.startswith('#')]
+    if local_only:
+        start = lines.index('  test:')
+        end = next(i for i in range(start + 1, len(lines)) if not lines[i].startswith('    '))
+        del lines[start:end]
+    body = '\n'.join(lines)
     if ports:
         body = body.replace('ports: [28080, 28090]', f'ports: [{ports}, {ports + 10}]').replace('ports: [28080]', f'ports: [{ports}]')
     if shared:
@@ -100,7 +113,8 @@ def main():
     parser.add_argument('--reuse', action='store_true', help='目标目录已由本脚本生成：不再生成仓库，只登记并装模板')
     parser.add_argument('--clone-of', help='双机项目的机器 B：从这个目录下已生成的仓库 clone，而不是新生成')
     parser.add_argument('--project', default='demo', help='登记的项目名（缺省 demo；双机项目的机器 B 用 shop-b）')
-    parser.add_argument('--ports', type=int, help='adapter.ports 的基础端口（缺省 28080；同一台机器上两个项目的环境要同时运行时错开）')
+    parser.add_argument('--ports', type=int, help='环境“本机” adapter.ports 的基础端口（缺省 28080；同一台机器上两个项目的环境要同时运行时错开）')
+    parser.add_argument('--local-only', action='store_true', help='只声明环境“本机”，不声明演示测试环境 test')
     parser.add_argument('--shared-database', help='写进 config.yaml 的共享库：主机:端口/库名/用户名（密码另经设置页保存，或放 PGPASSFILE / ~/.pgpass）')
     args = parser.parse_args()
     if args.shop_only and not (args.with_stock and args.data):
@@ -131,11 +145,14 @@ def main():
         command = shlex.split(args.sop_board) + ['init', args.project, *(str(target / name) for name in registered), '--data', args.data]
         subprocess.run(command, check=True)
         data = Path(args.data).expanduser().resolve() / args.project
-        install_templates(data, args.with_stock, ports=args.ports, shared=args.shared_database, registered_only=args.registered_only)
+        install_templates(data, args.with_stock, ports=args.ports, shared=args.shared_database, registered_only=args.registered_only,
+                          local_only=args.local_only)
         print(f'项目 {args.project}：{data}（登记 {"、".join(registered)}）')
         if args.shared_database:
             print(f'下一步：运行 sop-board init {args.project} --data {args.data} 列出共享库里的产品，再用 --new 或 --join <ID> 绑定')
         print(f'下一步：运行 sop-board serve {args.project} --data {args.data} --lan，再运行 sop-board check --project {args.project} --data {args.data}')
+        if not args.local_only and not args.registered_only:
+            print(f'演示测试环境（环境 test）：另开终端运行 python3 {HERE / "test_env.py"} {target}')
 
 
 if __name__ == '__main__':

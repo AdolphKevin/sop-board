@@ -17,11 +17,13 @@ def _texts(value, *, empty=False):
 
 
 def validate_fixtures(value, problem):
-    """fixtures：{environment, scope, credential_env?, adhoc?, recipes?, real_only?}。"""
+    """fixtures：{environment, scope, credential_env?, adhoc?, adhoc_environments?, recipes?, real_only?}。
+
+    配方的 environments 与 adhoc_environments 写明可用的环境；没写的只在“本机”可用（环境名在读完 environments 后核对）。"""
     if not isinstance(value, dict):
         problem('fixtures', '须为含 environment、scope 的对象')
         return None
-    for field in value.keys() - {'environment', 'scope', 'credential_env', 'adhoc', 'recipes', 'real_only'}:
+    for field in value.keys() - {'environment', 'scope', 'credential_env', 'adhoc', 'adhoc_environments', 'recipes', 'real_only'}:
         problem('fixtures.' + field, '格式外字段')
     if not _text(value.get('environment')):
         problem('fixtures.environment', '须为非空文字')
@@ -34,6 +36,8 @@ def validate_fixtures(value, problem):
         credentials = []
     if type(value.get('adhoc', False)) is not bool:
         problem('fixtures.adhoc', '须为布尔值')
+    if 'adhoc_environments' in value and value.get('adhoc') is not True:
+        problem('fixtures.adhoc_environments', '只与 adhoc: true 同用')
     real_only = value.get('real_only', [])
     if not _texts(real_only, empty=True):
         problem('fixtures.real_only', '须为文字数组')
@@ -47,7 +51,7 @@ def validate_fixtures(value, problem):
         if not isinstance(recipe, dict):
             problem(prefix, '配方须为对象')
             continue
-        for field in recipe.keys() - {'name', 'title', 'params', 'creates', 'run', 'check'}:
+        for field in recipe.keys() - {'name', 'title', 'params', 'creates', 'run', 'check', 'environments'}:
             problem(f'{prefix}.{field}', '格式外字段')
         name = recipe.get('name')
         if not isinstance(name, str) or not RECIPE_NAME.fullmatch(name):
@@ -67,6 +71,30 @@ def validate_fixtures(value, problem):
             if (field == 'run' or field in recipe) and not _texts(recipe.get(field)):
                 problem(f'{prefix}.{field}', '须为非空命令参数数组，不经过 shell')
     return dict(value, credential_env=credentials, adhoc=value.get('adhoc', False), recipes=recipes, real_only=real_only)
+
+
+def validate_fixture_environments(fixtures, environments, problem):
+    """配方的 environments 与 adhoc_environments 须为已声明环境名的非空、不重复数组。"""
+    def check(field, names):
+        if (not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names)
+                or len(set(names)) != len(names)):
+            problem(field, '须为已声明环境名的非空、不重复数组；不写时只在环境“本机”可用')
+            return
+        unknown = [n for n in names if n not in environments]
+        if unknown:
+            problem(field, '环境没有声明：' + '、'.join(unknown) + '（已声明：' + ('、'.join(environments) or '无') + '）')
+    if 'adhoc_environments' in fixtures:
+        check('fixtures.adhoc_environments', fixtures['adhoc_environments'])
+    for index, recipe in enumerate(fixtures.get('recipes') or []):
+        if isinstance(recipe, dict) and 'environments' in recipe:
+            check(f'fixtures.recipes[{index}].environments', recipe['environments'])
+
+
+def fixture_environments(declared, recipe=None):
+    """配方或临时写入可用的环境；没写时只有“本机”。"""
+    from .config import LOCAL
+    names = recipe.get('environments') if recipe is not None else declared.get('adhoc_environments')
+    return list(names) if names else [LOCAL]
 
 
 ATTENTION_KINDS = ('人机验证', 'OAuth 授权', '账号登录', '第三方后台设置', '权限放行', '邮箱验证',
@@ -276,8 +304,13 @@ def identity_status(project, store, checkout):
 
 # ---- 前置数据 ----
 
-def fixture_run(project, store, checkout, *, recipe=None, argv=None, reason=None, params=(), run=None, scenario=None, by):
-    """执行配方（或在 adhoc 允许时执行临时命令），留痕写进 fixture_runs 与运行目录；凭据取值遮蔽。"""
+def fixture_run(project, store, checkout, *, recipe=None, argv=None, reason=None, params=(), run=None, scenario=None, by,
+                environment=None, binding=None):
+    """执行配方（或在 adhoc 允许时执行临时命令），留痕写进 fixture_runs 与运行目录；凭据取值遮蔽。
+
+    environment 是运行所选的环境名（不带运行时为“本机”）：配方或临时写入没写明这个环境可用时返回 fixtures-env，不执行。
+    binding 是运行准备时固定的 {addresses, credentials}：本机以外的环境按它注入，准备后改了配置也不换地址与账号。
+    fixtures.credential_env 的凭据在这个环境里没有取值时同样返回 fixtures-env，不执行。"""
     import os
     import subprocess
     from .errors import reject
@@ -306,13 +339,41 @@ def fixture_run(project, store, checkout, *, recipe=None, argv=None, reason=None
         if not argv or not reason:
             reject(422, 'fixture-invalid', 'command', '临时写入须写明 --reason 并在 -- 之后给出命令')
         command, kind, name = list(argv), 'adhoc', None
+    from .config import LOCAL
+    environment = environment or LOCAL
+    allowed = fixture_environments(declared, found if kind == 'recipe' else None)
+    if environment not in allowed:
+        what = f'配方 {recipe}' if kind == 'recipe' else '临时写入（fixtures exec）'
+        written = (found.get('environments') if kind == 'recipe' else declared.get('adhoc_environments'))
+        reason_text = (f'写明的可用环境是 {"、".join(allowed)}' if written else
+                       f'没有写可用环境，只能在有 adapter 的环境“{LOCAL}”使用')
+        reject(409, 'fixtures-env', 'environment', f'{what}：{reason_text}；这次的环境是 {environment}，不执行。'
+               f'要在 {environment} 使用，由使用者在 config.yaml 里写明可用环境')
+    target = project.environments.get(environment)
+    if target is None and binding is not None:
+        # 准备后环境从配置里删了：本轮仍按准备时的绑定。
+        target = dict(name=environment, local=False, addresses={}, credentials={})
+    if target is None:
+        reject(409, 'env-unknown', 'environment', f'环境 {environment} 没有声明')
+    if binding is not None and not target['local']:
+        target = dict(target, addresses=dict(binding['addresses']), credentials=dict(binding['credentials']))
     executable = project.data / command[0]
     if executable.is_file():
         command[0] = str(executable)
     env = {k: v for k, v in os.environ.items() if not k.startswith('SOP_')}
     env.update({key.upper(): value for key, value in values.items()})
-    env.update(SOP_CHECKOUT=checkout.name, **{'SOP_REPO_' + a.upper().replace('-', '_'): str(p) for a, p in checkout.paths.items()})
-    secrets = [os.environ[n] for n in declared.get('credential_env', []) if os.environ.get(n)]
+    env.update(SOP_CHECKOUT=checkout.name, SOP_ENVIRONMENT=environment,
+               **{'SOP_REPO_' + a.upper().replace('-', '_'): str(p) for a, p in checkout.paths.items()})
+    if not target['local']:
+        # 已经部署好的环境：去掉继承的入口地址与换了来源的凭据，再注入它的入口地址与换过来源的凭据。
+        env = project.environment_inputs(target, env)
+    # 要用的凭据缺取值时在执行命令之前报告缺项。
+    missing = [(name, target['credentials'].get(name)) for name in declared.get('credential_env', []) if not env.get(name)]
+    if missing:
+        reject(409, 'fixtures-env', 'credential_env', '这次的环境 ' + environment + ' 里缺凭据取值：' + '、'.join(
+            f'{name}（在这个环境改取 {source}，{source} 没有取值）' if source else name for name, source in missing)
+            + '；补上环境变量后重新启动看板或会话，不执行')
+    secrets = project.credential_values(env)
     started = now()
     result = subprocess.run(command, cwd=project.data, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
     output = redact(result.stdout + result.stderr, secrets).decode('utf-8', errors='replace')[-20000:]

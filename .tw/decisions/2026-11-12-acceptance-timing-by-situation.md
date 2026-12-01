@@ -1,7 +1,7 @@
 ---
 title: "分步实现时按每一步的事实决定验收时机，并如实标注每一步"
 scope: ["self:docs/standard.md", "self:src/sop_board/skills/sop-board/**", "self:src/sop_board/guide.md"]
-source: ["使用者需求（2026-11-12，原已定决策 23，实现原已定决策 19～22 时提出）", "使用者决定（2026-12-01，已定决策 33）", "self:docs/sop/run.yaml"]
+source: ["使用者需求（2026-11-12，原已定决策 23，实现原已定决策 19～22 时提出）", "使用者决定（2026-12-01，已定决策 33）", "self:docs/sop/acceptance.yaml"]
 status: "accepted"
 tags: ["已定决策 23", "验收时机", "什么时候验收", "验收节奏", "分步实现", "分三步", "分几步", "统一验收", "每步验收", "做完就验", "并到后面一起验", "实现者自检", "未经独立验收", "验收安排", "已沉淀"]
 related: ["decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-12-01-primary-value-environments-and-facts.md"]

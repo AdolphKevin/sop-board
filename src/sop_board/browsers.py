@@ -177,7 +177,10 @@ class Manager:
             self.current[identity] = result['current']
 
     def unavailable(self, identity, text, *, checkout=None, holder=None):
-        """租约期间浏览器不可用：记进 crashes（提交时相关场景记受阻），登记待人处理。"""
+        """租约期间浏览器不可用：记进 crashes（提交时相关场景记受阻），登记待人处理。
+        故障文字在第一次保存之前遮蔽凭据取值与已保存的共享库密码。"""
+        from .redaction import redact
+        text = redact(str(text).encode(), self.project.credential_values()).decode()
         row = self.row(identity)
         crashes = json.loads(row['crashes']) if row else []
         moment = datetime.now(timezone.utc)
@@ -417,20 +420,21 @@ def attach(app):
     extensions.CLOSE.append(lambda app: app.browsers.shutdown(handover=app.handover))
 
 
-def _entry_url(app, checkout):
-    """真人登录窗口打开的地址：第一个 Web 入口在该检出环境中的地址。"""
-    addresses = app.envs.status(checkout).get('address_env', {})
+def _entry_url(app, addresses):
+    """真人登录窗口打开的地址：第一个 Web 入口在所选环境中的地址。"""
     for entry in app.project.entries.values():
         if isinstance(entry, dict) and entry.get('surface') == 'web' and entry.get('address_env') in addresses:
             return addresses[entry['address_env']]
     return None
 
 
-def _has_web_address(app):
-    """项目声明了环境命令和带地址变量的 Web 入口：有界面窗口才有入口地址可开。"""
-    return bool(app.project.adapter.get('env')) and any(
-        isinstance(entry, dict) and entry.get('surface') == 'web' and entry.get('address_env')
-        for entry in app.project.entries.values())
+def _has_web_address(app, environment):
+    """所选环境里有带地址的 Web 入口时，有界面窗口才有入口地址可开：本机要有 adapter.env，其他环境要声明这个地址。"""
+    webs = [entry['address_env'] for entry in app.project.entries.values()
+            if isinstance(entry, dict) and entry.get('surface') == 'web' and entry.get('address_env')]
+    if environment['local']:
+        return bool(environment['adapter'].get('env')) and bool(webs)
+    return any(name in environment['addresses'] for name in webs)
 
 
 def _register():
@@ -465,12 +469,25 @@ def _register():
         headed = bool(request.json_field('headed'))
         url = request.json_field('url')
         environment = None
-        if headed and not url and _has_web_address(app):
-            # 有界面窗口打开入口地址：环境没在运行时先拉起（使用者 2026-11-13）。先核对身份，免得白等环境。
-            app.browsers.check_open(identity)
-            checkout, started = app.gate.window_checkout(checkout)
-            url = _entry_url(app, checkout)
-            environment = dict(checkout=checkout.name, started=started)
+        if headed:
+            # 所有有界面的请求先选定环境（多个环境没给、名称未声明时拒绝），再决定打开什么；
+            # 带 --url 时打开这个地址，不拉起任何环境。
+            app.reload()
+            target = app.project.choose_environment(request.json_field('environment'))
+            environment = dict(name=target['name'], checkout=None, started=False)
+        if headed and not url:
+            if _has_web_address(app, target):
+                # 先核对身份，免得白等环境。
+                app.browsers.check_open(identity)
+                if target['local']:
+                    # 本机：环境没在运行时先拉起（使用者 2026-11-13）。
+                    checkout, started = app.gate.window_checkout(checkout)
+                    url = _entry_url(app, app.envs.status(checkout).get('address_env', {}))
+                    environment = dict(name=target['name'], checkout=checkout.name, started=started)
+                else:
+                    # 别的环境看板不启停：直接打开声明的入口地址。
+                    url = _entry_url(app, target['addresses'])
+                    environment = dict(name=target['name'], checkout=None, started=False)
         browser = app.browsers.open(checkout, identity, headed=headed, url=url)
         return json_response(dict(ok=True, browser=browser, url=url, environment=environment))
 

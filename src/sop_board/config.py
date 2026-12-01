@@ -17,12 +17,16 @@ from .entries import argv_ok, validate_entries
 
 FORMAT = 'sop-board-project-6'
 HOME = Path(os.environ.get('SOP_BOARD_HOME', str(Path.home() / '.sop-board'))).expanduser()
-TOP_FIELDS = {'repos', 'identities', 'scenarios', 'entries', 'adapter', 'snapshot_exclude', 'fixtures', 'agents',
+TOP_FIELDS = {'repos', 'identities', 'scenarios', 'entries', 'environments', 'snapshot_exclude', 'fixtures', 'agents',
               'shared_database', 'scenario_timeout'}
+LOCAL = '本机'   # 声明 adapter、由看板按检出拉起的环境，名称固定
+ENVIRONMENT_FIELDS = {'about', 'adapter', 'addresses', 'credentials'}
+ENVIRONMENT_NAME = re.compile(r'(?!-)[^\s/\\#?&=%"\'<>]{1,32}\Z')   # 不以 - 开头：命令行会把它当成选项
+VARIABLE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
 SHARED_FIELDS = {'host', 'port', 'dbname', 'user', 'password'}
 ADAPTER_FIELDS = {'env', 'worktree', 'cleanup', 'ports', 'port_step', 'ready_timeout', 'services', 'service_timeout'}
 SERVICE_NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}\Z')
-AGENT_KINDS = ('default', 'run', 'fix', 'distill', 'merge', 'author', 'draft', 'atlas')
+AGENT_KINDS = ('default', 'run', 'distill', 'merge', 'author', 'draft', 'atlas')
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 
 
@@ -142,47 +146,47 @@ def validate_agents(value, problem):
     return result
 
 
-def validate_adapter(adapter, problem):
+def validate_adapter(adapter, problem, prefix='environments.' + LOCAL + '.adapter'):
     if not isinstance(adapter, dict):
-        problem('adapter', '须为对象')
+        problem(prefix, '须为对象')
         return {}
     for extra in adapter.keys() - ADAPTER_FIELDS:
-        problem('adapter.' + extra, '格式外字段')
+        problem(prefix + '.' + extra, '格式外字段')
     if not argv_ok(adapter.get('env')):
-        problem('adapter.env', '须为非空命令数组，不经过 shell')
+        problem(prefix + '.env', '须为非空命令数组，不经过 shell')
     for field in ('worktree', 'cleanup'):
         if field in adapter and not argv_ok(adapter[field]):
-            problem('adapter.' + field, '须为非空命令数组，不经过 shell')
+            problem(prefix + '.' + field, '须为非空命令数组，不经过 shell')
     if ('worktree' in adapter) != ('cleanup' in adapter):
-        problem('adapter.worktree', 'worktree 与 cleanup 须同时声明')
+        problem(prefix + '.worktree', 'worktree 与 cleanup 须同时声明')
     ports = adapter.get('ports', [])
     if not isinstance(ports, list) or not all(type(x) is int and 1 <= x <= 65535 for x in ports) or len(set(ports)) != len(ports):
-        problem('adapter.ports', '须为不重复的端口数组，端口范围 1–65535')
+        problem(prefix + '.ports', '须为不重复的端口数组，端口范围 1–65535')
         ports = []
     step = adapter.get('port_step', 0)
     if type(step) is not int or step < 0 or step > 10000:
-        problem('adapter.port_step', '须为 0～10000 的整数；0 表示各检出共用端口、轮流使用')
+        problem(prefix + '.port_step', '须为 0～10000 的整数；0 表示各检出共用端口、轮流使用')
         step = 0
     timeout = adapter.get('ready_timeout', 180)
     if type(timeout) is not int or timeout <= 0:
-        problem('adapter.ready_timeout', '须为正整数秒数')
+        problem(prefix + '.ready_timeout', '须为正整数秒数')
         timeout = 180
-    services = validate_services(adapter.get('services', {}), problem) if 'services' in adapter else {}
+    services = validate_services(adapter.get('services', {}), problem, prefix + '.services') if 'services' in adapter else {}
     service_timeout = adapter.get('service_timeout', 60)
     if type(service_timeout) is not int or not 1 <= service_timeout <= 3600:
-        problem('adapter.service_timeout', '须为 1～3600 的整数秒数')
+        problem(prefix + '.service_timeout', '须为 1～3600 的整数秒数')
         service_timeout = 60
     return dict(adapter, ports=ports, port_step=step, ready_timeout=timeout, services=services, service_timeout=service_timeout)
 
 
-def validate_services(value, problem):
+def validate_services(value, problem, prefix):
     """adapter.services：服务名 → {about: 业务说明, stoppable: 是否可停（缺省 false）}，按声明顺序保留。"""
     if not isinstance(value, dict) or not value:
-        problem('adapter.services', '须为服务名到 {about, stoppable} 的非空对象；没有服务时不写这一项')
+        problem(prefix, '须为服务名到 {about, stoppable} 的非空对象；没有服务时不写这一项')
         return {}
     result = {}
     for name, item in value.items():
-        field = f'adapter.services.{name}'
+        field = f'{prefix}.{name}'
         if not isinstance(name, str) or not SERVICE_NAME.fullmatch(name):
             problem(field, '服务名须以小写字母开头，只含小写字母、数字、下划线与连字符，最长 64')
             continue
@@ -200,6 +204,87 @@ def validate_services(value, problem):
             problem(field + '.stoppable', '须为布尔值')
             continue
         result[name] = dict(about=about.strip(), stoppable=stoppable)
+    return result
+
+
+def credential_declarations(entries, fixtures):
+    """入口、身份与前置数据声明的凭据变量名。"""
+    found = set()
+    for entry in (entries or {}).values():
+        if not isinstance(entry, dict):
+            continue
+        if isinstance(entry.get('credential_env'), list):
+            found.update(v for v in entry['credential_env'] if isinstance(v, str))
+        for item in entry.get('identities') or [] if isinstance(entry.get('identities'), list) else []:
+            if isinstance(item, dict) and isinstance(item.get('account_env'), str):
+                found.add(item['account_env'])
+    if isinstance(fixtures, dict) and isinstance(fixtures.get('credential_env'), list):
+        found.update(v for v in fixtures['credential_env'] if isinstance(v, str))
+    return found
+
+
+def validate_environments(value, entries, fixtures, problem):
+    """environments：环境名 → {about?, adapter?（只给“本机”）, addresses?（本机以外必填）, credentials?}。"""
+    if not isinstance(value, dict) or not value:
+        problem('environments', '须为环境名到环境声明的非空对象：看板拉起的本机环境写 environments.本机.adapter，'
+                '已经部署好的环境写各入口地址（environments.<名称>.addresses）')
+        return {}
+    address_vars = {entry['address_env'] for entry in (entries or {}).values()
+                    if isinstance(entry, dict) and isinstance(entry.get('address_env'), str)}
+    credentials = credential_declarations(entries, fixtures)
+    result = {}
+    for name, item in value.items():
+        field = f'environments.{name}'
+        if not isinstance(name, str) or not ENVIRONMENT_NAME.fullmatch(name):
+            problem(field, '环境名须为 1～32 字，不以 - 开头，不含空白、引号、尖括号与 / \\ # ? & = %')
+            continue
+        if not isinstance(item, dict):
+            problem(field, '须为对象（about、adapter 或 addresses、credentials）')
+            continue
+        for extra in item.keys() - ENVIRONMENT_FIELDS:
+            problem(f'{field}.{extra}', '格式外字段')
+        about = item.get('about')
+        if about is not None and (not isinstance(about, str) or not about.strip() or '\n' in about or len(about) > 200):
+            problem(field + '.about', '须为一行业务说明（最长 200 字）')
+            about = None
+        declared = dict(name=name, about=about.strip() if isinstance(about, str) else None, local=name == LOCAL,
+                        adapter={}, addresses={}, credentials={})
+        if name == LOCAL:
+            if 'adapter' not in item:
+                problem(field + '.adapter', '环境“本机”由看板按检出拉起，须声明 adapter（至少 env）；已经部署好的环境换一个名称，写 addresses')
+            else:
+                declared['adapter'] = validate_adapter(item['adapter'], problem, field + '.adapter')
+            for key in ('addresses', 'credentials'):
+                if key in item:
+                    problem(f'{field}.{key}', '只用于“本机”以外的环境：本机的入口地址取自 adapter 的就绪行，凭据取自启动看板的环境变量')
+        else:
+            if 'adapter' in item:
+                problem(field + '.adapter', '只有名为“本机”的环境能声明 adapter（至多一个）；别的环境由使用者自己启停，只写入口地址 addresses')
+            addresses = item.get('addresses')
+            if not isinstance(addresses, dict) or not addresses:
+                problem(field + '.addresses', '须为入口地址变量名到地址的非空对象；变量名取自入口的 address_env')
+            else:
+                for variable, address in addresses.items():
+                    where = f'{field}.addresses.{variable}'
+                    if not isinstance(variable, str) or variable not in address_vars:
+                        problem(where, '须为某个入口的 address_env' + ('（已声明：' + '、'.join(sorted(address_vars)) + '）' if address_vars else ''))
+                    elif not isinstance(address, str) or not address.strip() or '\n' in address or len(address) > 2000:
+                        problem(where, '须为非空单行地址')
+                    else:
+                        declared['addresses'][variable] = address.strip()
+            mapping = item.get('credentials', {})
+            if not isinstance(mapping, dict):
+                problem(field + '.credentials', '须为凭据变量名到取值所在环境变量名的对象')
+            else:
+                for variable, source in mapping.items():
+                    where = f'{field}.credentials.{variable}'
+                    if not isinstance(variable, str) or variable not in credentials:
+                        problem(where, '须为入口 credential_env、身份 account_env 或 fixtures.credential_env 声明过的凭据变量名')
+                    elif not isinstance(source, str) or not VARIABLE.fullmatch(source) or source.startswith('SOP_'):
+                        problem(where, '须为环境变量名（不以 SOP_ 开头），取值只放在环境变量里')
+                    else:
+                        declared['credentials'][variable] = source
+        result[name] = declared
     return result
 
 
@@ -438,7 +523,7 @@ class Project:
 
     def read(self, candidate=None, *, database_only=False):
         """读取并校验 config.yaml，返回全部配置字段；不修改本对象。"""
-        repos, identities, entries, adapter = {}, {}, {}, {}
+        repos, identities, entries, adapter, environments = {}, {}, {}, {}, {}
         snapshot_exclude, fixtures, agents = {}, None, {}
         shared, shared_invalid = None, False
         saved_password_value = None
@@ -447,7 +532,8 @@ class Project:
         problems = []
 
         def values():
-            return dict(repos=repos, identities=identities, entries=entries, adapter=adapter, snapshot_exclude=snapshot_exclude,
+            return dict(repos=repos, identities=identities, entries=entries, adapter=adapter, environments=environments,
+                        snapshot_exclude=snapshot_exclude,
                         fixtures=fixtures, agents=agents, shared=shared, shared_invalid=shared_invalid, _saved_password=saved_password_value,
                         scenario_repo=scenario_repo, scenario_path=scenario_path,
                         scenario_timeout=scenario_timeout, problems=problems)
@@ -474,7 +560,10 @@ class Project:
             return values()
         for field in config.keys() - TOP_FIELDS:
             problem(field, '项目验证技能已取消：删除这一行，写给执行者的内容改记为产品备注（sop-board note add）'
-                    if field == 'skill' else '格式外字段')
+                    if field == 'skill' else
+                    'adapter 已移进环境“本机”：把整节缩进到 environments: {本机: {adapter: …}} 下；'
+                    '已经部署好的环境另起名称，写入口地址 environments.<名称>.addresses'
+                    if field == 'adapter' else '格式外字段')
         if 'shared_database' in config:
             shared = validate_shared(config['shared_database'], problem)
             shared_invalid = shared is None
@@ -540,14 +629,101 @@ class Project:
             problem('scenario_timeout', '须为 1～86400 的整数秒')
         else:
             scenario_timeout = limit
-        adapter = validate_adapter(config.get('adapter', {}), problem) if 'adapter' in config else {}
-        if 'adapter' not in config:
-            problem('adapter', '须声明 adapter.env：看板守护进程用它按检出启动环境')
+        if 'environments' in config:
+            environments = validate_environments(config['environments'], entries, config.get('fixtures'), problem)
+        elif 'adapter' not in config:
+            problem('environments', '须声明至少一个环境：看板拉起的本机环境写 environments.本机.adapter，'
+                    '已经部署好的环境写各入口地址（environments.<名称>.addresses）')
+        adapter = environments[LOCAL]['adapter'] if LOCAL in environments else {}
+        if fixtures:
+            from .ledger import validate_fixture_environments
+            validate_fixture_environments(fixtures, environments, problem)
         return values()
 
     @property
     def configured(self):
         return not self.problems
+
+    # ---- 环境 ----
+
+    @property
+    def local(self):
+        """声明了 adapter 的环境“本机”；没有声明时为 None。"""
+        return self.environments.get(LOCAL)
+
+    def public_environments(self):
+        return [dict(name=e['name'], about=e['about'], local=e['local']) for e in self.environments.values()]
+
+    def choose_environment(self, name=None):
+        """--env 的取值 → 环境声明。只声明一个环境时缺省用它；多个而没给返回 env-required；未声明返回 env-unknown。"""
+        from .errors import APIError
+        listed = self.public_environments()
+        names = '、'.join(item['name'] for item in listed) or '（没有声明环境）'
+        if name is None or (isinstance(name, str) and not name.strip()):
+            if len(self.environments) == 1:
+                return next(iter(self.environments.values()))
+            raise APIError(422, 'env-required', [dict(field='env', problem=(
+                f'项目声明了多个环境，须用 --env <名称> 指定在哪个环境验收；可选：{names}。'
+                '使用者没说用哪个环境时先问使用者'))], environments=listed)
+        if name not in self.environments:
+            raise APIError(422, 'env-unknown', [dict(field='env', problem=f'环境 {name} 没有在 config.yaml 的 environments 里声明；可选：{names}')],
+                           environments=listed)
+        return self.environments[name]
+
+    def require_local(self, what='env 命令'):
+        from .errors import APIError
+        if self.local is None:
+            raise APIError(409, 'env-no-local', [dict(field='environment', problem=(
+                f'项目没有声明环境“本机”（adapter）：看板不启停任何环境，{what} 不可用；其他环境的启停归环境自己'))])
+        return self.local
+
+    def address_names(self):
+        """各入口的地址变量名（address_env）。"""
+        return {entry['address_env'] for entry in (self.entries or {}).values()
+                if isinstance(entry, dict) and isinstance(entry.get('address_env'), str)}
+
+    def environment_inputs(self, environment, base):
+        """本机以外的环境：从 base（继承的进程变量）去掉各入口的地址变量与本环境换了来源的凭据变量，
+        再注入本环境的入口地址与按 credentials 换过来源的凭据（只取进程里有的值），另一个环境的地址与账号不会带进来。
+
+        environment 是 {name, addresses, credentials}：环境声明，或运行准备时固定的绑定。"""
+        dropped = self.address_names() | set(environment['addresses']) | set(environment['credentials'])
+        values = {key: value for key, value in base.items() if key not in dropped}
+        values.update(environment['addresses'])
+        for variable, source in environment['credentials'].items():
+            if os.environ.get(source):
+                values[variable] = os.environ[source]
+        values['SOP_ENVIRONMENT'] = environment['name']
+        return values
+
+    @staticmethod
+    def missing_credentials(environment, names):
+        """names 里在本环境换了来源、而来源变量没有取值的凭据变量：{变量: 来源变量}。"""
+        return {name: environment['credentials'][name] for name in sorted(names)
+                if name in environment['credentials'] and not os.environ.get(environment['credentials'][name])}
+
+    def entry_credentials(self, entry):
+        """一个入口要用的凭据变量：credential_env 与各身份的 account_env。"""
+        names = set(entry.get('credential_env') or []) if isinstance(entry.get('credential_env'), list) else set()
+        for item in entry.get('identities') or [] if isinstance(entry.get('identities'), list) else []:
+            if isinstance(item, dict) and isinstance(item.get('account_env'), str):
+                names.add(item['account_env'])
+        return names
+
+    def credential_names(self, also=()):
+        """遮蔽清单：配置校验器认得的凭据变量名（入口 credential_env、身份 account_env、fixtures.credential_env），
+        加上各环境 credentials 指向的来源变量；also 是运行准备时固定的来源变量（设置改过之后仍要遮蔽）。
+        输出、日志、结果、证据与报告都按这份清单遮蔽取值。"""
+        found = {name for name in credential_declarations(self.entries, self.fixtures) if VARIABLE.fullmatch(name)}
+        for environment in self.environments.values():
+            found.update(environment['credentials'].values())
+        found.update(name for name in also if isinstance(name, str) and VARIABLE.fullmatch(name))
+        return found
+
+    def credential_values(self, extra=None, also=()):
+        """遮蔽清单里各变量在本进程（与 extra，例如注入给子进程的变量）里的取值。"""
+        sources = (os.environ, *((extra,) if extra else ()))
+        return sorted({values[name] for name in self.credential_names(also) for values in sources if values.get(name)})
 
     def require(self):
         if self.problems:

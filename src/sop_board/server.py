@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import checkouts, config, daemon
 from .errors import APIError, reject
 from .network import is_loopback, local_ipv4_addresses
-from .redaction import names, response_bytes
+from .redaction import response_bytes
 from .store import Store
 
 ROUTES = []
@@ -130,10 +130,7 @@ class App:
             return checkouts.active(db)
 
     def credential_names(self):
-        result = set(names(self.project.entries))
-        if self.project.fixtures:
-            result.update(self.project.fixtures.get('credential_env', []))
-        return result
+        return self.project.credential_names()
 
     def local_roots(self):
         roots = [self.project.data, *self.project.repos.values()]
@@ -358,8 +355,9 @@ def restart_daemon(app, request):
     at = datetime.now(timezone.utc).isoformat()
     environments = app.envs.running()
     with app.store.local() as db:
-        prepared = [dict(id=r['id'], checkout=r['name'], dir=r['dir']) for r in db.execute(
-            "SELECT w.id, w.dir, c.name FROM local_work w JOIN checkouts c ON c.id=w.checkout "
+        prepared = [dict(id=r['id'], checkout=r['name'], dir=r['dir'],
+                         environment=json.loads(r['result'] or '{}').get('environment')) for r in db.execute(
+            "SELECT w.id, w.dir, w.result, c.name FROM local_work w JOIN checkouts c ON c.id=w.checkout "
             "WHERE w.kind='run' AND w.status='prepared' ORDER BY w.id")]
     handed = dict(at=at, from_pid=os.getpid(), port=app.port, lan=app.lan,
                   browsers=app.browsers.alive_instances() if hasattr(app, 'browsers') else [],
@@ -367,7 +365,8 @@ def restart_daemon(app, request):
                   environments=environments, runs=prepared)
     daemon.write_handover(app.project, handed)
     for item in prepared:
-        if item['checkout'] in environments and item['dir']:
+        # 只有选了“本机”的运行受看板重启影响；别的环境不归看板启停。
+        if item['checkout'] in environments and item['dir'] and item['environment'] == config.LOCAL:
             runs.note_interruption(item['dir'], start=at)
     successor = [sys.executable, '-m', 'sop_board.cli', 'serve', app.project.name, '--port', str(app.port),
                  '--data', str(app.project.data.parent), '--after-pid', str(os.getpid())] + (['--lan'] if app.lan else [])
@@ -393,26 +392,54 @@ def restore_environments(app):
             app.env_restarts[name] = dict(state='failed', error=error)
         end = datetime.now(timezone.utc).isoformat()
         for item in app.handed_over.get('runs', []):
-            if item['checkout'] == name and item.get('dir'):
+            if item['checkout'] == name and item.get('dir') and item.get('environment') == config.LOCAL:
                 runs.note_interruption(item['dir'], end=end, error=error)
         print(f"重启后重新拉起环境：检出 {name}，" + ('就绪' if error is None else '失败：' + error), flush=True)
 
 
+def _local_checkout(app, request, what):
+    """env 命令只属于环境“本机”：项目没有声明时返回 env-no-local。
+
+    在运行里调用时（CLI 传来 --run 或 SOP_BOARD_RUN），检出与环境都取自这个运行的记录：所选环境不是“本机”时返回
+    env-not-local，本机环境不动；是“本机”时作用在运行所属的检出上，不看请求里的检出。
+    没有运行上下文的手工命令照旧管理请求所在检出的本机环境。"""
+    app.reload()
+    app.project.require_local(what)
+    run = request.json_field('run')
+    if run is not None:
+        if type(run) is not int:
+            reject(422, 'invalid-arguments', 'run', '须给出运行编号')
+        from .checkouts import by_id
+        with app.store.local() as db:
+            row = db.execute("SELECT id, checkout, result FROM local_work WHERE id=? AND kind='run'", (run,)).fetchone()
+            owner = by_id(db, row['checkout']) if row is not None else None
+        if row is None:
+            reject(404, 'run-not-found', 'run', f'运行不存在：#{run}')
+        chosen = json.loads(row['result'] or '{}').get('environment')
+        if chosen != config.LOCAL:
+            raise APIError(409, 'env-not-local', [dict(field='environment', problem=(
+                f'运行 #{run} 选的是环境 {chosen}：所选环境 {chosen} 不能停启，看板只启停环境“{config.LOCAL}”；'
+                f'{what} 没有执行，本机环境不动。要管理本机环境，在运行之外（不带 --run、没有 SOP_BOARD_RUN）运行'))],
+                run=run, environment=chosen)
+        return app.checkout(owner.name)
+    return _checkout_of(app, request)
+
+
 @route('POST', '/local/env/up', 'token')
 def env_up(app, request):
-    checkout = _checkout_of(app, request)
+    checkout = _local_checkout(app, request, 'env up')
     return json_response(dict(ok=True, environment=app.envs.up(checkout)))
 
 
 @route('POST', '/local/env/down', 'token')
 def env_down(app, request):
-    checkout = _checkout_of(app, request)
+    checkout = _local_checkout(app, request, 'env down')
     return json_response(dict(ok=True, environment=app.envs.down(checkout)))
 
 
 @route('POST', '/local/env/restart', 'token')
 def env_restart(app, request):
-    checkout = _checkout_of(app, request)
+    checkout = _local_checkout(app, request, 'env restart')
     app.envs.down(checkout)
     return json_response(dict(ok=True, environment=app.envs.up(checkout)))
 
@@ -442,6 +469,8 @@ def env_restore(app, request):
 
 @route('POST', '/local/env/status', 'token')
 def env_status(app, request):
+    app.reload()
+    app.project.require_local('env status')
     if request.json_field('checkout'):
         return json_response(dict(ok=True, environments=[app.envs.status(_checkout_of(app, request))]))
     return json_response(dict(ok=True, environments=[app.envs.status(c) for c in app.checkouts()]))
@@ -466,16 +495,19 @@ def env_probe(app, request):
             reject(409, 'run-not-prepared', 'run', f'运行 #{run} 尚未准备或已经结束')
         return work
 
+    environment = binding = None
     if run is not None:
         if type(run) is not int:
             reject(422, 'invalid-arguments', 'run', '须给出运行编号')
-        prepared()
+        # 带运行时按它所选的环境探测；本机以外的环境用准备时固定的地址与凭据来源。
+        work = prepared()
+        environment, binding = runs.environment_of(work), runs.binding_of(work)
     app.project.require()
-    reports = probes.batch(app.envs, context.checkout, entries)
+    reports = probes.batch(app.envs, context.checkout, entries, environment=environment, binding=binding)
     if run is not None:
         with app.store.lock:
             probes.append(prepared()['dir'], 'manual', reports)
-    details = dict(checkout=context.checkout.name, run=run)
+    details = dict(checkout=context.checkout.name, run=run, environment=environment or config.LOCAL)
     error = probes.unhealthy(reports, **details)
     if error:
         raise error

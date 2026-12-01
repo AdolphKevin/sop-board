@@ -1,6 +1,5 @@
 """仅本机的设置接口；候选校验与磁盘读取共用 Project.read。"""
 import copy
-from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -20,7 +19,7 @@ from .time_format import local_time
 
 SECTIONS = {
     'repositories': ('repos', 'identities', 'scenarios', 'snapshot_exclude'),
-    'verification': ('entries',), 'environment': ('adapter', 'scenario_timeout'),
+    'verification': ('entries',), 'environment': ('environments', 'scenario_timeout'),
     'fixtures': ('fixtures',), 'agents': ('agents',),
     'shared': ('shared_database',), 'local': (),
 }
@@ -45,16 +44,18 @@ def invalid(problems):
     raise APIError(422, 'settings-invalid', problems)
 
 
+# 只用于显示问题的字段：顶层 adapter 已移进环境“本机”，它的问题显示在环境一节（保存这一节不改顶层字段）。
+SHOWN_IN = {'environment': ('adapter',)}
+
+
 def section_problems(values, section):
-    fields = SECTIONS[section]
+    fields = SECTIONS[section] + SHOWN_IN.get(section, ())
     return [p for p in values['problems'] if any(p['field'] == f or p['field'].startswith(f + '.') for f in fields)]
 
 
-def occupants(app, *, query_fixes=True, fix_db=None, notices=None):
+def occupants(app):
     result = {key: [] for key in SECTIONS}
     with app.store.local() as db:
-        local_fixes = [dict(row) for row in db.execute('SELECT f.fix,c.name FROM local_fixes f JOIN checkouts c ON c.id=f.checkout WHERE f.product=?',
-                                                       (app.store.product if app.project.shared and app.project.binding() else 'local',))]
         for row in db.execute("SELECT e.checkout,c.name,e.state FROM environments e JOIN checkouts c ON c.id=e.checkout WHERE e.state IN ('starting','ready')"):
             item = dict(kind='environment', checkout=row['name'], state=row['state'])
             for key in ('environment', 'repositories'):
@@ -68,22 +69,6 @@ def occupants(app, *, query_fixes=True, fix_db=None, notices=None):
         for row in db.execute("SELECT b.identity,c.name FROM browser_instances b LEFT JOIN checkouts c ON c.id=b.last_checkout "
                               "WHERE b.holder IS NOT NULL"):
             result['verification'].append(dict(kind='browser', identity=row['identity'], checkout=row['name']))
-    if local_fixes:
-        try:
-            if fix_db is None and not query_fixes:
-                raise APIError(503, 'database-unreachable', [])
-            with (nullcontext(fix_db) if fix_db is not None else app.store.records()) as db:
-                fixes = [dict(kind='fix', id=row['id'], checkout=row['checkout'], state='open')
-                         for row in db.execute("SELECT id,checkout FROM fixes WHERE product=? AND machine=? AND status='open'",
-                                               (app.store.product, app.store.machine['id']))]
-        except APIError:
-            # 无法确认时允许修正连接；只有已确认 open 的修复才占用配置。
-            fixes = []
-            if notices is not None:
-                notices.extend(dict(field='fixes', problem=f"共享库连不上，无法确认修复 #{row['fix']} 是否结束")
-                               for row in local_fixes)
-        for key in ('repositories', 'shared'):
-            result[key].extend(fixes)
     return result
 
 
@@ -95,8 +80,6 @@ def locked(items):
                 return checkout + ' 的环境正在运行'
             if item['kind'] == 'browser':
                 return checkout + f" 的身份 {item['identity']} 的浏览器正在使用"
-            if item['kind'] == 'fix':
-                return f"修复 #{item['id']} 进行中（{checkout}）"
             if item['kind'] == 'launch':
                 return f"启动 #{item['id']}（{item['work_kind']}）正在运行（{checkout}）"
             label = {'run': '运行', 'distill': '沉淀', 'merge': '合并', 'author': '编写', 'draft': '草稿', 'atlas': '交互地图'}.get(item['work_kind'], '工作')
@@ -142,12 +125,12 @@ def references(app):
     return {key: dict(count=len(items), scenarios=sorted(items)[:5]) for key, items in found.items()}
 
 
-def read(app, *, query_fixes=True):
+def read(app):
     app.reload()
     raw, value = load(app.project)
     values = app.project.read(value)
     notices = app.project.recovery_notices()
-    use = occupants(app, query_fixes=query_fixes, notices=notices if query_fixes else None)
+    use = occupants(app)
     sections = {key: dict(content={f: value[f] for f in fields if f in value},
                           problems=section_problems(values, key), occupants=use[key]) for key, fields in SECTIONS.items()}
     shared = sections['shared']['content'].get('shared_database', {})
@@ -280,7 +263,15 @@ def save_section(app, request):
         if not isinstance(content, dict) or content.keys() - set(SECTIONS[section]):
             reject(422, 'settings-invalid', 'content', '须为这一节的配置对象，只能包含本节字段')
         owners = occupants(app)[section]
-        if section != 'verification':
+        if section == 'environment':
+            # 本机环境在运行时只挡改动“本机”声明的保存；别的环境的地址、凭据来源与说明照常改，
+            # 已准备的运行仍用准备时固定的绑定。
+            def local_of(value):
+                environments = value.get('environments') if isinstance(value.get('environments'), dict) else {}
+                return environments.get(config.LOCAL)
+            if local_of(before) != local_of(content):
+                locked(owners)
+        elif section != 'verification':
             locked(owners)
         else:
             if not isinstance(content.get('entries', {}), dict):
@@ -342,7 +333,7 @@ def save_local(app, request):
             app.machine_name_sync_pending = True
     if changed:
         peers.ensure_registered(app)
-    return json_response(read(app, query_fixes=False))
+    return json_response(read(app))
 
 
 def connection(app, request):
@@ -396,28 +387,11 @@ def check_target_version(project, shared, version):
 @route('POST', '/api/settings/shared/connect', 'local')
 def connect_shared(app, request):
     app.reload()
-    # 占用查询需要当前业务库，目标连接可能指向另一个库；两边都在锁外建连接。
-    if not app.project.shared:
-        with app.store.records() as db:
-            return _connect_shared(app, request, db)
-    try:
-        connection_, version = products.connect(app.project.shared)
-    except APIError:
-        connection_, version = None, None
-    try:
-        db = DB(connection_, 'postgres', app.project.shared) if version == VERSION else None
-        return _connect_shared(app, request, db)
-    finally:
-        if connection_ is not None:
-            connection_.close()
-
-
-def _connect_shared(app, request, fix_db):
     # 连接建立可能耗时数秒；在锁外完成，随后持锁重新核对摘要和占用。
     with app.store.lock:
         current(app, request)
         app.reload()
-        locked(occupants(app, query_fixes=False, fix_db=fix_db)['shared'])
+        locked(occupants(app)['shared'])
         shared = connection(app, request)
     prepared = products.connect(shared)
     try:
@@ -425,7 +399,7 @@ def _connect_shared(app, request, fix_db):
         with app.store.lock:
             raw, before = current(app, request)
             app.reload()
-            locked(occupants(app, query_fixes=False, fix_db=fix_db)['shared'])
+            locked(occupants(app)['shared'])
             # 省略密码表示保留当前值；这次读出的摘要已重新核对。
             shared = connection(app, request)
             name = request.json_field('name')
@@ -456,7 +430,7 @@ def _connect_shared(app, request, fix_db):
                 if action != 'new':
                     # 加入已有产品：用产品的共享定义补上本机还没有的入口。
                     from . import definitions, store as records
-                    filled, _ = definitions.prefill(candidate, definitions.shared(
+                    filled, _, _ = definitions.prefill(candidate, definitions.shared(
                         records.DB(prepared[0], 'postgres', shared), product['id']))
                 write(app, raw, filled, marker)
             try:

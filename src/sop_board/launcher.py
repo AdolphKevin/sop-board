@@ -11,6 +11,7 @@ from importlib.resources import files
 import json
 import os
 from pathlib import Path
+import shlex
 import signal
 import subprocess
 import sys
@@ -20,7 +21,7 @@ import uuid
 from string import Template
 
 from . import progress
-from .config import EFFORTS
+from .config import EFFORTS, LOCAL
 from .errors import APIError
 from .redaction import business_text, redact
 from .store import dumps, now
@@ -288,21 +289,20 @@ def work_directory(project, checkout):
     return checkout.paths[project.scenario_repo].resolve()
 
 
-def prompt_for(project, checkout, kind, scope, implementer, fix=None, implemented_by=None, *, allow_open_fix=False,
-               preflight=None, with_identities=None):
-    if fix is not None:
-        command = f'sop-board run prepare --wait 540 --fix {fix}'
-    elif kind == 'run':
-        command = 'sop-board run prepare --wait 540 --scope ' + ' '.join(scope)
-    else:
-        command = 'sop-board distill prepare ' + ' '.join(scope)
-    if kind == 'run' and allow_open_fix:
-        command += ' --allow-open-fix'
+def prompt_for(project, checkout, kind, scope, implementer, implemented_by=None, *, preflight=None, with_identities=None,
+               environment=None):
+    # 每个参数按 shell 规则引用：环境名或场景键里有 shell 字符时命令照原文传给 sop-board。
     if kind == 'run':
-        command += ''.join(f' --with-identity {identity}' for identity in with_identities or ())
+        argv = ['sop-board', 'run', 'prepare', '--env', environment, '--wait', '540', '--scope', *scope]
+        for identity in with_identities or ():
+            argv += ['--with-identity', identity]
+    else:
+        argv = ['sop-board', 'distill', 'prepare', *scope]
+    command = shlex.join(argv)
     run_workflow = '按 prompt.md 把场景分组，一次开始一组，留证后逐条裁决。' if kind == 'run' else ''
     text = Template(files('sop_board').joinpath('prompts', 'launch.md').read_text(encoding='utf-8')).substitute(
         project=project.name, checkout=checkout.name, directory=work_directory(project, checkout),
+        environment=environment or '（沉淀不选环境）',
         kind='场景执行' if kind == 'run' else '回归沉淀', scope='、'.join(scope), command=command, run_workflow=run_workflow,
         implementer=f'首次裁决或提交时加 --implementer {implementer}。' if implementer
         else f'首次裁决或提交时加 --implemented-by {implemented_by}（实现者是别的操作者，跨机器验收）。' if implemented_by else '')
@@ -335,10 +335,13 @@ class Launcher:
             raise ValueError('SOP_BOARD_RETRY_DELAY 须为非负整数秒')
         self.retry_delay = int(delay)
 
-    def start(self, checkout, kind, scope, *, requested_by, implementer=None, fix=None, implemented_by=None,
-              allow_open_fix=False, runner=None, model=None, effort=None, note=None, with_identities=None):
+    def start(self, checkout, kind, scope, *, requested_by, implementer=None, implemented_by=None,
+              runner=None, model=None, effort=None, note=None, with_identities=None, environment=None):
         if kind not in KINDS:
             raise ValueError('启动类型应为 run 或 distill')
+        self.project.reload()
+        # 先选环境：多个环境没给、或名称未声明时不建启动记录、不启动会话。沉淀不选环境。
+        target = self.project.choose_environment(environment) if kind == 'run' else None
         if note is not None:
             # 本轮说明：只对这一次启动生效，写进它的运行的 brief。
             if kind != 'run' or not isinstance(note, str) or not note.strip() or len(note) > NOTE_LIMIT:
@@ -366,18 +369,16 @@ class Launcher:
         preflight = None
         if kind == 'run':
             from .runs import validate_scope, invalid_files, probe_candidates, selected_holds
-            from . import dispositions, fixes, probes
-            verification = fixes.for_verify(context, fix, None) if fix is not None else None
-            found, _, derived, selected = validate_scope(context, scope, verification)
+            from . import dispositions, probes
+            found, derived, selected = validate_scope(context, scope, environment=target['name'])
             excluded = invalid_files(found)
             scope = [item['scenario'] for item in selected]
             selected_dispositions = dispositions.listed(derived['items'], scope)
             held = selected_holds(derived, scope)
-            # 即将启动的是新的执行会话，不把发起者当作这轮的执行者。
-            self.gate.check_open_fix(checkout, None, allow_open_fix=allow_open_fix)
             candidates = probe_candidates(selected, found['scenarios'])
-            reports = probes.batch(self.gate.app.envs, checkout, [item['entry'] for item in candidates], ready_only=True)
-            preflight = dict(probes=reports, probe_skipped=probes.excluded(candidates, reports, fixing=fix is not None))
+            reports = probes.batch(self.gate.app.envs, checkout, [item['entry'] for item in candidates], ready_only=True,
+                                   environment=target['name'], binding=None if target['local'] else target)
+            preflight = dict(probes=reports, probe_skipped=probes.excluded(candidates, reports))
         else:
             from .guards import validate_distill_scope
             validate_distill_scope(context, scope)
@@ -400,10 +401,16 @@ class Launcher:
                 (directory / 'preflight.json').write_text(dumps(preflight) + '\n', encoding='utf-8')
             if note is not None:
                 (directory / NOTE_FILE).write_text(note + '\n', encoding='utf-8')
-            prompt = prompt_for(self.project, checkout, kind, scope, implementer, fix, implemented_by,
-                                allow_open_fix=allow_open_fix, preflight=preflight, with_identities=with_identities)
+            prompt = prompt_for(self.project, checkout, kind, scope, implementer, implemented_by,
+                                preflight=preflight, with_identities=with_identities,
+                                environment=target['name'] if target else None)
             session = str(uuid.uuid4()) if agent['runner'] == 'claude' else None
-            settings = dict(agent=agent, implementer=implementer, implemented_by=implemented_by)
+            # 本机以外环境的绑定（入口地址与凭据来源）在启动时固定：注入会话的账号、会话的 run prepare 与接续都用这一份（只存变量名）。
+            external = bool(target and not target['local'])
+            settings = dict(agent=agent, implementer=implementer, implemented_by=implemented_by,
+                            environment=target['name'] if target else None,
+                            addresses=dict(target['addresses']) if external else {},
+                            credentials=dict(target['credentials']) if external else {})
             attempts = [dict(new_attempt(1, agent, session, log), settings=settings)] if kind == 'run' else []
             self.spawn_attempt(launch_id, checkout, settings, prompt, log, session, attempts)
         result = self.read(launch_id)
@@ -432,6 +439,16 @@ class Launcher:
             env['SOP_BOARD_IMPLEMENTER'] = settings['implementer']
         elif settings.get('implemented_by'):
             env['SOP_BOARD_IMPLEMENTED_BY'] = settings['implemented_by']
+        chosen = settings.get('environment')
+        if chosen and chosen != LOCAL:
+            # 本机以外的环境：去掉继承的各入口地址变量（会话从 run.env 取本轮地址）与换了来源的凭据变量，
+            # 再注入启动时固定的来源变量的取值；另一个环境的地址与账号不会带进会话。取值仍只在环境变量里。
+            credentials = settings.get('credentials') or {}
+            for variable in self.project.address_names() | set(credentials):
+                env.pop(variable, None)
+            for variable, source in credentials.items():
+                if os.environ.get(source):
+                    env[variable] = os.environ[source]
         work = work_directory(self.project, checkout)
         writable = [str(path.resolve()) for path in (self.project.data, self.project.data.parent / 'evidence')]
         argv = self.argv(agent, prompt, work, writable, session)
@@ -455,8 +472,9 @@ class Launcher:
         read_end, write_end = os.pipe()
         relay = None
         try:
+            # 转写进程与会话用同一份环境变量，按会话实际拿到的凭据取值遮蔽。
             relay = subprocess.Popen([sys.executable, '-m', 'sop_board.relay', '--data', str(self.project.data), '--log', str(log)],
-                                     stdin=read_end, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                                     env=env, stdin=read_end, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             try:
                 process = subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=write_end,
                                            stderr=subprocess.STDOUT, start_new_session=True)
@@ -691,6 +709,11 @@ class Launcher:
                 runs = self.run_rows(launch_id, prepared=True)
                 for work in runs:
                     archive_drafts(work, last['attempt'])
+                # 接续接手已准备的运行时，凭据来源用那个运行准备时固定的绑定。
+                from .runs import binding_of
+                bound = next((binding for binding in map(binding_of, runs) if binding), None)
+                if bound:
+                    settings = dict(settings, credentials=bound['credentials'])
                 previous = Path(first['log']).with_suffix('.prompt.md').read_text(encoding='utf-8')
                 resumed = Template(files('sop_board').joinpath('prompts', 'launch-retry.md').read_text(encoding='utf-8')).substitute(
                     ended_at=last['ended_at'], exit_code=last['exit_code'] if last['exit_code'] is not None else '未知',
@@ -995,6 +1018,7 @@ def public(row, runs, *, local, attempts=None, store=None):
                           unadjudicated=progress.unadjudicated(run, data))
         run_views.append(shaped)
     item = dict(id=row['id'], kind=row['kind'], agent=row['agent'], scope=json.loads(row['scope']), status=row['status'],
+                environment=(attempts[0].get('settings') or {}).get('environment') if attempts else None,
                 exit_code=row['exit_code'], requested_by=row['requested_by'], started_at=row['started_at'],
                 ended_at=row['ended_at'], checkout=row['checkout'], runs=run_views)
     if row['kind'] == 'run':
@@ -1073,10 +1097,9 @@ def _register():
         return json_response(dict(ok=True, launch=app.launcher.start(
             checkout, request.json_field('kind') or 'run', request.json_field('scope') or [],
             requested_by=request.json_field('requested_by') or '本机', implementer=request.json_field('implementer'),
-            implemented_by=request.json_field('implemented_by'), fix=request.json_field('fix'),
-            allow_open_fix=bool(request.json_field('allow_open_fix')), runner=request.json_field('runner'),
+            implemented_by=request.json_field('implemented_by'), runner=request.json_field('runner'),
             model=request.json_field('model'), effort=request.json_field('effort'), note=request.json_field('note'),
-            with_identities=request.json_field('with_identities'))))
+            with_identities=request.json_field('with_identities'), environment=request.json_field('environment'))))
 
     @route('POST', '/local/launch/stop', 'token')
     def stop(app, request):

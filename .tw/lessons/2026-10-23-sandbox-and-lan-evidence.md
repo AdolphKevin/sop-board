@@ -4,7 +4,7 @@ scope: ["self:docs/verification.md", "self:src/sop_board/daemon.py", "self:src/s
 tags: ["沙箱", "内网", "真实模型", "自检", "独立验收"]
 source: ["https://github.com/AdolphKevin/sop-board/commit/d50b3ad7443df8ca7610f82673c65707778c4e14"]
 verified: {"self": {"commit": "af809e9776e032770961d6e4c8d684c0bd355ead", "date": "2026-11-10"}}
-guards: ["self:docs/sop/run.yaml#RUN-04-P01"]
+guards: ["self:docs/sop/local-environment.yaml#LEN-03-N01"]
 ---
 # 沙箱自检不能替代真实模型与内网入口证据
 

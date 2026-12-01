@@ -1,7 +1,9 @@
 """运行：会话经 CLI 准备与提交场景执行；人工复测标注。
 
-一次运行绑定一个检出、准备时的产品快照与执行者。结果按 检出 + 场景指纹 登记，并记下准备时的快照；
-运行中途内容变化的场景只作废这些场景；执行期间产品文件变化的路径记在结果上，只作版本记录。
+一次运行绑定一个检出、分支、环境与执行者。结果按场景指纹登记，记下分支、环境、产出机器、执行时间、执行者、实现者与独立性；
+产品快照只留在本机环境里（准备时与环境启动时不同就重启），不记在运行与结果上。运行中途内容变化的场景只作废这些场景。
+环境由使用者指定（--env）：“本机”由看板按检出拉起；其他环境看板不启停，入口地址取自声明，只按身份租约分开。
+运行所选的环境记在本机摘要（local_work.result 的 environment）与业务记录库的 work.environment。
 """
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
@@ -12,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shlex
 from string import Template
 import shutil
 import sys
@@ -24,11 +27,15 @@ from .entries import identities as entry_identities
 from .errors import APIError, reject
 from .store import dumps, loads, now
 
-REASONS = {'new': '未执行', 'guard-failed': '守护未通过', 'failed': '上次不通过', 'rerun': '须实际执行'}
-PENDING_STATES = {'not-run': 'new', 'retest': 'guard-failed', 'fail': 'failed', 'blocked': 'failed', 'skip': 'failed'}
+REASONS = {'new': '未执行', 'failed': '上次不通过', 'rerun': '须实际执行'}
+PENDING_STATES = {'not-run': 'new', 'fail': 'failed', 'blocked': 'failed', 'skip': 'failed'}
 RESULT_FIELDS = {'scenario', 'status', 'actual', 'executed_at', 'evidence', 'finding', 'note', 'executor', 'session',
                  'cause', 'suspect_defect', 'reservation', 'gap'}
-EVIDENCE_ROOTS = ('evidence', 'steps')   # 自己保存的证据，以及经看板操作留下的页面结构与截图
+# 证据是用户看到的内容：执行者存在 evidence/ 下的截图、原样响应、输出与消息，以及 browser do --shot 的截图 steps/<n>.png。
+# 页面结构（steps/<n>.txt、steps/<n>.out.txt）与操作记录（steps.jsonl）是找路的材料，不算证据。
+SCREENSHOT_STEP = re.compile(r'steps/[0-9]+\.png')
+NOT_EVIDENCE = ('页面结构与操作记录不算证据：Web 入口附截图（browser do --shot 的 steps/<n>.png 或 evidence/ 下的图片），'
+                '接口、命令行与消息入口附 evidence/ 下的原样响应、输出或消息')
 SHORT_TEXT = 300
 
 
@@ -39,6 +46,61 @@ def session_id(explicit):
     if not value or not value.strip():
         reject(422, 'session-required', 'session', '取不到执行者会话编号：请用 --session <会话编号> 指定（Claude Code 用会话的 session_id）')
     return value.strip()
+
+
+def environment_of(work):
+    """运行所选的环境名（准备时写进本机摘要）。"""
+    return loads(work.get('result') if isinstance(work, dict) else work['result'], {}).get('environment')
+
+
+def binding_of(work):
+    """运行准备时固定的环境绑定（prepare.json 的 environment）：本机以外的环境返回 {name, addresses, credentials}，
+    credentials 只有凭据变量 → 来源变量名；“本机”或还没写好运行目录时返回 None。
+    绑定读不出来时返回 run-binding-invalid，不退回当前配置。"""
+    name = environment_of(work)
+    if not name or name == config.LOCAL or not work['dir']:
+        return None
+    path = Path(work['dir']) / 'prepare.json'
+    try:
+        prepared = json.loads(path.read_text(encoding='utf-8'))['environment']
+        return dict(name=name, addresses=dict(prepared['addresses']), credentials=dict(prepared['credentials']))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise APIError(409, 'run-binding-invalid', [dict(field='run', problem=(
+            f"运行 #{work['id']} 准备时固定的环境绑定（{path}）读不出来：用 sop-board run abandon --run {work['id']} "
+            '放弃这轮后重新准备'))]) from error
+
+
+def launch_binding(context, launch, chosen):
+    """由看板启动的运行：启动时固定的本机以外环境的绑定 {addresses, credentials}，与注入会话的账号同出一份声明；
+    手动准备、选“本机”或启动选的是别的环境时为 None（由守护进程按当前声明取定）。"""
+    if not launch or chosen['local']:
+        return None
+    from .launcher import read_attempts
+    with context.store.local() as db:
+        row = db.execute('SELECT * FROM launches WHERE id=?', (launch,)).fetchone()
+    attempts = read_attempts(row) if row else []
+    settings = attempts[0].get('settings') if attempts else None
+    if not settings or settings.get('environment') != chosen['name']:
+        return None
+    return dict(addresses=dict(settings.get('addresses') or {}), credentials=dict(settings.get('credentials') or {}))
+
+
+def bound_sources(work):
+    """运行绑定里凭据改取的来源变量名，并入遮蔽清单；绑定读不出来时为空（遮蔽照常按当前配置）。"""
+    try:
+        binding = binding_of(work)
+    except APIError:
+        return set()
+    return set(binding['credentials'].values()) if binding else set()
+
+
+def run_environment(context, run_id):
+    """运行编号 → (所选环境名, 准备时固定的绑定或 None)。环境已从配置里删掉的外部运行照常按绑定工作。"""
+    work = load_work(context, run_id)
+    name, binding = environment_of(work), binding_of(work)
+    if name not in context.project.environments and binding is None:
+        reject(409, 'env-unknown', 'environment', f'运行 #{run_id} 选的环境 {name} 已不在 config.yaml 的 environments 里')
+    return name, binding
 
 
 def web_entry(entry):
@@ -54,15 +116,9 @@ def probe_candidates(scope, scenes):
                  entry=scenes[item['scenario']]['verify']) for item in scope]
 
 
-def scope_for(context, scenes, derived, requested, fix=None):
+def scope_for(context, scenes, derived, requested):
     """返回 [{scenario, reason}]。requested：'pending'、'all' 或场景列表。"""
     items = derived['items']
-    if fix is not None:
-        keys = [scenarios.key(p['file'], p['scenario']) for p in fix['problems']]
-        missing = [k for k in keys if k not in scenes]
-        if missing:
-            reject(409, 'fix-scenario-missing', 'fix', '修复的问题场景已不在当前场景文件中：' + '、'.join(missing))
-        return [dict(scenario=k, reason='rerun') for k in keys]
     if requested in (['pending'], ['all']):
         result = []
         held = {item['key'] for item in derived['held']}
@@ -86,9 +142,7 @@ def scope_for(context, scenes, derived, requested, fix=None):
 
 
 def pending_reason(info):
-    """状态 → 本轮原因；修复关闭导致的待复测须实际执行（rerun）。"""
-    if info.get('cause') == 'fix-closed':
-        return 'rerun'
+    """状态 → 本轮原因。"""
     return PENDING_STATES.get(info['state'], 'rerun')
 
 
@@ -106,8 +160,10 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures_d
     counts = {}
     for item in scope:
         counts[item['reason']] = counts.get(item['reason'], 0) + 1
-    lines = [f'# 运行 #{work_id} 速查卡', '', '先读本卡与 prompt.md；参考文档只在遇到对应情况时再读。', '', '## 本轮范围', '',
-             f"- {len(scope)} 个场景：" + '，'.join(f"{REASONS[k]} {v}" for k, v in sorted(counts.items())) + '（明细见 pending.json）。']
+    lines = [f'# 运行 #{work_id} 速查卡', '', '先读本卡与 prompt.md；参考文档只在遇到对应情况时再读。', '']
+    lines += environment_lines(environment)
+    lines += ['', '## 本轮范围', '',
+              f"- {len(scope)} 个场景：" + '，'.join(f"{REASONS[k]} {v}" for k, v in sorted(counts.items())) + '（明细见 pending.json）。']
     for name, entry in sorted(entries.items()):
         lines.append(f"- 入口 {name}（{entry.get('surface')}）：证据 {'、'.join(entry.get('evidence', []))}")
     if invalid_files:
@@ -131,7 +187,8 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures_d
     missing = {name: var for name, var in (environment.get('missing_address_env') or {}).items() if name in entries}
     if missing:
         lines += ['', '## 入口地址缺失', '']
-        lines += [f'- 入口 {name}：环境没有给出 {var}。用这个入口的场景写 not-executed、cause: environment，finding 写“入口 {name} 的地址 {var} 本机环境没有给出”。'
+        where = '本机环境没有给出' if environment.get('local', True) else f"环境 {environment.get('name')} 没有声明"
+        lines += [f'- 入口 {name}：{where} {var}。用这个入口的场景写 not-executed、cause: environment，finding 写“入口 {name} 的地址 {var} {where}”。'
                   for name, var in sorted(missing.items())]
     services = environment.get('services') or []
     if services:
@@ -147,7 +204,7 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures_d
                   '按场景起点与步骤用到的业务能力，对照括号里的业务说明找到对应的服务：',
                   '',
                   '- 用到的服务本机未搭建、已停止或未上报：写 not-executed、cause: environment，finding 写“<服务>（<业务说明>）本机未搭建”等实际状态。不启动服务、不登记仓库、不改配置。',
-                  '- 用到的服务异常退出（准备前或执行中）：写 blocked、cause: environment，finding 附 `env status` 给出的日志末尾。',
+                  '- 用到的服务异常退出（准备前或执行中）：写 blocked、cause: environment，finding 写入口上看到的现象（例如连不上、返回 5xx）与能看到的请求编号。',
                   '- 场景起点要求某个依赖不可用：先 `sop-board env stop <服务>` 停掉对应的可停服务，再执行；结果写好后 `sop-board env start <服务>`，或交给提交时自动恢复。'
                   'executed_at 写服务停着期间的实际执行时刻。对应的服务本机未搭建时写 not-executed、cause: environment；不可停，或依赖是外部共享的中间件时写 blocked、cause: capability 并写明原因。',
                   '- 不用到这些服务的场景照常执行。']
@@ -174,25 +231,42 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures_d
     (directory / 'brief.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
+def environment_lines(environment):
+    """速查卡的“环境”一节：在哪个环境验收、看板能不能停启它、凭据在这个环境取哪个变量。"""
+    name = environment.get('name')
+    about = f"（{environment['about']}）" if environment.get('about') else ''
+    lines = ['## 环境', '']
+    if environment.get('local', True):
+        lines.append(f'- 本轮在环境“{name}”{about}验收：看板按检出拉起，入口地址见 run.env。')
+        return lines
+    lines += [f'- 本轮在环境“{name}”{about}验收：看板不启停这个环境，入口地址取自声明，见 run.env；别的运行可以同时用它。',
+              f'- 所选环境 {name} 不能停启服务：场景起点要求某个依赖不可用时，写 not-executed、cause: environment，'
+              f'finding 写“所选环境 {name} 不能停启服务”；不结束、不重启这个环境的任何进程，不改它的配置。',
+              '- 声明的账号照常由你用凭据变量直接登录，以账号权限操作，像真实用户一样，不篡改数据；数据配方只在写明可用这个环境时能用。']
+    for variable, source in sorted((environment.get('credentials') or {}).items()):
+        lines.append(f'- 凭据变量 {variable} 在这个环境取环境变量 {source} 的值（经看板启动的会话已经换好）。')
+    return lines
+
+
 def invalid_files(found):
     return [dict(p, file=str(info['path'])) for info in found['files'].values() for p in info['problems']]
 
 
-def validate_scope(context, requested, fix=None, *, session=None, launch=None):
-    """准备与启动共用的只读前置检查。"""
+def validate_scope(context, requested, *, environment, session=None, launch=None):
+    """准备与启动共用的只读前置检查；场景占用只看本检出选了同一环境的 prepared 运行。"""
     from .cli import scene_board
-    found, snapshot, derived = scene_board(context)
+    found, derived = scene_board(context)
     scenarios.require_files(found, {value.split('#', 1)[0] for value in requested if '#' in value})
-    scope = scope_for(context, found['scenarios'], derived, requested, fix)
+    scope = scope_for(context, found['scenarios'], derived, requested)
     if not scope:
         raise APIError(409, 'nothing-to-run', [dict(field='scope', problem='没有需要执行的场景')] + invalid_files(found),
                        held=excluded_holds(derived, requested))
     with context.store.local() as db:
-        scope = without_taken(scope, taken_scenarios(db, context.checkout), requested, fix, session=session, launch=launch)
+        scope = without_taken(scope, taken_scenarios(db, context.checkout, environment), requested, session=session, launch=launch)
     if not scope:
         raise APIError(409, 'nothing-to-run', [dict(field='scope', problem='没有需要执行的场景：其余场景都在本检出别的 prepared 运行里')]
                        + invalid_files(found), held=excluded_holds(derived, requested))
-    return found, snapshot, derived, scope
+    return found, derived, scope
 
 
 def excluded_holds(derived, requested):
@@ -207,11 +281,11 @@ def selected_holds(derived, keys):
     return [item for item in derived['held'] if item['key'] in keys]
 
 
-def taken_scenarios(db, checkout, exclude=None):
-    """本检出别的 prepared 运行里的场景 → 运行记录。"""
+def taken_scenarios(db, checkout, environment, exclude=None):
+    """本检出选了同一环境的别的 prepared 运行里的场景 → 运行记录。别的环境的运行不占场景，身份由整机身份租约裁决。"""
     taken = {}
     for row in db.execute("SELECT * FROM local_work WHERE checkout=? AND kind='run' AND status='prepared' ORDER BY id", (checkout.id,)):
-        if row['id'] != exclude:
+        if row['id'] != exclude and environment_of(row) == environment:
             for item in json.loads(row['scope'] or '[]'):
                 taken.setdefault(item['scenario'], dict(row))
     return taken
@@ -221,9 +295,9 @@ def same_session(work, session, launch):
     return bool((session and work['session'] == session) or (launch and work['launch'] and work['launch'] == launch))
 
 
-def without_taken(scope, taken, requested, fix=None, *, session=None, launch=None):
-    """pending 与 all 跳过别的运行里的场景；明确指定的场景（含修复的问题场景）在别的运行里时返回 scenario-in-run。"""
-    if fix is None and requested in (['pending'], ['all']):
+def without_taken(scope, taken, requested, *, session=None, launch=None):
+    """pending 与 all 跳过别的运行里的场景；明确指定的场景在别的运行里时返回 scenario-in-run。"""
+    if requested in (['pending'], ['all']):
         return [item for item in scope if item['scenario'] not in taken]
     clashes = [item['scenario'] for item in scope if item['scenario'] in taken]
     if clashes:
@@ -241,19 +315,20 @@ def without_taken(scope, taken, requested, fix=None, *, session=None, launch=Non
     return scope
 
 
-def resume_prepared(context, requested, executor, launch, fix_id):
-    """只返回有首次准备输出、属于调用会话且覆盖本次范围的运行；不重写运行目录。"""
+def resume_prepared(context, requested, executor, launch, environment):
+    """只返回有首次准备输出、属于调用会话、同一环境且覆盖本次范围的运行；不重写运行目录。"""
     with context.store.local() as db:
         candidates = [dict(row) for row in db.execute(
             "SELECT * FROM local_work WHERE checkout=? AND kind='run' AND status='prepared' ORDER BY created_at DESC, id DESC",
-            (context.checkout.id,)) if same_session(row, executor, launch) and row['fix'] == fix_id and row['dir']]
+            (context.checkout.id,)) if same_session(row, executor, launch) and row['dir']
+            and environment_of(row) == environment]
     keys = None
     for work in candidates:
         path = Path(work['dir']) / 'prepare.json'
         if not path.is_file():
             continue
         output = json.loads(path.read_text(encoding='utf-8'))
-        if fix_id is None and requested not in (['pending'], ['all']):
+        if requested not in (['pending'], ['all']):
             if keys is None:
                 if all('#' in value for value in requested):
                     keys = set(requested)
@@ -284,35 +359,34 @@ def resume_prepared(context, requested, executor, launch, fix_id):
     return None
 
 
-def prepare(context, requested, *, session=None, fix_id=None, launch=None, identities=None, wait=0, allow_open_fix=False,
-            with_identities=None):
+def prepare(context, requested, *, session=None, launch=None, identities=None, wait=0, with_identities=None, environment=None):
     project, checkout, store = context.project, context.checkout, context.store
     launch = launch or (int(os.environ['SOP_BOARD_LAUNCH']) if os.environ.get('SOP_BOARD_LAUNCH', '').isdigit() else None)
     executor = session_id(session)
-    resumed = resume_prepared(context, requested, executor, launch, fix_id)
+    # 接续自己已准备的运行按运行记下的环境名与绑定：环境之后从配置里删了也能接着做完。
+    named = environment if isinstance(environment, str) and environment.strip() else None
+    resumed = resume_prepared(context, requested, executor, launch, named or project.choose_environment(None)['name'])
     if resumed is not None:
         return resumed
+    # 新准备先选环境：多个环境没给 --env、或名称未声明时，在任何占用、拉起与登记之前拒绝。
+    chosen_env = project.choose_environment(environment)
     operator = config.require_operator()
-    fix = None
-    if fix_id is not None:
-        from . import fixes
-        fix = fixes.for_verify(context, fix_id, executor)
-    found, snapshot, derived, scope = validate_scope(context, requested, fix, session=executor, launch=launch)
+    found, derived, scope = validate_scope(context, requested, environment=chosen_env['name'], session=executor, launch=launch)
     scenes = found['scenarios']
-    checked = daemon.call(project, 'POST', '/local/run/check', dict(
-        checkout=checkout.name, session=executor, allow_open_fix=allow_open_fix))
-    snapshot = gitops.snapshot(checkout.paths, project.exclusions(guards.test_exclusions(context)), files=True)
+    # 产品快照只交给守护进程比较本机环境：与环境启动时不同就重启。不记在运行上；别的环境不比较。
+    digest = (gitops.product_digest(checkout.paths, project.exclusions(guards.test_exclusions(context)))
+              if chosen_env['local'] else None)
     from .checkouts import branch_of
     # 登记运行与占住场景在同一个本机事务里：并行准备的两个会话不会拿到同一个场景。
     with store.local_tx() as db:
-        scope = without_taken(scope, taken_scenarios(db, checkout), requested, fix, session=executor, launch=launch)
+        scope = without_taken(scope, taken_scenarios(db, checkout, chosen_env['name']), requested, session=executor, launch=launch)
         if not scope:
             raise APIError(409, 'nothing-to-run', [dict(field='scope', problem='没有需要执行的场景：其余场景都在本检出别的 prepared 运行里')],
                            held=excluded_holds(derived, requested))
-        cursor = db.execute("INSERT INTO local_work(kind,checkout,status,session,operator,implementer,fix,launch,dir,scope,branch,"
-                            "created_at) VALUES ('run',?,'prepared',?,?,?,?,?,'',?,?,?)",
-                            (checkout.id, executor, operator, fix['session'] if fix else None, fix_id, launch,
-                             dumps(scope), branch_of(project, checkout), now()))
+        cursor = db.execute("INSERT INTO local_work(kind,checkout,status,session,operator,launch,dir,scope,branch,result,"
+                            "created_at) VALUES ('run',?,'prepared',?,?,?,'',?,?,?,?)",
+                            (checkout.id, executor, operator, launch, dumps(scope), branch_of(project, checkout),
+                             dumps(dict(environment=chosen_env['name'])), now()))
         work_id = cursor.lastrowid
     candidates = probe_candidates(scope, scenes)
     entries = {name: project.entries[name] for name in sorted({item['entry'] for item in candidates})}
@@ -332,7 +406,8 @@ def prepare(context, requested, *, session=None, fix_id=None, launch=None, ident
         entries = {**entries, **{name: project.entries[name] for name in sorted(set(extra.values())) if name not in entries}}
         acquired = daemon.call(project, 'POST', '/local/run/acquire', dict(
             checkout=checkout.name, run=work_id, identities=chosen, extra=sorted(extra), session=executor, pid=os.getpid(), wait=wait,
-            candidates=candidates, fixing=fix is not None, digest=snapshot['product_digest'], allow_open_fix=allow_open_fix),
+            candidates=candidates, digest=digest, environment=chosen_env['name'],
+            binding=launch_binding(context, launch, chosen_env)),
             timeout=max(0, wait) + 1800 + probes.timeout(entries.values()))
         directory = Path(acquired['directory'])
         environment, leased = acquired['environment'], acquired['browsers']
@@ -348,8 +423,8 @@ def prepare(context, requested, *, session=None, fix_id=None, launch=None, ident
                     for cause, item in derived['book'].resolved_holds(key, scenes[key]['fingerprint']).items()]
         browsers = {k: v for k, v in leased.items() if 'space' in v}
         browser_problems = {k: v['problem'] for k, v in leased.items() if 'problem' in v}
-        materialize(context, directory, work_id, scope, scenes, entries, environment, snapshot, browsers, browser_problems,
-                    fix, invalid_files(found), selected_dispositions=selected_dispositions, held=held, resolved=resolved,
+        materialize(context, directory, work_id, scope, scenes, entries, environment, browsers, browser_problems,
+                    invalid_files(found), selected_dispositions=selected_dispositions, held=held, resolved=resolved,
                     skipped=skipped, launch=launch)
         prepared_at = now()
         by_entry = {report['entry']: report['at'] for report in reports}
@@ -363,27 +438,27 @@ def prepare(context, requested, *, session=None, fix_id=None, launch=None, ident
                       session=executor, scope=scope, browser_problems=browser_problems, invalid_files=invalid_files(found),
                       dispositions=selected_dispositions, held=held, probes=reports, probe_skipped=skipped,
                       progress=progress.summary(dict(scope=dumps(scope), status='prepared'), data),
-                      environment=dict(state=environment['state'], address_env=environment.get('address_env', {})),
+                      environment=dict(name=chosen_env['name'], state=environment['state'],
+                                       address_env=environment.get('address_env', {}),
+                                       # 本轮的绑定：之后的探测、配方与接续都用它；只有变量名，没有凭据取值。
+                                       addresses={} if chosen_env['local'] else dict(environment.get('address_env', {})),
+                                       credentials={} if chosen_env['local'] else dict(environment.get('credentials', {}))),
                       services=public_services(environment.get('services', [])), not_running=environment.get('not_running', []),
                       missing_address_env=environment.get('missing_address_env', {}))
         (directory / 'prepare.json').write_text(json.dumps(output, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        product = {k: v for k, v in snapshot.items() if k != 'files'}
-        result = dict(sessions=[executor])
-        allowed = acquired.get('allowed_open_fix') or checked.get('allowed_open_fix')
-        if allowed is not None:
-            result['allowed_open_fix'] = allowed
+        result = dict(sessions=[executor], environment=chosen_env['name'])
         with store.lock:
             if skipped:
                 with store.local() as db:
                     work = dict(db.execute('SELECT * FROM local_work WHERE id=?', (work_id,)).fetchone())
-                work.update(scope=dumps(scope), snapshot=dumps(product), product_digest=snapshot['product_digest'])
+                work.update(scope=dumps(scope))
                 # 共享库提交前先核对本机更新可写。单机库用同一个事务更新运行与业务记录。
                 with (store.local_tx() if store.shared else nullcontext()) as local, store.records_tx() as db:
                     record, result = publish_probe_skips(db, context, work, result, skipped, scenes, reports)
-                    finish_prepare(db if local is None else local, work_id, directory, scope, product, result, record)
+                    finish_prepare(db if local is None else local, work_id, directory, scope, result, record)
             else:
                 with store.local_tx() as db:
-                    finish_prepare(db, work_id, directory, scope, product, result, None)
+                    finish_prepare(db, work_id, directory, scope, result, None)
     except BaseException:
         with store.local_tx() as db:
             db.execute('UPDATE browser_instances SET holder=NULL WHERE holder=?', (holder,))
@@ -394,9 +469,9 @@ def prepare(context, requested, *, session=None, fix_id=None, launch=None, ident
     return output
 
 
-def finish_prepare(db, work_id, directory, scope, snapshot, result, record):
-    db.execute('UPDATE local_work SET dir=?, scope=?, snapshot=?, product_digest=?, result=?, record=? WHERE id=?',
-               (str(directory), dumps(scope), dumps(snapshot), snapshot['product_digest'], dumps(result), record, work_id))
+def finish_prepare(db, work_id, directory, scope, result, record):
+    db.execute('UPDATE local_work SET dir=?, scope=?, result=?, record=? WHERE id=?',
+               (str(directory), dumps(scope), dumps(result), record, work_id))
 
 
 def probe_adjudication(row, at):
@@ -410,7 +485,8 @@ def publish_probe_skips(db, context, work, result, skipped, scenes, reports):
     times = {report['entry']: report['at'] for report in reports}
     operator = work['operator']
     db.lock_sequence()
-    record, fresh = works.publish(db, store, work, checkout=checkout.name, branch=work['branch'], prepared=True)
+    record, fresh = works.publish(db, store, work, checkout=checkout.name, branch=work['branch'], prepared=True,
+                                  environment=environment_of(work))
     if not fresh:
         return record, loads(db.value('SELECT result FROM work WHERE id=?', (record,)), {})
     items = []
@@ -453,7 +529,7 @@ def launch_note(context, launch):
     return path.read_text(encoding='utf-8').strip() if path.is_file() else None
 
 
-def materialize(context, directory, work_id, scope, scenes, entries, environment, snapshot, browsers, browser_problems, fix,
+def materialize(context, directory, work_id, scope, scenes, entries, environment, browsers, browser_problems,
                 invalid_files=(), *, selected_dispositions=(), held=(), resolved=(), skipped=(), launch=None):
     project, checkout = context.project, context.checkout
     reasons = {item['scenario']: item['reason'] for item in scope}
@@ -467,11 +543,9 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
     (directory / 'entries.json').write_text(dumps(dict(entries=entries, addresses={
         name: addresses.get(entry.get('address_env')) for name, entry in entries.items() if entry.get('address_env')})), encoding='utf-8')
     (directory / 'repos.json').write_text(dumps({alias: str(path) for alias, path in checkout.paths.items()}), encoding='utf-8')
-    (directory / 'snapshot.json').write_text(dumps({k: v for k, v in snapshot.items() if k != 'files'}), encoding='utf-8')
-    (directory / 'product-files.json').write_text(dumps(snapshot['files']), encoding='utf-8')
     # 准备时各服务的状态与业务说明，供执行会话把场景起点对应到服务；提交时据此区分运行期间才异常退出的服务。
     (directory / 'services.json').write_text(json.dumps(dict(
-        at=now(), environment=environment.get('state'), services=environment.get('services', []),
+        at=now(), name=environment.get('name'), environment=environment.get('state'), services=environment.get('services', []),
         not_running=environment.get('not_running', []), missing_address_env=environment.get('missing_address_env', {})),
         ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     web = [scene for scene in selected if web_entry(entries[scene['verify']])]
@@ -494,8 +568,10 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
         if maps:
             (directory / 'atlas.json').write_text(dumps(dict(entries=maps)), encoding='utf-8')
             env_lines['SOP_BOARD_ATLAS'] = str(directory / 'atlas.json')
-    env_lines.update(SOP_BOARD_RUN=str(work_id), SOP_BOARD_CHECKOUT=checkout.name)
-    (directory / 'run.env').write_text(''.join(f"{name}={value}\n" for name, value in sorted(env_lines.items())), encoding='utf-8')
+    env_lines.update(SOP_BOARD_RUN=str(work_id), SOP_BOARD_CHECKOUT=checkout.name, SOP_BOARD_ENVIRONMENT=environment.get('name') or '')
+    # 每个值按 shell 单引号规则引用：地址或环境名里有 shell 字符时，set -a; . ./run.env 照原文取回。
+    (directory / 'run.env').write_text(''.join(f"{name}={shlex.quote(str(value))}\n" for name, value in sorted(env_lines.items())),
+                                       encoding='utf-8')
     write_brief(directory, work_id, scope, entries, browser_problems, project.fixtures is not None, environment, invalid_files,
                 selected_dispositions, held, resolved, skipped, project.scenario_timeout)
     if (directory / 'atlas.json').exists():
@@ -522,9 +598,7 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
             brief.write('\n## 已登记过的前置缺口\n\n本轮遇到同一个缺口时，结果行的 gap 照抄这里的写法：\n\n'
                         + ''.join(f'- {gap}\n' for gap in gaps))
     prompt = Template(files('sop_board').joinpath('prompts', 'run.md').read_text(encoding='utf-8')).substitute(
-        run=work_id, directory=directory,
-        checkout=checkout.name, verify_note=('这是修复 #%d 的独立复验：逐条完整执行，不能保留旧通过，也不接受 not-executed；'
-                                 '本机缺少条件时停下报告缺什么。' % fix['id']) if fix else '')
+        run=work_id, directory=directory, checkout=checkout.name)
     (directory / 'prompt.md').write_text(prompt, encoding='utf-8')
     from .redaction import clean_task_output
     clean_task_output(directory, ())
@@ -655,9 +729,15 @@ def read_results(directory, scope, *, target=None):
     return rows, lines, partial
 
 
-def validate_row(directory, key, row, *, line=None, fixing=False):
+def validate_row(directory, key, row, *, scene, line=None):
+    """实际执行的通过与失败按场景 verify 引用的入口核对证据：Web 入口至少一张截图，其他入口至少一份 evidence/ 下的文件或截图。
+    入口类型只在通过与失败时才读（运行目录 entries.json）；受阻、跳过与未执行不受它影响。"""
     def invalid(field, problem):
         raise invalid_result(field, f'{key}：{problem}', key=key, line=line)
+
+    def not_evidence(name):
+        parts = Path(name).parts
+        return parts[:1] == ('steps',) and not SCREENSHOT_STEP.fullmatch(Path(*parts).as_posix()) or parts == ('steps.jsonl',)
 
     extra = sorted(set(row) - RESULT_FIELDS)
     if extra:
@@ -673,8 +753,6 @@ def validate_row(directory, key, row, *, line=None, fixing=False):
         invalid('cause', 'cause 只用于 blocked 或 not-executed')
     if 'suspect_defect' in row and (state != 'blocked' or row['suspect_defect'] is not True):
         invalid('suspect_defect', 'suspect_defect 只用于 blocked，值须为 JSON true')
-    if state == 'not-executed' and fixing:
-        invalid('status', '独立复验须完整执行，不接受未执行标记')
     for field, allowed, where in (('reservation', state == 'pass', 'pass'),
                                   ('gap', state == 'blocked' and row.get('cause') == 'precondition', 'blocked、cause: precondition')):
         if field in row:
@@ -701,19 +779,53 @@ def validate_row(directory, key, row, *, line=None, fixing=False):
         invalid('evidence', 'evidence 应为路径数组')
     if state == 'not-executed':
         if evidence:
-            invalid('evidence', '未执行不附证据')
+            shown = next((name for name in evidence if isinstance(name, str) and not_evidence(name)), None)
+            invalid('evidence', f'{shown}：未执行不附证据；{NOT_EVIDENCE}' if shown else '未执行不附证据')
         return
+    root = Path(directory).resolve()
     for name in evidence:
-        if (not isinstance(name, str) or Path(name).is_absolute() or '..' in Path(name).parts
-                or Path(name).parts[:1] not in [(root,) for root in EVIDENCE_ROOTS] or len(Path(name).parts) < 2):
-            invalid('evidence', '证据须为 evidence/ 或 steps/ 下的相对路径')
+        if not isinstance(name, str) or Path(name).is_absolute() or '..' in Path(name).parts:
+            invalid('evidence', '证据须为运行目录下的相对路径')
+        parts = Path(name).parts
+        if not_evidence(name):
+            invalid('evidence', f'{name}：{NOT_EVIDENCE}')
+        if not (parts[:1] == ('evidence',) and len(parts) > 1 or parts[:1] == ('steps',)):
+            invalid('evidence', f'{name}：证据须为 evidence/ 下的文件或 browser do --shot 的截图 steps/<n>.png')
         path = directory / name
-        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to((directory / Path(name).parts[0]).resolve()):
+        # 证据根目录（evidence/、steps/）本身是符号链接时一律拒绝，边界按真实的运行目录核对。
+        if (directory / parts[0]).is_symlink():
+            invalid('evidence', f'{parts[0]}/ 是符号链接：证据须放在运行目录里')
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root / parts[0]):
             invalid('evidence', f'证据文件不存在或越界：{name}')
         if path.stat().st_size > 64 * 1024 * 1024:
             invalid('evidence', f'证据超过 64 MiB：{name}')
-    if state in ('pass', 'fail') and not evidence:
-        invalid('evidence', '实际执行的 pass、fail 至少要有一份真实证据')
+    if state in ('pass', 'fail'):
+        if not evidence:
+            invalid('evidence', '实际执行的 pass、fail 至少附一份用户看到的内容：' + NOT_EVIDENCE.split('：', 1)[1])
+        if (scene_surface(directory, scene, key, line) == 'web'
+                and not any(Path(name).parts[0] == 'steps' or is_image(name) for name in evidence)):
+            invalid('evidence', 'Web 入口实际执行的 pass、fail 至少附一张截图（browser do --shot 的 steps/<n>.png 或 evidence/ 下的图片）')
+
+
+def is_image(name):
+    from .evidence_types import content_type
+    return content_type(name).startswith('image/')
+
+
+def scene_surface(directory, scene, key, line=None):
+    """场景 verify 引用的入口在本轮的类型（运行目录 entries.json 里入口的 surface）。
+    entries.json 读不出、没有这个入口或入口没写类型时返回 result-invalid，写明场景与文件。"""
+    path = Path(directory) / 'entries.json'
+    verify = scene.get('verify')
+    try:
+        entries = json.loads(path.read_text(encoding='utf-8'))['entries']
+        surface = entries[verify]['surface']
+        if not isinstance(surface, str) or not surface:
+            raise TypeError(surface)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise invalid_result('evidence', f'{key}：从 {path} 确定不了场景所用入口 {verify} 的类型，通过与失败无法按入口核对证据；'
+                             '受阻、跳过与未执行照常登记，通过与失败须放弃这轮后重新准备', key=key, line=line) from error
+    return surface
 
 
 INTERRUPTIONS = 'interruptions.json'
@@ -817,18 +929,16 @@ def declaration(work, data, implementer, implemented_by):
     explicit = implementer is not None or implemented_by is not None
     if locked is not None and not explicit:
         return locked
-    if work['fix'] is not None:
-        selected = dict(implementer=work['implementer'], implemented_by=None)
-    else:
-        if not explicit:
-            implementer = os.environ.get('SOP_BOARD_IMPLEMENTER')
-            implemented_by = None if implementer else os.environ.get('SOP_BOARD_IMPLEMENTED_BY')
-        if implementer and implemented_by:
-            reject(422, 'invalid-arguments', 'implementer', '实现者会话和操作者参数互斥')
-        implemented_by = implemented_by.strip() if implemented_by is not None else None
-        if implemented_by is not None and (not implemented_by or implemented_by == (config.operator() or work['operator'])):
-            reject(422, 'invalid-arguments', 'implemented-by', '该参数须为另一位操作者姓名')
-        selected = dict(implementer=implementer or None, implemented_by=implemented_by)
+    # 实现者只来自 --implementer、--implemented-by 或启动时注入的变量；都没有就记未声明。
+    if not explicit:
+        implementer = os.environ.get('SOP_BOARD_IMPLEMENTER')
+        implemented_by = None if implementer else os.environ.get('SOP_BOARD_IMPLEMENTED_BY')
+    if implementer and implemented_by:
+        reject(422, 'invalid-arguments', 'implementer', '实现者会话和操作者参数互斥')
+    implemented_by = implemented_by.strip() if implemented_by is not None else None
+    if implemented_by is not None and (not implemented_by or implemented_by == (config.operator() or work['operator'])):
+        reject(422, 'invalid-arguments', 'implemented-by', '该参数须为另一位操作者姓名')
+    selected = dict(implementer=implementer or None, implemented_by=implemented_by)
     if locked is not None and explicit:
         given = dict(implementer=implementer, implemented_by=implemented_by.strip() if implemented_by is not None else None)
         if given != locked:
@@ -842,19 +952,14 @@ def source_scenes(context, directory):
     return prepared, current
 
 
-def changed_paths(context, directory):
-    before = loads((directory / 'product-files.json').read_text(encoding='utf-8'))
-    project = context.project
-    after = gitops.snapshot(context.checkout.paths, project.exclusions(guards.test_exclusions(context)), files=True)['files']
-    return gitops.changed_between(before, after)
-
-
 def row_hash(row):
     raw = json.dumps(row, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
     return hashlib.sha256(raw).hexdigest()
 
 
-def evidence_of(directory, row, key, *, expected=None, save_to=None):
+def evidence_of(directory, row, key, *, expected=None, save_to=None, also=()):
+    """[(路径, 摘要, 大小)]。摘要按运行目录里的原文件计算，供暂记后核对证据没变；
+    存进证据目录时（save_to）文本证据先遮蔽凭据（also 是运行绑定的来源变量），返回的摘要与大小对应最终保存的字节，证据索引照它登记。"""
     result = []
     for name in row.get('evidence', []):
         try:
@@ -865,17 +970,40 @@ def evidence_of(directory, row, key, *, expected=None, save_to=None):
         if expected is not None and expected.get(name) != digest:
             raise invalid_result('evidence', f'证据自裁决后发生变化：{name}', key=key)
         if save_to is not None:
-            save_to.put_evidence(raw, Path(name).name)
-        result.append((name, digest, len(raw)))
+            stored = save_to.put_evidence(raw, Path(name).name, also=also)
+            result.append((name, stored, save_to.evidence_path(stored).stat().st_size))
+        else:
+            result.append((name, digest, len(raw)))
     return result
 
 
-def create_adjudication(directory, scene, row, line, state, executor, implementation, changed, *, source, crash=None, save_evidence_to=None):
+TEXT_FIELDS = ('actual', 'note', 'reservation', 'gap', 'finding')
+
+
+def redacted_row(project, row, also=()):
+    """结果行的文字字段按遮蔽清单（加上运行绑定的来源变量 also）遮蔽凭据取值与已保存的共享库密码，再暂记或登记。"""
+    from .redaction import redact
+    secrets = project.credential_values(also=also)
+    return {field: redact(value.encode(), secrets).decode() if field in TEXT_FIELDS and isinstance(value, str) else value
+            for field, value in row.items()}
+
+
+def evidence_name(project, path, also=()):
+    """证据登记的名称：运行目录里的文件名，按遮蔽清单遮蔽后写进证据索引、报告与压缩包；本机读文件仍按原路径。"""
+    from .redaction import redact
+    return redact(Path(path).name.encode(), project.credential_values(also=also)).decode()
+
+
+def create_adjudication(directory, scene, row, line, state, executor, implementation, *, source, crash=None, save_evidence_to=None,
+                        project=None, also=()):
     key = scene['key']
     original = row_hash(row)
     active = progress.running(state).get(key)
     started = active['started_at'] if active and active['session'] == executor else None
-    validate_row(directory, key, row, line=line, fixing=False)
+    validate_row(directory, key, row, scene=scene, line=line)
+    if project is not None:
+        # 在产出机器上先遮蔽凭据取值，暂记与登记的都是遮蔽后的文字。
+        row = redacted_row(project, row, also)
     if crash and row['status'] != 'pass':
         row = dict(row, status='blocked', cause='environment', actual=crash, finding=crash, executed_at=now())
         row.pop('suspect_defect', None)
@@ -884,7 +1012,7 @@ def create_adjudication(directory, scene, row, line, state, executor, implementa
         row['finding'] = row['finding'].strip()
     try:
         evidence = evidence_of(directory, row, key, save_to=save_evidence_to if source == 'submit'
-                               or row['status'] in ('pass', 'fail') else None)
+                               or row['status'] in ('pass', 'fail') else None, also=also)
     except APIError as error:
         error.problems[0]['line'] = line
         raise
@@ -896,7 +1024,7 @@ def create_adjudication(directory, scene, row, line, state, executor, implementa
     entry = progress.item(key, scene['fingerprint'], row['status'], at, session=executor, cause=row.get('cause'),
                           suspect_defect=bool(row.get('suspect_defect')), finding=row.get('finding'),
                           row=row, evidence_sha256={path: sha for path, sha, _ in evidence},
-                          product_changed=changed, independence=independence, **metadata)
+                          independence=independence, **metadata)
     for field in ('note', 'reservation', 'gap'):
         if row.get(field):
             entry[field] = row[field].strip() if field != 'note' else row[field]
@@ -924,29 +1052,33 @@ def set_adjudication(data, entry):
 
 def register_adjudication(db, context, work, record, scene, entry, evidence, implementation, operator):
     """登记这一条并返回可进入共享运行摘要的对象。"""
-    from .redaction import names, response_bytes
+    from .redaction import response_bytes
     project, store, checkout = context.project, context.store, context.checkout
-    row = entry['row']
+    also = bound_sources(work)
+    row = redacted_row(project, entry['row'], also)
     seq = db.next_seq()
     finding = entry['finding']
     if finding:
-        finding = response_bytes(finding.encode(), 'text/plain', names(project.entries), local=True).decode()
+        finding = response_bytes(finding.encode(), 'text/plain', sorted(project.credential_names(also)), local=True).decode()
+    for field in ('note', 'reservation', 'gap'):
+        if entry.get(field):
+            entry[field] = redacted_row(project, {field: entry[field]}, also)[field]
     result_id = None
     if entry['status'] != 'not-executed':
         result_id = db.insert(
-            'INSERT INTO results(product,seq,work,machine,checkout,branch,file,scenario,fingerprint,product_digest,'
-            'product_changed,kind,status,actual,finding,note,executor,implementer,implemented_by,independence,executed_at,'
-            'cause,suspect_defect,reservation,gap) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            (store.product, seq, record, store.machine['id'], checkout.name, work['branch'], scene['file'], scene['id'],
-             scene['fingerprint'], work['product_digest'], dumps(entry['product_changed']), 'agent', entry['status'], row['actual'],
+            'INSERT INTO results(product,seq,work,machine,checkout,branch,environment,file,scenario,fingerprint,'
+            'kind,status,actual,finding,note,executor,implementer,implemented_by,independence,executed_at,'
+            'cause,suspect_defect,reservation,gap) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            (store.product, seq, record, store.machine['id'], checkout.name, work['branch'], environment_of(work),
+             scene['file'], scene['id'],
+             scene['fingerprint'], 'agent', entry['status'], row['actual'],
              finding, row.get('note'), entry['session'], implementation['implementer'], implementation['implemented_by'],
              entry['independence'], row['executed_at'], entry['cause'], int(entry['suspect_defect']),
              entry.get('reservation'), entry.get('gap')))
         for ordinal, (path, sha, size) in enumerate(evidence):
-            name = Path(path).name
+            name = evidence_name(project, path, also)
             store.index_evidence(db, sha, size, name)
             db.execute('INSERT INTO result_evidence(result, ordinal, name, sha256) VALUES (?,?,?,?)', (result_id, ordinal, name, sha))
-        guards.after_result(db, store, checkout.name, scene, entry['status'], result_id)
     entry.update(registration='registered', result=result_id, finding=finding, seq=seq)
     published = dict(progress.public_item(entry), seq=seq, source=entry['source'], row_sha256=entry['row_sha256'],
                      independence=entry['independence'])
@@ -993,7 +1125,8 @@ def work_events(context, work, data):
 def business_run(db, context, work, *, existing=None):
     if existing:
         return existing['id'], loads(existing['result'], {})
-    record, _ = works.publish(db, context.store, work, checkout=context.checkout.name, branch=work['branch'], prepared=True)
+    record, _ = works.publish(db, context.store, work, checkout=context.checkout.name, branch=work['branch'], prepared=True,
+                              environment=environment_of(work))
     return record, {}
 
 
@@ -1042,11 +1175,10 @@ def verdict(context, run_id, scenario, *, implementer=None, implemented_by=None,
             else:
                 rows, lines, _ = read_results(directory, progress.scope(work), target=key)
                 row = rows[key]
-                if work['fix'] is not None and row.get('status') == 'not-executed':
-                    validate_row(directory, key, row, line=lines[key], fixing=True)
                 crash = crash_findings(context, work, {key: scene}).get(key)
                 entry, evidence = create_adjudication(directory, scene, row, lines[key], data, executor, implementation,
-                                                       changed_paths(context, directory), source='verdict', crash=crash, save_evidence_to=store)
+                                                       source='verdict', crash=crash, save_evidence_to=store,
+                                                       project=context.project, also=bound_sources(work))
                 duplicate = bool(previous and previous['registration'] == 'local' and
                                  all(entry[field] == previous[field] for field in
                                      ('row_sha256', 'started_at', 'session', 'status', 'finding', 'evidence_sha256')))
@@ -1101,7 +1233,6 @@ def submit(context, run_id, *, implementer=None, implemented_by=None):
                 prepared, current = source_scenes(context, directory)
                 scope = progress.scope(work)
                 rows, lines, partial = read_results(directory, scope)
-                changed = set(changed_paths(context, directory))
                 crashes = crash_findings(context, work, prepared)
                 candidates = {}
                 for key in sorted(scope):
@@ -1115,25 +1246,23 @@ def submit(context, run_id, *, implementer=None, implemented_by=None):
                         set_adjudication(data, void_entry(scene, source='submit', executor=work['session'], data=data))
                         continue
                     if entry:  # 用户编辑活动结果文件不会改变已校验的暂记。
-                        validate_row(directory, key, entry['row'], line=lines.get(key), fixing=work['fix'] is not None)
+                        validate_row(directory, key, entry['row'], scene=scene, line=lines.get(key))
                         try:
-                            evidence = evidence_of(directory, entry['row'], key, expected=entry['evidence_sha256'], save_to=store)
+                            evidence = evidence_of(directory, entry['row'], key, expected=entry['evidence_sha256'], save_to=store,
+                                                   also=bound_sources(work))
                         except APIError as error:
                             error.problems[0]['line'] = lines.get(key)
                             raise
                     elif key in rows:
-                        if work['fix'] is not None and rows[key].get('status') == 'not-executed':
-                            validate_row(directory, key, rows[key], line=lines[key], fixing=True)
                         entry, evidence = create_adjudication(directory, scene, rows[key], lines[key], data, work['session'],
-                                                               implementation, sorted(changed), source='submit',
-                                                               crash=crashes.get(key), save_evidence_to=store)
+                                                               implementation, source='submit',
+                                                               crash=crashes.get(key), save_evidence_to=store,
+                                                               project=context.project, also=bound_sources(work))
                     else:
                         continue
                     candidates[key] = (entry, evidence)
                 voided = sorted(key for key, item in data['adjudications'].items() if item['status'] == 'voided')
                 todo = sorted(scope - data['adjudications'].keys() - candidates.keys())
-                if work['fix'] is not None and (todo or voided):
-                    reject(409, 'fix-validation-required', 'results.jsonl', '提交复验须为仍有效的每条场景提供实际执行结果')
                 record, summary = business_run(db, context, work, existing=existing)
                 summary = loads(work['result'], {}) | summary
                 adjudications = summary.get('adjudications', {})
@@ -1151,9 +1280,7 @@ def submit(context, run_id, *, implementer=None, implemented_by=None):
                 progress.finish(data, ended)
                 independence = independence_summary(data)
                 events = work_events(context, work, data)
-                for entry in data['adjudications'].values():
-                    changed.update(entry.get('product_changed', []))
-                summary.update(voided=voided, unadjudicated=todo, ignored_partial_line=partial, product_changed=sorted(changed),
+                summary.update(voided=voided, unadjudicated=todo, ignored_partial_line=partial,
                                browser_crashes=sorted(crashes), independence=independence, submitted_by=operator,
                                implementer=implementation['implemented_by'] or implementation['implementer'])
                 summary['sessions'] = loads(work['result'], {}).get('sessions', [work['session']])
@@ -1169,9 +1296,6 @@ def submit(context, run_id, *, implementer=None, implemented_by=None):
                 if interrupted:
                     summary['interruptions'] = interrupted
                 update_business(db, record, summary, events, work, implementation, independence, ended_at=ended)
-                if work['fix'] is not None:
-                    from . import fixes
-                    fixes.after_verify(db, store, work, summary['recorded'], adjudications=adjudications)
                 progress.stage(directory, data, staged, ended_at=ended)
         progress.publish(directory, data)
         return finish_submission(context, work, data, record, summary, events, ended, operator)
@@ -1179,9 +1303,6 @@ def submit(context, run_id, *, implementer=None, implemented_by=None):
 
 def finish_submission(context, work, data, record, summary, events, ended, operator):
     store, run_id = context.store, work['id']
-    if work['fix'] is not None:
-        from . import fixes
-        fixes.after_verify_local(context, work, summary['recorded'])
     # 先保存停服影响并恢复环境，再把运行标为结束；重试只补齐本机收尾。
     with store.local_tx() as db:
         for event in events:
@@ -1197,6 +1318,7 @@ def finish_submission(context, work, data, record, summary, events, ended, opera
         except APIError as error:
             summary['services_problem'] = '；'.join(p.get('problem', '') for p in error.problems)
     summary['progress'] = progress.summary(dict(work, status='submitted'), data)
+    summary['environment'] = environment_of(work)
     with store.local_tx() as db:
         db.execute("UPDATE local_work SET status='submitted', ended_at=?, result=?, implementer=?, record=? WHERE id=?",
                    (ended, dumps(summary), summary.get('implementer'), record, run_id))
@@ -1251,10 +1373,10 @@ def scenarios_while_stopped(events, rows):
 def finish_services(context, work, *, reason, operator, crashes=False):
     """运行结束（提交或放弃）时：恢复本轮停着的服务并记录；提交时另列出异常退出的服务（区分准备前与运行期间）。
 
-    返回要并入运行摘要的字段；项目没有声明服务、本轮也没有停过服务时返回空。"""
+    返回要并入运行摘要的字段；项目没有声明服务、本轮也没有停过服务时返回空。选了“本机”以外环境的运行与本机服务无关。"""
     from . import envs
     project, checkout, store = context.project, context.checkout, context.store
-    declared = project.adapter.get('services') or {}
+    declared = (project.adapter.get('services') or {}) if environment_of(work) == config.LOCAL else {}
     with store.local() as db:
         stopped_any = db.execute("SELECT 1 FROM service_events WHERE work=? AND action='stop' LIMIT 1", (work['id'],)).fetchone()
     if not declared and not stopped_any:
@@ -1376,10 +1498,16 @@ def abandon(context, run_id, *, by=None, launch=None):
 
 # ---- 人工复测 ----
 
-def mark(context, scene_key, verdict, *, by=None, defect=None, note=None):
+UNSET = object()
+
+
+def mark(context, scene_key, verdict, *, by=None, defect=None, note=None, environment=UNSET, reviewed=UNSET):
     """测试同学（或本机操作者）对场景当前内容的复测结论：通过、不通过、阻塞或需求变更。
 
     复测人与缺陷链接都可不填；不填复测人时记为未署名。
+    reviewed：工作台提交的 (场景指纹, 复核的 Agent 结果编号或 None)。指纹与当前内容不同、或结果不是该场景当前指纹上的
+    Agent 结果时拒绝（mark-stale）；不给（UNSET，mark 命令）时复核当前指纹上最新一条 Agent 结果（不筛选）。
+    环境不给（UNSET）时取所复核的 Agent 结果的环境，给 None 或空文字时不记环境，给名称时须是声明的环境或业务记录里出现过的环境。
     """
     from .cli import scene_board
     if verdict not in status.MANUAL:
@@ -1391,7 +1519,7 @@ def mark(context, scene_key, verdict, *, by=None, defect=None, note=None):
     by = (by or '').strip() or None
     note = (note or '').strip() or None
     defect = None if verdict == 'pass' else normalize_defect(defect)
-    found, snapshot, derived = scene_board(context)
+    found, derived = scene_board(context)
     try:
         key = scenarios.resolve([scene_key], found['scenarios'])[0]
     except ValueError as error:
@@ -1402,15 +1530,35 @@ def mark(context, scene_key, verdict, *, by=None, defect=None, note=None):
     store = context.store
     from .checkouts import branch_of
     book = derived['book']
-    # of_result：本看板当时针对的那条 Agent 结果（当前指纹上参与推导的最新一条 Agent 结果）。
-    latest = next((r for r in book.select((scene['file'], scene['id'], scene['fingerprint'])).records if r['kind'] == 'agent'), None)
+    current = (scene['file'], scene['id'], scene['fingerprint'])
+    if reviewed is UNSET:
+        # of_result：当前指纹上最新一条 Agent 结果（book 未筛选）。
+        latest = next((r for r in book.select(current) if r['kind'] == 'agent'), None)
+    else:
+        # of_result：页面上看到的那条结果（按分支或环境筛选时即符合筛选的最新一条），先核对页面停留期间内容没变。
+        fingerprint, result_id = reviewed
+        if fingerprint != scene['fingerprint']:
+            reject(409, 'mark-stale', 'fingerprint', f'{key} 的内容在页面打开后变了，请刷新后重新查看再标注')
+        latest = None
+        if result_id is not None:
+            latest = next((r for r in book.groups.get(current, []) if r['id'] == result_id and r['kind'] == 'agent'), None)
+            if latest is None:
+                reject(409, 'mark-stale', 'result', f'结果 #{result_id} 不是 {key} 当前内容上的 Agent 结果，请刷新后重新查看再标注')
+    if environment is UNSET:
+        environment = latest['environment'] if latest else None
+    elif environment is not None and (not isinstance(environment, str) or not environment.strip()):
+        environment = None
+    elif environment is not None:
+        environment = environment.strip()
+        known = [item['name'] for item in derived['environments']]
+        if environment not in known:
+            reject(422, 'mark-invalid', 'environment', f'环境 {environment} 没有声明，也没有出现在业务记录里；可选：' + '、'.join(known))
     with store.records_tx() as db:
         result_id = db.insert(
-            'INSERT INTO results(product,seq,machine,checkout,branch,file,scenario,fingerprint,product_digest,kind,status,actual,'
+            'INSERT INTO results(product,seq,machine,checkout,branch,environment,file,scenario,fingerprint,kind,status,actual,'
             'defect,note,of_result,marked_by,executed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             (store.product, db.next_seq(), store.machine['id'], context.checkout.name, branch_of(context.project, context.checkout),
-             scene['file'], scene['id'], scene['fingerprint'], snapshot['product_digest'], 'manual', verdict,
+             environment, scene['file'], scene['id'], scene['fingerprint'], 'manual', verdict,
              '人工复测' + status.MANUAL[verdict], defect, note, latest['id'] if latest else None, by, now()))
-        guards.after_result(db, store, context.checkout.name, scene, verdict, result_id)
     return dict(ok=True, scenario=key, status=verdict, label=status.MANUAL[verdict], result=result_id,
-                marked_by=by, defect=defect, note=note)
+                marked_by=by, defect=defect, note=note, environment=environment)

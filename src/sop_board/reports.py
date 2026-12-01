@@ -1,11 +1,10 @@
-"""检出的验收报告：Markdown 正文与所引证据的 zip。与看板使用同一套状态推导（结论按分支归属、本分支优先，加本检出的非结论）；
-逐条写明结果的产出机器与分支，结论来自其他分支的标出来源。别人机器上的证据：产出机器的看板可达时取回、核对 sha256 后放入 zip，
+"""检出的验收报告：Markdown 正文与所引证据的 zip。与看板使用同一套状态推导（当前内容上最新的结论，不分分支与环境，加本检出的非结论；
+可按分支、按环境筛选）；逐条写明结果的分支、环境、执行时间、产出机器、执行者与独立性，不写产品快照与提交号。别人机器上的证据：产出机器的看板可达时取回、核对 sha256 后放入 zip，
 不可达时逐条写“证据在 <机器显示名> 的机器上，未包含”。报告不含共享库的主机、端口与库名。"""
-import json
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from . import dispositions, status
-from .redaction import names, redact
+from .redaction import redact
 from .store import now
 from .time_format import local_time
 
@@ -20,10 +19,6 @@ def _ratio(item):
     return f"{item['numerator']}/{item['denominator']}（{item['value']:.0%}）"
 
 
-def _version(digest):
-    return digest[:16] if digest else '代码版本未记录'
-
-
 def _undecided(counts):
     return f"；未决：阻塞 {counts.get('blocked', 0)}，需求变更 {counts.get('changed', 0)}"
 
@@ -34,15 +29,14 @@ def _cause(item):
     return f"，原因类别 {item['cause']}" + ('，疑似缺陷' if item.get('suspect_defect') else '')
 
 
-def build(context, *, file=None, local=True, fetch=False):
+def build(context, *, file=None, local=True, fetch=False, active=None):
     """返回 (markdown, 证据列表[(zip 内路径, sha256, 产出机器)], 缺少的证据[(zip 内路径, sha256, 机器显示名)], 取回的证据{sha: bytes})。
 
     fetch=True 时向产出机器的看板取回本机没有的证据（report --zip 用）；看板页面只列出位置。"""
     from .cli import scene_board
     from . import peers
-    import os
     project, checkout, store = context.project, context.checkout, context.store
-    found, snapshot, derived = scene_board(context)
+    found, derived = scene_board(context, active)
     book = derived['book']
     scenes = {k: v for k, v in found['scenarios'].items() if file is None or v['file'] == file}
     if file is not None and file not in found['files']:
@@ -52,7 +46,7 @@ def build(context, *, file=None, local=True, fetch=False):
     from .envs import stopped_during, stopped_labels
     with store.records() as db:
         files_of = {}
-        histories = {key: [r for r in book.select((s['file'], s['id'], s['fingerprint'])).records] for key, s in scenes.items()}
+        histories = {key: book.select((s['file'], s['id'], s['fingerprint'])) for key, s in scenes.items()}
         for rows in histories.values():
             for result in rows:
                 files_of[result['id']] = [dict(item) for item in db.execute(
@@ -85,11 +79,13 @@ def build(context, *, file=None, local=True, fetch=False):
     title = f"# 验收报告：{project.name} · 检出 {checkout.name}" + (f" · 场景文件 {file}" if file else '')
     lines += [title, '', f"- 导出时间：{local_time(now())}",
               f"- 产品：{store.product_name()}" + ('（共享库）' if store.shared else '（本机）')
-              + f"；导出机器 {store.machine['name']}；分支 {status.branch_label(branch)}",
-              f"- 产品快照：{snapshot['product_digest'][:16]}（{'含未提交改动' if snapshot['dirty'] else '与提交一致'}）",
-              '- 提交：' + '，'.join(f"{alias} {info['commit'][:10] if info['commit'] else '无提交'}"
-                                  for alias, info in snapshot['repos'].items()),
-              '- 状态推导：本分支上有结论的场景只用本分支的结论；没有的用全部分支的结论并标出来源分支；受阻、跳过与守护未通过只取本检出的。',
+              + f"；导出机器 {store.machine['name']}；检出所在分支 {status.branch_label(branch)}",
+              '- 声明的环境：' + ('、'.join(e['name'] + ('（看板拉起）' if e['local'] else '') + (f"：{e['about']}" if e['about'] else '')
+                                       for e in project.public_environments()) or '无'),
+              (f"- 筛选：{status.describe_filters(derived['filters'])}（状态与统计只用符合条件的结论）"
+               if derived['filters'] else '- 筛选：无'),
+              '- 状态推导：取场景当前内容上最新的结论（Agent 的通过与失败、人工标注），不分分支与环境，状态旁标出分支、环境与时间；'
+              '受阻与跳过只取本检出的。',
               '__EVIDENCE_LINE__', '']
     counts = derived['counts']
     lines += ['## 概况', '', '| 状态 | 场景数 |', '| --- | --- |']
@@ -102,19 +98,16 @@ def build(context, *, file=None, local=True, fetch=False):
               '- 独立性（各场景最新 Agent 结果）：' + ('，'.join(f"{status.INDEPENDENCE.get(k, k)} {v}"
                                                        for k, v in sorted(stats['independence'].items())) or '—'), '']
     def origin(result):
-        text = f"产出机器 {book.machine_name(result['machine'])}，分支 {status.branch_label(result['branch'])}"
-        if branch != result['branch'] and status.conclusion(result):
-            text += (f"（来自 {status.branch_label(result['branch'])}，已并入）" if result.get('merged')
-                     else f"（来源分支 {status.branch_label(result['branch'])}）")
-        return text
+        return (f"分支 {status.branch_label(result['branch'])}，环境 {status.environment_label(result.get('environment'))}，"
+                f"产出机器 {book.machine_name(result['machine'])}")
     def describe_scene(key):
         scene, info = scenes[key], derived['items'][key]
         history = histories[key]
-        lines += [f"### {key} {scene['title']}", '',
-                  f"- 状态：**{info['label']}**" + (f"（{info['reason']}）" if info['reason'] else '')
-                  + ((f"；结论来自 {info['source_branch']}（已并入）" if info.get('merged')
-                      else f"；结论来自其他分支，来源分支 {info['source_branch']}") if info.get('source_branch') else ''),
-                  f"- 入口 {scene['verify']} · {scene['priority']} · {'正向' if scene['polarity'] == 'positive' else '反向'}"]
+        lines.extend([f"### {key} {scene['title']}", '',
+                      f"- 状态：**{info['label']}**" + (f"（{info['reason']}）" if info['reason'] else '')
+                      + (f"；分支 {status.branch_label(info['branch'])}，环境 {status.environment_label(info['environment'])}，"
+                         f"{local_time(info['at'])}" if info.get('at') else ''),
+                      f"- 入口 {scene['verify']} · {scene['priority']} · {'正向' if scene['polarity'] == 'positive' else '反向'}"])
         if item := info['disposition']:
             lines.append(f"- **{dispositions.LABELS[item['kind']]}**：{_cell(item['reason'])}；"
                          f"登记人 {item['by']}，{local_time(item['at'])}，分支 {item['branch']}")
@@ -122,15 +115,13 @@ def build(context, *, file=None, local=True, fetch=False):
             lines.append(f"- **卡住**（待人处理 #{item['attention']}）{_cause(item)}。{_cell(item['finding'])}")
         if skipped_text(scene):
             lines.append('- ' + skipped_text(scene))
-        if (info['state'] == 'pass' and info['guard'].get('unsynced')) or info['guard'].get('unrunnable'):
-            lines.append(f"- 守护：{info['guard']['reason']}")
-        guard = book.own_guard((scene['file'], scene['id'], scene['fingerprint']))
-        if guard:
-            lines.append(f"- 最近一次守护运行：{'通过' if guard['status'] == 'pass' else '未通过'}，{local_time(guard['ran_at'])}，"
-                         f"快照 {_version(guard['product_digest'])}，运行者 {guard['operator']}"
-                         + (f"；{_cell(guard['reason'])}" if guard['reason'] else '') + "（守护测试，不是真实入口执行）")
+        if info['guard']:
+            lines.append('- 已沉淀：' + '；'.join(f"{t['repo']}:{t['path']} {_cell(t['name'])}" for t in info['guard']['tests'])
+                         + ('（测试对应旧内容）' if info['guard']['stale'] else ''))
         for item in book.elsewhere(scene):
-            lines.append(f"- 其他机器上的情况：{item['machine']}（检出 {item['checkout']}）{item['label']}，{item['by'] or '未署名'}，"
+            lines.append(f"- 其他机器上的情况：{item['machine']}（检出 {item['checkout']}，分支 {status.branch_label(item['branch'])}，"
+                         + (f"环境 {item['environment']}" if item.get('environment') else status.environment_label(None))
+                         + f"）{item['label']}，{item['by'] or '未署名'}，"
                          f"{local_time(item['at']) if item['at'] else '时间未记录'}" + _cause(item)
                          + (f"，{_cell(item['reason'])}" if item['reason'] else '')
                          + '（不改变本检出的状态）')
@@ -144,14 +135,12 @@ def build(context, *, file=None, local=True, fetch=False):
             if result['reused_from']:
                 label += '（沿用早先结果的证据，未实际执行）'
             executor = result['executor'] if local else 'Agent 会话'
-            changed = json.loads(result['product_changed'] or '[]')
             down = stopped.get(result['work'], {}).get(key, [])
             work = book.works.get(result['work']) or {}
             implementer = f"，实现者 {result['implemented_by']}（操作者）" if result['implemented_by'] else ''
             lines.append(f"- 运行 #{work.get('local_id', '?')} {local_time(result['executed_at'])}：{label}，"
                          f"执行者 {executor}{implementer}，{status.INDEPENDENCE.get(result['independence'], '独立性未声明')}，"
-                         f"{origin(result)}，快照 {_version(result['product_digest'])}"
-                         + (f"（执行期间变化：{_cell('、'.join(changed[:5]))}）" if changed else '')
+                         f"{origin(result)}"
                          + (f"；{'；'.join(s['text'] for s in stopped_labels(project, down))}" if down else '')
                          + _cause(result) + (f"；{_cell(result['finding'])}" if result['finding'] else ''))
             for item in files_of.get(result['id'], []):
@@ -182,7 +171,8 @@ def build(context, *, file=None, local=True, fetch=False):
         executor = f"，执行者 {item['executor']}" if local else ''
         run = (book.works.get(item['run']) or {}).get('local_id', '?')
         lines.append(f"- {item['scenario']}：运行 #{run} {local_time(item['agent_at'])} Agent 独立通过{executor}"
-                     f"（{book.machine_name(item['machine'])}，分支 {status.branch_label(item['branch'])}）；"
+                     f"（{book.machine_name(item['machine'])}，分支 {status.branch_label(item['branch'])}，"
+                     f"环境 {status.environment_label(item.get('environment'))}）；"
                      f"{local_time(item['marked_at'])} 人工复测不通过，复测人 {item['marked_by'] or '未署名'}"
                      + (f"，缺陷 {_cell(item['defect'])}" if item['defect'] else '')
                      + (f"，说明 {_cell(item['note'])}" if item['note'] else ''))
@@ -192,7 +182,7 @@ def build(context, *, file=None, local=True, fetch=False):
     lines += ['', '## 待沉淀', '', *([f"- {k} {scenes[k]['title']}" for k in distill] or ['- 无']), '']
     review = sorted(k for k in scenes if derived['items'][k]['review'])
     lines += ['', '## 待人工复核', '', *([f"- {k} {scenes[k]['title']}" for k in review] or ['- 无']), '']
-    unexecuted = [k for k in regular if derived['items'][k]['state'] in ('not-run', 'retest', 'draft')]
+    unexecuted = [k for k in regular if derived['items'][k]['state'] in ('not-run', 'draft')]
     lines += ['## 未执行范围', '', *([f"- {k}：{derived['items'][k]['label']}"
                                      + (f"；{skipped_text(scenes[k])}" if skipped_text(scenes[k]) else '')
                                      for k in unexecuted] or ['- 无']), '']
@@ -200,16 +190,16 @@ def build(context, *, file=None, local=True, fetch=False):
     lines[lines.index('__EVIDENCE_LINE__')] = (f"- 证据：本报告引用 {len(dict.fromkeys(evidence)) + missing_count} 份，其中 {missing_count} 份在别的机器上、"
                                               '产出机器的看板此刻读不到（逐条写明在哪台机器上）' if missing_count else
                                               f"- 证据：本报告引用 {len(dict.fromkeys(evidence))} 份，都取得到")
-    secrets = [os.environ[n] for n in names(project.entries) if os.environ.get(n)]
+    secrets = project.credential_values()
     markdown = redact('\n'.join(lines).encode(), secrets).decode()
     return markdown, list(dict.fromkeys(evidence)), list(dict.fromkeys(missing)), fetched
 
 
-def export(context, *, file=None, zip_evidence=False, out=None):
+def export(context, *, file=None, zip_evidence=False, out=None, active=None):
     """写出 report.md（及 evidence.zip）。缺省目录为数据目录 reports/<检出>-<时间>/，不写进产品仓库。"""
     from datetime import datetime
     from pathlib import Path
-    markdown, evidence, missing, fetched = build(context, file=file, fetch=zip_evidence)
+    markdown, evidence, missing, fetched = build(context, file=file, fetch=zip_evidence, active=active)
     directory = Path(out) if out else context.project.data / 'reports' / (
         f"{context.checkout.name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
     directory.mkdir(parents=True, exist_ok=True)
@@ -225,10 +215,13 @@ def export(context, *, file=None, zip_evidence=False, out=None):
         archive_path = directory / 'evidence.zip'
         with ZipFile(archive_path, 'x', ZIP_DEFLATED) as archive:
             archive.writestr('report.md', markdown)
+            from .redaction import redact, response_bytes
+            from .evidence_types import content_type
+            secrets = context.project.credential_values()
             for path, sha in evidence:
-                from .redaction import response_bytes
-                from .evidence_types import content_type
                 raw = fetched[sha] if sha in fetched else context.store.read_evidence(sha)
-                archive.writestr(path, response_bytes(raw, content_type(path), (), local=True))
+                # 压缩包里的名称同样遮蔽（证据名来自运行目录里的文件名）。
+                name = redact(path.encode(), secrets).decode()
+                archive.writestr(name, response_bytes(raw, content_type(path), sorted(context.project.credential_names()), local=True))
         result['zip'] = str(archive_path)
     return result

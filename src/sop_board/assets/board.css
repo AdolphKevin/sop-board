@@ -5,7 +5,7 @@
   --accent: #4f46e5; --accent-soft: #eef0ff; --accent-line: #c7cbff;
   --pass: #15803d; --pass-bg: #e8f6ed; --fail: #c62828; --fail-bg: #fdecec;
   --blocked: #c2410c; --blocked-bg: #fff1e6; --changed: #be185d; --changed-bg: #fdeaf3;
-  --retest: #b45309; --retest-bg: #fef5e1; --guarded: #1d4ed8; --guarded-bg: #e8effd;
+  --warn: #b45309; --warn-bg: #fef5e1; --guarded: #1d4ed8; --guarded-bg: #e8effd;
   --notrun: #8b929e; --notrun-bg: #f0f1f4; --draft: #6d28d9; --draft-bg: #f1ebfd; --skip: #64748b; --skip-bg: #eef1f5;
   --radius: 10px; --radius-sm: 7px;
   --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 1px 3px rgba(16, 24, 40, .04);
@@ -110,15 +110,15 @@ body.wide .workbench { flex: 1; min-height: 0; height: auto; }
 .dot.hollow { background: none; border: 1.5px solid var(--faint); }
 .pass { --c: var(--pass); --b: var(--pass-bg); } .fail { --c: var(--fail); --b: var(--fail-bg); }
 .blocked { --c: var(--blocked); --b: var(--blocked-bg); } .changed { --c: var(--changed); --b: var(--changed-bg); }
-.retest { --c: var(--retest); --b: var(--retest-bg); }
+.warn { --c: var(--warn); --b: var(--warn-bg); }
 .not-run { --c: var(--notrun); --b: var(--notrun-bg); } .draft { --c: var(--draft); --b: var(--draft-bg); }
 .skip { --c: var(--skip); --b: var(--skip-bg); } .distill { --c: var(--draft); --b: var(--draft-bg); }
 .review { --c: var(--accent); --b: var(--accent-soft); }
 .human { --c: #0e7490; --b: #ecfeff; }
 .shelved { --c: #52525b; --b: #f4f4f5; }
-.guard { --c: var(--guarded); --b: var(--guarded-bg); } .old { --c: var(--retest); --b: var(--retest-bg); }
+.guard { --c: var(--guarded); --b: var(--guarded-bg); } .old { --c: var(--warn); --b: var(--warn-bg); }
 /* 草稿审阅状态：待审（空心）、有批注、已同意 */
-.draft-pending { --c: var(--draft); --b: var(--draft-bg); } .draft-annotated { --c: var(--retest); --b: var(--retest-bg); }
+.draft-pending { --c: var(--draft); --b: var(--draft-bg); } .draft-annotated { --c: var(--warn); --b: var(--warn-bg); }
 .draft-approved { --c: var(--pass); --b: var(--pass-bg); }
 .dot[class*=" "] { background: var(--c, var(--notrun)); }
 .dot.hollow { background: none; }
@@ -268,9 +268,9 @@ ol.checklist { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
 .approvals li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .approve-card { display: grid; gap: 10px; }
 .approve-card > h3 { margin-bottom: 0; }
-.hint { margin: 0; font-size: 12.5px; color: var(--retest); }
+.hint { margin: 0; font-size: 12.5px; color: var(--warn); }
 .notice { margin: 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--text-2); }
-.skip-list { margin: 0; padding-left: 18px; color: var(--retest); font-size: 12.5px; }
+.skip-list { margin: 0; padding-left: 18px; color: var(--warn); font-size: 12.5px; }
 code.command { font: 12.5px var(--mono); padding: 3px 8px; border-radius: 6px; background: var(--sunken); border: 1px solid var(--line); user-select: all; }
 .progress-line { font-weight: 550; }
 .node-list { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
@@ -358,8 +358,8 @@ ul.links { margin: 0; padding-left: 18px; }
 }
 /* 多人共享：来源分支、产出机器、其他机器上的情况、证据位置与读取失败提示 */
 .tag.branch { background: var(--notrun-bg); color: var(--text, inherit); border: 1px dashed var(--muted); }
+.tag.environment { background: var(--notrun-bg); color: var(--text, inherit); border: 1px solid var(--muted); }
 .origin { margin: 2px 0 0; font-size: 12px; }
 .block.elsewhere .event { opacity: .9; }
 .evidence-elsewhere { padding: 10px; border: 1px dashed var(--muted); border-radius: 6px; margin: 0; }
-.fixes-note { margin: 6px 0; font-size: 13px; }
 .board-problem { margin: 8px 16px; }

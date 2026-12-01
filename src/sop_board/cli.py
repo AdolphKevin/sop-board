@@ -34,10 +34,10 @@ GROUPS = {
              'status': '查看场景状态与待处理事项', 'database': '升级业务记录库'},
     '检出': {'checkout': '列出、查看、建立或移除 main 与 worktree 检出'},
     '执行': {'activity': '查看本机项目是否有活动', 'env': '按检出启停产品环境，查看各服务状态，运行中停启单个服务', 'browser': '管理 ego 身份浏览器，经看板操作页面',
-             'run': '准备、提交、启动执行会话', 'retest': '运行守护测试发现代码回归', 'mark': '登记人工复测结论',
+             'run': '准备、提交、启动执行会话', 'mark': '登记人工复测结论',
              'launch': '查看或停止本机无头会话', 'disposition': '设置、撤销或查看本分支的场景处置',
              'scenario': '按场景查询当前状态与取证历史'},
-    '修复与沉淀': {'fix': '修复、独立复验与关闭', 'distill': '把独立通过的场景沉淀为守护测试'},
+    '沉淀': {'distill': '把独立通过的场景沉淀为测试，登记进守护索引'},
     '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'merge': '合并用例到场景文件', 'ask': '向测试同学提问',
              'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '查看草稿、处理批注、同意与确认'},
     '其他': {'atlas': '交互地图', 'fixtures': '前置数据配方', 'identity': '身份使用计数',
@@ -89,20 +89,35 @@ def load(args, *, require=True):
     return Context(project, store, checkout)
 
 
-def scene_board(context):
-    """当前检出的场景、快照与状态（按本检出的分支，从业务记录库推导）。"""
+def scene_board(context, active=None):
+    """当前检出的场景与状态（从业务记录库推导）；active 是筛选条件（status.filters），筛选后只用符合条件的结论。"""
     from . import guards
     project, checkout = context.project, context.checkout
     directory = checkout.scenarios_dir(project)
     found = scenarios.scan(directory, set(project.entries)) if directory else dict(files={}, scenarios={})
-    snapshot = gitops.snapshot(checkout.paths, project.exclusions(guards.test_exclusions(context)))
     view = status.viewer(context)
+    index, problem = guards.read(context) if directory else ({}, None)
     with context.store.records() as db:
-        book = status.Book(db, view)
-        validity = guards.validity(context, found['scenarios'], db)
+        book = status.Book(db, view, active)
         reviews = status.draft_reviews(db, context.store.product, found['scenarios'])
-    derived = status.board(book, found['scenarios'], guard_validity=validity, reviews=reviews)
-    return found, snapshot, derived
+    derived = status.board(book, found['scenarios'], guards=guards.entries_for(index, found['scenarios']),
+                           guard_index=problem, reviews=reviews)
+    return found, derived
+
+
+# 筛选字段在 CLI 上的参数名（与 run prepare 的 --env 一致）；缺省同字段名。
+FILTER_FLAGS = {'environment': 'env'}
+
+
+def filter_args(args):
+    """CLI 的筛选参数（--branch、--env）→ 筛选条件。"""
+    return status.filters(**{field: getattr(args, 'filter_' + field, None) for field in status.FILTER_FIELDS})
+
+
+def add_filter_args(parser):
+    for field, label in status.FILTER_FIELDS.items():
+        parser.add_argument('--' + FILTER_FLAGS.get(field, field), dest='filter_' + field,
+                            help=f'只用这个{label}上的结论推导状态与统计')
 
 
 # ---- 命令 ----
@@ -121,7 +136,7 @@ def cmd_init(args):
         data, identities = config.initialize(args.name, args.repos, args.data)
         Store(config.Project(data))
         emit(dict(ok=True, project=args.name, data=str(data), repositories=identities,
-                  next=f'在 {data}/config.yaml 写好 scenarios、entries 与 adapter，启动 sop-board serve 后运行 sop-board check；'
+                  next=f'在 {data}/config.yaml 写好 scenarios、entries 与 environments（看板拉起的本机环境写 environments.本机.adapter，已经部署好的环境写入口地址），启动 sop-board serve 后运行 sop-board check；'
                        '多人共享验收记录时再写 shared_database 并运行 sop-board init <项目> 选择产品'))
         return 0
     from . import products
@@ -197,31 +212,35 @@ def cmd_status(args):
         result.update(ok=False, error_code=error.code, problems=project.problems + error.problems, **error.details)
         emit(result)
         return 1
+    try:
+        active = filter_args(args)
+    except ValueError as error:
+        return fail('invalid-arguments', [dict(field='filter', problem=str(error))], 2)
     result.update(counts=dict(disposed=dict.fromkeys(dispositions.LABELS, 0)), disposed=[])
     if project.configured:
-        found, snapshot, derived = scene_board(context)
+        found, derived = scene_board(context, active)
         store = context.store
         result.update(product=dict(id=store.product, name=store.product_name(), shared=bool(store.shared)),
                       machine=store.machine['name'], branch=checkouts.branch_of(project, context.checkout),
-                      snapshot=dict(product_digest=snapshot['product_digest'], dirty=snapshot['dirty'],
-                                    changed=snapshot['changed'][:50]),
-                      counts=derived['counts'], distill=derived['distill'], review=derived['review'],
+                      environments=project.public_environments(),
+                      latest={k: dict(status=v['state'], branch=v['branch'], environment=v['environment'], at=v['at'])
+                              for k, v in sorted(derived['items'].items()) if v.get('at')},
+                      filters=derived['filters'], counts=derived['counts'], distill=derived['distill'], review=derived['review'],
                       reserved=derived['reserved'], gaps=derived['gaps'], total=derived['total'],
                       disposed=dispositions.listed(derived['items']), held=derived['held'],
                       draft_review=derived['draft_review'],
                       queues={state: sorted(k for k, v in derived['items'].items() if v['state'] == state and not v['disposition'])
-                              for state in ('retest', 'fail', 'blocked', 'not-run')},
+                              for state in ('fail', 'blocked', 'not-run')},
                       distill_queue=sorted(k for k, v in derived['items'].items() if v['distill']),
                       # 待人工复核里带保留的排前：它们最需要人看。
                       review_queue=sorted((k for k, v in derived['items'].items() if v['review']),
                                           key=lambda k: (not derived['items'][k]['reservation'], k)),
                       reserved_queue=sorted(k for k, v in derived['items'].items() if v['reservation']),
-                      from_other_branch={k: v['source_branch'] + ('（已并入）' if v.get('merged') else '')
-                                         for k, v in sorted(derived['items'].items()) if v.get('source_branch')},
-                      distilled_elsewhere={k: v['guard']['reason'] for k, v in sorted(derived['items'].items())
-                                           if v['state'] == 'pass' and v['guard'].get('unsynced')},
+                      distilled={k: dict(tests=v['guard']['tests'], stale=v['guard']['stale'])
+                                 for k, v in sorted(derived['items'].items()) if v['guard']},
+                      guard_index=derived['guard_index'],
                       invalid_files={name: info['problems'] for name, info in found['files'].items() if info['problems']})
-        from . import fixes, ledger
+        from . import ledger
         with context.store.records() as db:
             from . import notes as product_notes
             size = product_notes.product_chars(db, context.store)
@@ -230,7 +249,6 @@ def cmd_status(args):
                 result['notices'].append(dict(field='notes', problem=product_notes.budget(db, context.store, 'product')[0]['problem']))
             result['attention'] = ledger.open_attention(db, context.store, local=True, checkout=context.checkout.name,
                                                         scenes=found['scenarios'])
-            result['fixes'] = fixes.active(db, context.store)
     if args.json:
         emit(result)
         return 0
@@ -238,9 +256,12 @@ def cmd_status(args):
         print(f"{item['field']}：{item['problem']}")
     print(f"项目 {project.name} · 检出 {context.checkout.name} · 操作者 {result['operator'] or '未设置'}"
           + (f" · 产品 {result['product']['name']}（{result['product']['id']}，共享库）" if result.get('product', {}).get('shared') else '')
-          + (f" · 分支 {result['branch']}" if result.get('branch') else ''))
+          + (f" · 分支 {result['branch']}" if result.get('branch') else '')
+          + (f" · 筛选 {status.describe_filters(result['filters'])}" if result.get('filters') else ''))
     if not project.configured:
-        print('守护进程启动命令：' + project.serve_command())
+        daemon_state = result['daemon']
+        print('看板守护进程：' + (f"运行中 {daemon_state['url']}" if daemon_state['running']
+                               else f'未运行（启动命令 {project.serve_command()}）'))
         print('配置不合格：')
         for item in project.problems:
             print(f"  {item['field']}：{item['problem']}")
@@ -250,22 +271,44 @@ def cmd_status(args):
         f"由人验收 {counts['disposed']['human']}", f"搁置 {counts['disposed']['shelved']}",
         f"待沉淀 {result['distill']}", f"待人工复核 {result['review']}", f"带保留的通过 {result['reserved']}"]
     print(f"场景 {result['total']} 条：" + '；'.join(parts))
-    if result['disposed']:
-        from .time_format import local_time
-        for item in result['disposed']:
-            print(f"  {item['key']}（{dispositions.LABELS[item['kind']]}，{status.LABELS[item['status']]}）"
-                  f"：{item['reason']}，{item['by']}，{local_time(item['at'])}")
+    print('环境：' + ('、'.join(e['name'] + ('（看板拉起）' if e['local'] else '') + (f"：{e['about']}" if e['about'] else '')
+                              for e in result['environments']) or '没有声明'))
+    sources = {}
+    for item in result['latest'].values():
+        label = f"环境 {item['environment']}" if item['environment'] else status.environment_label(None)
+        sources[label] = sources.get(label, 0) + 1
+    if sources:
+        print('状态所取的结论：' + '；'.join(f'{name} {count} 条' for name, count in sorted(sources.items())))
+    from .time_format import local_time
+
+    def origin(key):
+        """状态所取结论的分支、环境与时间（同 latest）；未执行没有。"""
+        item = result['latest'].get(key)
+        if not item:
+            return ''
+        where = f"环境 {item['environment']}" if item['environment'] else status.environment_label(None)
+        return f"：分支 {status.branch_label(item['branch'])} · {where} · {local_time(item['at'])}"
+    for item in result['disposed']:
+        print(f"  {item['key']}（{dispositions.LABELS[item['kind']]}，{status.LABELS[item['status']]}{origin(item['key'])}）"
+              f"：{item['reason']}，{item['by']}，{local_time(item['at'])}")
+    if result['filters']:
+        # 带筛选时逐条列出符合条件的结论（含通过），每条带分支、环境与时间。
+        for key, item in result['latest'].items():
+            print(f"  {key}（{status.LABELS[item['status']]}{origin(key)}）")
+    else:
+        for state in ('fail', 'blocked'):
+            for key in result['queues'][state]:
+                print(f"  {key}（{status.LABELS[state]}{origin(key)}）")
     for item in result['held']:
         suspect = '，疑似缺陷' if item['suspect_defect'] else ''
         print(f"  {item['key']} 卡住（{item['cause']}{suspect}，待人处理 #{item['attention']}）：{item['finding']}")
     if counts['draft']:
         print('草稿审阅：' + '；'.join(f"{status.DRAFT_REVIEW[s]} {n}" for s, n in result['draft_review'].items()))
-    if result['from_other_branch']:
-        print('本分支没有结论、用其他分支结论的场景：' + '；'.join(f'{k}（来源分支 {b}）' for k, b in result['from_other_branch'].items()))
-    for key, reason in result['distilled_elsewhere'].items():
-        print(f'{key}：{reason}')
-    for item in result['fixes']:
-        print(f"修复 #{item['id']}（{item['status']}，{item['machine']} 的 {item['checkout']} 检出）：{'、'.join(item['scenarios'])}")
+    stale = [key for key, item in result['distilled'].items() if item['stale']]
+    if stale:
+        print('已沉淀、测试对应旧内容：' + '、'.join(stale))
+    if result['guard_index']:
+        print(f"守护索引不合格：{result['guard_index']['problem']}")
     for name, problems in result['invalid_files'].items():
         print(f'场景文件 {name} 不合格：' + '；'.join(p['problem'] for p in problems[:3]))
     daemon_state = result['daemon']
@@ -291,7 +334,7 @@ def cmd_database(args):
 def cmd_disposition(args):
     context = load(args)
     if args.action == 'list':
-        _, _, derived = scene_board(context)
+        _, derived = scene_board(context)
         emit(dict(ok=True, branch=derived['book'].viewer.branch, dispositions=dispositions.listed(derived['items'])))
     elif args.action == 'clear':
         emit(dispositions.change(context, args.keys, clear=True))
@@ -322,8 +365,12 @@ def cmd_scenario(args):
             if not filters['text'].strip():
                 return fail('invalid-arguments', [dict(field='text', problem='搜索文字不能为空白')], 2)
             filters['text'] = filters['text'].casefold()
+    try:
+        active = filter_args(args)
+    except ValueError as error:
+        return fail('invalid-arguments', [dict(field='branch', problem=str(error))], 2)
     context = load(args)
-    found, _, derived = scene_board(context)
+    found, derived = scene_board(context, active)
     if args.action == 'show':
         emit(scene_query.show(context, args.key, found, derived))
     else:
@@ -449,6 +496,9 @@ def cmd_env(args):
                     warnings=runs.touch(context, run))
     elif args.action == 'status' and args.all:
         operation = lambda: daemon.call(context.project, 'POST', '/local/env/status', {})
+    elif args.action in ('up', 'down', 'restart') and run is not None:
+        # 在运行里启停：守护进程先核对运行所选的环境，别的环境返回 env-not-local，本机环境不动。
+        operation = lambda: daemon_call(context, '/local/env/' + args.action, dict(run=run))
     else:
         operation = lambda: daemon_call(context, '/local/env/' + args.action)
     result = run_operation(context, run, operation, infer_service=args.action in ('stop', 'start'))
@@ -491,10 +541,24 @@ def cmd_check(args):
         except APIError as error:
             storage_ok = False
             step('业务记录库', False, error.problems)
+    if project.configured:
+        # 本机以外的环境看板不启停：只列出名称、业务说明、入口地址与缺失的入口地址。
+        from .envs import missing_addresses
+        result['environments'] = [dict(name=e['name'], about=e['about'], local=e['local'],
+                                       address_env={} if e['local'] else dict(e['addresses']),
+                                       missing_address_env={} if e['local'] else missing_addresses(project, e['addresses']))
+                                  for e in project.environments.values()]
     if project.configured and storage_ok:
         state = daemon.describe(project)
         if not state['running']:
             step('环境', False, f'看板守护进程没有运行：先运行 sop-board serve --project {project.name}')
+        elif project.local is None:
+            step('环境', True, dict(state='external', environments=[e['name'] for e in result['environments']],
+                                    note='项目没有声明环境“本机”：看板不启停任何环境，只用声明的入口地址'))
+        elif (outside := external_run(context)) is not None:
+            # 在本机以外环境的运行里（SOP_BOARD_RUN）：只核对配置与存储，不拉起本机环境。
+            step('环境', True, dict(state='external', run=outside[0], environment=outside[1],
+                                    note=f'运行 #{outside[0]} 选的是环境 {outside[1]}：看板不启停它，check 不拉起本机环境'))
         else:
             # 环境就绪以 adapter 输出就绪为准；没在运行的服务与缺失的入口地址只列出，不算失败。
             try:
@@ -517,6 +581,18 @@ def cmd_check(args):
         result['problems'] = [problem for item in result['steps'] if not item['ok'] for problem in check_problems(item)]
     emit(result)
     return 0 if result['ok'] else 1
+
+
+def external_run(context):
+    """运行环境里的 SOP_BOARD_RUN 指向本机以外环境的运行时返回 (运行编号, 环境名)，否则 None。"""
+    from . import progress, runs
+    run = progress.run_number(None)
+    if run is None:
+        return None
+    with context.store.local() as db:
+        row = db.execute("SELECT result FROM local_work WHERE id=? AND kind='run'", (run,)).fetchone()
+    name = runs.environment_of(dict(row)) if row else None
+    return (run, name) if name and name != config.LOCAL else None
 
 
 def check_problems(item):
@@ -568,17 +644,16 @@ def cmd_run(args):
         return fail('invalid-arguments', [problem], 2)
     if args.note is not None and args.action != 'launch':
         return fail('invalid-arguments', [dict(field='note', problem='--note 只用于 run launch')], 2)
+    if args.env is not None and args.action not in ('prepare', 'launch'):
+        return fail('invalid-arguments', [dict(field='env', problem='--env 只用于 run prepare 与 run launch；运行之后的命令按运行所选的环境')], 2)
     valid = {'begin': len(args.scenario) >= 1, 'verdict': len(args.scenario) == 1}
     if not valid.get(args.action, not args.scenario):
         return fail('invalid-arguments', [dict(field='scenario', problem='begin 需要至少一个场景键，verdict 恰好一个，其他操作不接受场景键')], 2)
     context = load(args)
     if args.action == 'prepare':
         scope = args.scope or ['pending']
-        if args.fix is not None and args.scope:
-            return fail('scope-invalid', [dict(field='scope', problem='--fix 复验的范围由修复决定，不能再写 --scope')], 2)
-        emit(runs.prepare(context, scope, session=args.session, fix_id=args.fix, identities=args.identity, wait=args.wait,
-                          with_identities=args.with_identity,
-                          allow_open_fix=args.allow_open_fix))
+        emit(runs.prepare(context, scope, session=args.session, identities=args.identity, wait=args.wait,
+                          with_identities=args.with_identity, environment=args.env))
     elif args.action in ('begin', 'verdict'):
         run = progress.run_number(args.run)
         if args.action == 'begin':
@@ -602,15 +677,11 @@ def cmd_run(args):
         if problem:
             return fail('invalid-arguments', [problem], 2)
         scope = args.scope or ['pending']
-        if args.fix is not None:
-            from . import fixes
-            fix = fixes.load(context, args.fix)
-            fixes.require_local(context, fix)
-            scope = [scenarios.key(p['file'], p['scenario']) for p in json.loads(fix['problems'])]
-        emit(daemon.call(context.project, 'POST', '/local/launch', dict(
+        # 先选环境：多个环境没给 --env、或名称未声明时不建启动记录、不启动会话。
+        chosen = context.project.choose_environment(args.env)
+        emit(daemon.call(context.project, 'POST', '/local/launch', dict(environment=chosen['name'],
             checkout=context.checkout.name, kind='run', scope=scope, implementer=args.implementer,
-            implemented_by=args.implemented_by, fix=args.fix, requested_by=config.operator() or '本机',
-            allow_open_fix=args.allow_open_fix, runner=args.runner,
+            implemented_by=args.implemented_by, requested_by=config.operator() or '本机', runner=args.runner,
             model=args.model.strip() if args.model is not None else None, effort=args.effort, note=args.note,
             with_identities=args.with_identity),
             timeout=900 + probes.timeout(context.project.entries.values())))
@@ -635,8 +706,10 @@ def implementer_problem(args):
 
 
 def run_wait_item(context, work):
+    """run wait 里的一个运行：状态与本机摘要（含所选环境）。"""
     from . import progress
-    item = dict(run=work['id'], status=work['status'], result=json.loads(work['result']) if work['result'] else None)
+    summary = json.loads(work['result']) if work['result'] else None
+    item = dict(run=work['id'], status=work['status'], result=summary)
     if work['kind'] == 'run':
         item.update(progress.view(work, data=progress.observe(context.store, work)))
     return item
@@ -716,7 +789,8 @@ def cmd_mark(args):
     from . import runs
     context = load(args)
     by = args.as_name or config.require_operator()
-    emit(runs.mark(context, args.scenario, args.verdict, by=by, defect=args.defect, note=args.note))
+    options = {} if args.env is None else dict(environment=args.env)
+    emit(runs.mark(context, args.scenario, args.verdict, by=by, defect=args.defect, note=args.note, **options))
     return 0
 
 
@@ -727,6 +801,8 @@ def cmd_browser(args):
     if args.action == 'do':
         # 每次操作都要走这条命令：只取守护进程的地址，不校验整份配置、不打开数据库、不识别检出。
         return browser_do(config.Project(config.resolve_data(project_name(args), getattr(args, 'data', None)), database_only=True), args)
+    if args.env is not None and not (args.action == 'open' and args.headed):
+        return fail('invalid-arguments', [dict(field='env', problem='--env 只与 browser open --headed 同用：选择真人窗口打开哪个环境的入口地址')], 2)
     context = load(args)
     body = dict(checkout=context.checkout.name, identity=args.identity if args.action == 'status' else (args.identity or 'default'))
     if args.action == 'status':
@@ -736,6 +812,9 @@ def cmd_browser(args):
         return 0
     if args.action == 'open':
         body.update(headed=args.headed, url=args.url)
+        if args.headed:
+            # 多个环境没给 --env、或名称未声明时，在取身份与拉起环境之前拒绝；带不带 --url 都一样。
+            body['environment'] = context.project.choose_environment(args.env)['name']
     # 有界面的 open 可能要先拉起环境（等就绪），给足时间。
     emit(daemon.call(context.project, 'POST', f'/local/browser/{args.action}', body,
                      timeout=900 if args.action == 'open' else 120))
@@ -765,16 +844,7 @@ def browser_do(project, args):
 
 def cmd_report(args):
     from . import reports
-    emit(reports.export(load(args), file=args.file, zip_evidence=args.zip, out=args.out))
-    return 0
-
-
-def cmd_retest(args):
-    from . import daemon
-    context = load(args)
-    emit(daemon.call(context.project, 'POST', '/local/retest', dict(
-        checkout=context.checkout.name, scenarios=args.scenario or None, dry_run=args.dry_run,
-        operator=config.operator() or '本机'), timeout=7200))
+    emit(reports.export(load(args), file=args.file, zip_evidence=args.zip, out=args.out, active=filter_args(args)))
     return 0
 
 
@@ -784,33 +854,14 @@ def cmd_distill(args):
     if args.action == 'prepare':
         emit(guards.distill_prepare(context, args.scenario, session=args.session))
         return 0
-    report = args.report
-    work = args.work
-    if work is None:
-        with context.store.local() as db:
-            row = db.execute("SELECT id, dir FROM local_work WHERE checkout=? AND kind='distill' AND status='prepared'",
-                             (context.checkout.id,)).fetchone()
-        if row:
-            work = row['id']
-            report = report or str(Path(row['dir']) / 'guard.json')
-    if not report:
-        return fail('report-required', [dict(field='report', problem='请用 --report 给出 guard.json')], 2)
-    emit(daemon.call(context.project, 'POST', '/local/distill/submit', dict(
-        checkout=context.checkout.name, report=str(Path(report).resolve()), work=work,
-        operator=config.operator() or '本机'), timeout=7200))
-    return 0
-
-
-def cmd_fix(args):
-    from . import fixes
-    context = load(args)
-    if args.action == 'prepare':
-        emit(fixes.prepare(context, args.scenario, session=args.session))
+    if args.action == 'abandon':
+        # 只放弃本检出进行中的沉淀；测试文件、索引与沉淀目录都不动。
+        emit(guards.distill_abandon(context, args.work))
         return 0
-    fix_id = args.fix if args.fix is not None else fixes.current(context, args.action)
-    if fix_id is None:
-        return fail('fix-not-found', [dict(field='fix', problem='这个检出没有可以操作的修复；用 --fix 指定编号')])
-    emit({'submit': fixes.submit, 'close': fixes.close, 'abandon': fixes.abandon}[args.action](context, fix_id))
+    # 守护进程先找到本检出进行中的沉淀（--work 须正是它），报告缺省取它目录里的 guard.json。
+    emit(daemon.call(context.project, 'POST', '/local/distill/submit', dict(
+        checkout=context.checkout.name, report=str(Path(args.report).resolve()) if args.report else None, work=args.work,
+        operator=config.operator() or '本机')))
     return 0
 
 
@@ -918,7 +969,12 @@ def cmd_fixtures(args):
     if args.action == 'run' and len(args.rest) != 1:
         return fail('recipe-required', [dict(field='recipe', problem='请给出一个配方名')], 2, warnings=runs.touch(context, run))
     def operation():
-        options = dict(run=run, scenario=args.scenario, by=signer(args))
+        # 环境取运行所选的环境；不带运行时为“本机”。
+        if run is None:
+            context.project.require_local('不带 --run 的 fixtures（不带运行时环境为“本机”）')
+        # 本机以外的环境用运行准备时固定的地址与凭据来源。
+        environment, binding = runs.run_environment(context, run) if run is not None else (config.LOCAL, None)
+        options = dict(run=run, scenario=args.scenario, by=signer(args), environment=environment, binding=binding)
         if args.action == 'run':
             options.update(recipe=args.rest[0], params=args.param or [])
         else:
@@ -1061,6 +1117,7 @@ def parser():
 
     p = common(sub.add_parser('status'))
     p.add_argument('name_or_project', nargs='?', metavar='项目')
+    add_filter_args(p)
     p.set_defaults(handler=cmd_status)
 
     p = common(sub.add_parser('database'))
@@ -1085,8 +1142,11 @@ def parser():
     action(disposition, 'list', '列出本分支处置')
 
     scenario = actions('scenario', cmd_scenario)
-    action(scenario, 'show', '显示场景状态与取证历史').add_argument('key', metavar='场景键')
+    p = action(scenario, 'show', '显示场景状态与取证历史')
+    p.add_argument('key', metavar='场景键')
+    add_filter_args(p)
     p = action(scenario, 'list', '按条件查找场景')
+    add_filter_args(p)
     p.add_argument('--status', action='append', default=None, help='场景状态：' + '、'.join(status.ORDER))
     p.add_argument('--file', action='append', default=None, help='不带 .yaml 的场景文件名')
     p.add_argument('--since', action='append', default=None, metavar='YYYY-MM-DD', help='本机日期零点起有过结果或标注')
@@ -1116,7 +1176,8 @@ def parser():
                    help='probe：即时核对入口；stop|start：运行中停启可停的服务，提交或放弃时自动恢复')
     p.add_argument('entries', nargs='*', metavar='入口或服务', help='probe：入口名称（缺省全部）；stop|start：一个服务名')
     p.add_argument('--all', action='store_true', help='status：列出全部检出')
-    p.add_argument('--run', type=int, help='关联运行编号并报告该场景的超时提醒（缺省取 SOP_BOARD_RUN）')
+    p.add_argument('--run', type=int, help='关联运行编号并报告该场景的超时提醒（缺省取 SOP_BOARD_RUN）；'
+                   'up|down|restart 带运行时先核对它所选的环境，不是“本机”时拒绝')
     p.set_defaults(handler=cmd_env)
 
     p = common(sub.add_parser('activity'))
@@ -1129,16 +1190,14 @@ def parser():
     p.add_argument('action', choices=('prepare', 'begin', 'verdict', 'submit', 'abandon', 'launch', 'wait'))
     p.add_argument('scenario', nargs='*', help='begin：本轮一组场景键（一个或多个）；verdict：一个场景键')
     p.add_argument('--scope', nargs='+', help='prepare：pending（缺省）、all，或场景（<文件>#<编号>，编号唯一时可省文件）')
+    p.add_argument('--env', metavar='环境', help='prepare / launch：在哪个声明的环境验收（只声明一个环境时缺省用它，声明了多个时必填）')
     p.add_argument('--session', help='prepare / begin / verdict：执行者会话编号（缺省取 SOP_BOARD_SESSION、CODEX_THREAD_ID 或 CLAUDE_CODE_SESSION_ID）')
-    p.add_argument('--fix', type=int, help='prepare / launch：修复的独立复验，范围为该修复的问题场景')
     p.add_argument('--identity', action='append', metavar='身份',
                    help='prepare：只为这些身份取得浏览器（可重复）；同一环境上的多个运行按身份分开。缺省取本轮 Web 入口的全部身份')
     p.add_argument('--with-identity', action='append', metavar='身份',
                    help='prepare / launch：在本轮入口的身份之外另外取得这些身份（可重复），用于经一个入口发起、要用别的入口的身份核对的场景')
     p.add_argument('--wait', type=int, default=0, metavar='秒',
                    help='prepare：环境或身份被占着时在本机排队，最多等这么久（缺省 0：立即返回 env-busy / browser-busy）')
-    p.add_argument('--allow-open-fix', action='store_true',
-                   help='prepare / launch：确认当前代码可以运行时越过 fix-in-progress，并记录进行中的修复编号')
     p.add_argument('--run', type=int, help='begin / verdict / submit / abandon / wait：运行编号')
     p.add_argument('--implementer', help='verdict / submit / launch：实现者会话编号')
     p.add_argument('--implemented-by', dest='implemented_by', metavar='操作者',
@@ -1163,6 +1222,7 @@ def parser():
                    help='pass 通过、fail 不通过、blocked 阻塞、changed 需求变更')
     p.add_argument('--defect', help='可选：缺陷链接或编号')
     p.add_argument('--note', help='可选：说明（阻塞原因、需求怎样变了等）')
+    p.add_argument('--env', metavar='环境', help='复测所在的环境（缺省取所针对的 Agent 结果的环境；写空文字不记环境）')
     p.add_argument('--as', dest='as_name', metavar='姓名', help='别人复测时写他的姓名；缺省为本机操作者')
     p.set_defaults(handler=cmd_mark)
 
@@ -1172,7 +1232,8 @@ def parser():
                         '标签页保持打开、之后的运行直接沿用；close：结束任务空间；do：在本轮持有的身份浏览器上运行一段 ego 脚本，返回结果与页面结构')
     p.add_argument('--identity', help='身份编号（open/release/close 缺省 default；status 缺省列出全部）')
     p.add_argument('--headed', action='store_true', help='open：把任务空间交给真人并持有真人租约（真人登录、人机验证、二次验证）')
-    p.add_argument('--url', help='open：打开的地址（缺省为该检出的 Web 入口地址）')
+    p.add_argument('--url', help='open：打开的地址（缺省为所选环境的 Web 入口地址）')
+    p.add_argument('--env', metavar='环境', help='open --headed：打开哪个声明的环境的入口地址（只声明一个环境时缺省用它）')
     p.add_argument('--run', type=int, help='do：运行编号（缺省取 SOP_BOARD_RUN）')
     p.add_argument('--script', help='do：ego 脚本文件，- 表示标准输入。脚本是异步函数体，可用 page（当前标签页）、task（任务空间）、'
                         'board（board.use(标签或 Page) 换当前标签页）与 console；return 的值作为结果返回。ego API 见 ego-browser skill')
@@ -1188,27 +1249,17 @@ def parser():
     p.add_argument('--file', help='只导出这个场景文件')
     p.add_argument('--zip', action='store_true', help='同时打包所引证据')
     p.add_argument('--out', help='输出目录（缺省为数据目录 reports/ 下的新目录）')
+    add_filter_args(p)
     p.set_defaults(handler=cmd_report)
 
-    p = common(sub.add_parser('retest'))
-    p.add_argument('--scenario', nargs='+', help='只运行这些场景的守护（缺省为全部待复测且守护有效的场景）')
-    p.add_argument('--dry-run', action='store_true', help='只列出场景与将运行的命令')
-    p.set_defaults(handler=cmd_retest)
-
     p = common(sub.add_parser('distill'))
-    p.add_argument('action', choices=('prepare', 'submit'))
+    p.add_argument('action', choices=('prepare', 'submit', 'abandon'),
+                   help='abandon：放弃本检出进行中的沉淀（测试文件与索引不动），之后可以重新 prepare')
     p.add_argument('scenario', nargs='*', help='prepare：要沉淀的场景（缺省为全部待沉淀）')
     p.add_argument('--session', help='prepare：沉淀会话编号')
     p.add_argument('--report', help='submit：guard.json（缺省为进行中沉淀目录里的 guard.json）')
-    p.add_argument('--work', type=int, help='submit：沉淀编号')
+    p.add_argument('--work', type=int, help='submit|abandon：沉淀编号（须是本检出进行中的沉淀）')
     p.set_defaults(handler=cmd_distill)
-
-    p = common(sub.add_parser('fix'))
-    p.add_argument('action', choices=('prepare', 'submit', 'close', 'abandon'))
-    p.add_argument('scenario', nargs='*', help='prepare：问题场景（缺省为当前检出全部失败或受阻的场景）')
-    p.add_argument('--session', help='prepare：修复会话编号')
-    p.add_argument('--fix', type=int)
-    p.set_defaults(handler=cmd_fix)
 
     p = common(sub.add_parser('inbox'))
     p.add_argument('action', choices=('add', 'list', 'show', 'done', 'reject'))

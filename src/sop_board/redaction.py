@@ -229,9 +229,7 @@ def response_bytes(raw, content_type, credential_names, *, local, local_roots=()
 
 
 def business_text(project, checkout, text):
-    credential_names = set(names(project.entries))
-    if project.fixtures:
-        credential_names.update(project.fixtures.get('credential_env', []))
+    credential_names = project.credential_names()
     roots = (project.data.parent, *project.repos.values(), *(checkout.paths.values() if checkout else ()))
     return response_bytes(text.encode(), 'text/plain', credential_names, local=False, local_roots=roots).decode()
 
