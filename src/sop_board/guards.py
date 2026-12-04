@@ -14,10 +14,10 @@ import tempfile
 import yaml
 
 from .config import strict_yaml
-from .scenarios import GUARD_INDEX, split_key
+from .scenarios import GUARD_INDEX
 from .store import now
 
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 ALIAS = re.compile(r'[a-z][a-z0-9-]*\Z')
 SHA256 = re.compile(r'[0-9a-f]{64}\Z')
 
@@ -65,20 +65,15 @@ def test_problems(field, tests):
 def validate_index(value):
     """regression.yaml 的结构问题列表。"""
     if not isinstance(value, dict) or value.get('version') != INDEX_VERSION:
-        return [dict(field='version', problem=f'须为 {INDEX_VERSION}；旧版的 version 1 按参考手册 §12 改写')]
+        return [dict(field='version', problem=f'须为 {INDEX_VERSION}；version 2 的索引把每个键里的“<文件>#”去掉、只留场景编号，再把 version 改为 {INDEX_VERSION}')]
     problems = [dict(field=extra, problem='格式外字段') for extra in _extras(value, {'version', 'guards'})]
     guards = value.get('guards', {})
     if not isinstance(guards, dict):
         return problems + [dict(field='guards', problem='须为场景键到条目的对象')]
     for name, guard in guards.items():
         field = f'guards.{name}'
-        if not isinstance(name, str):
-            problems.append(dict(field=field, problem='场景键须为文字（<文件>#<编号>）'))
-            continue
-        try:
-            split_key(name)
-        except ValueError as error:
-            problems.append(dict(field=field, problem=str(error)))
+        if not isinstance(name, str) or not name.strip() or '#' in name:
+            problems.append(dict(field=field, problem='键须为场景编号（不带文件名）'))
             continue
         if not isinstance(guard, dict):
             problems.append(dict(field=field, problem='须为对象：fingerprint、tests'))
@@ -203,7 +198,7 @@ def distill_prepare(context, scope, *, session):
         acceptance = {}
         for key in keys:
             scene = scenes[key]
-            row = independent_pass(book.select((scene['file'], scene['id'], scene['fingerprint'])))
+            row = independent_pass(book.select((scene['id'], scene['fingerprint'])))
             acceptance[key] = dict(result=row['id'], executor=row['executor'], executed_at=row['executed_at'],
                                    machine=book.machine_name(row['machine']), branch=row['branch'],
                                    run_dir=works.local_dir(context.store, db, row['work']))

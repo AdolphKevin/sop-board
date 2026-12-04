@@ -116,6 +116,8 @@ body.wide .workbench { flex: 1; min-height: 0; height: auto; }
 .review { --c: var(--accent); --b: var(--accent-soft); }
 .human { --c: #0e7490; --b: #ecfeff; }
 .shelved { --c: #52525b; --b: #f4f4f5; }
+/* 上线遗留：已上线、现在不是通过、上线之后没有新结果。空心点，区别于 Agent 的通过。 */
+.shipped { --c: #0f766e; --b: #e6f6f4; }
 .guard { --c: var(--guarded); --b: var(--guarded-bg); } .old { --c: var(--warn); --b: var(--warn-bg); }
 /* 草稿审阅状态：待审（空心）、有批注、已同意 */
 .draft-pending { --c: var(--draft); --b: var(--draft-bg); } .draft-annotated { --c: var(--warn); --b: var(--warn-bg); }
@@ -123,6 +125,7 @@ body.wide .workbench { flex: 1; min-height: 0; height: auto; }
 .dot[class*=" "] { background: var(--c, var(--notrun)); }
 .dot.hollow { background: none; }
 .dot.draft-pending { background: none; border: 1.5px solid var(--draft); }
+.dot.shipped { background: none; border: 1.5px solid var(--c); }
 .pill[class*=" "], .tag[class*=" "] { color: var(--c, var(--muted)); background: var(--b, var(--notrun-bg)); }
 
 /* ---- 页面布局 ---- */
@@ -258,7 +261,10 @@ pre.text-evidence { margin: 0; max-height: 280px; overflow: auto; padding: 10px;
 .note-card { display: grid; gap: 6px; padding: 10px 12px; background: var(--sunken); border-radius: var(--radius-sm); }
 .note-card > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .note-card .note-text { margin: 0; white-space: pre-wrap; }
-.note-card .note-actions, .note-card .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.note-card .note-actions, .note-card .form-actions, .note-card .release-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* 上线记录页：登记表单里的勾选项 */
+label.check { display: flex; align-items: flex-start; gap: 8px; }
+label.check input { width: auto; margin-top: 5px; }
 
 /* 草稿审阅：单栏详情、路径、规则原文、检查清单、同意、文件与节点面板 */
 .detail-grid.single { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
@@ -370,3 +376,12 @@ ul.links { margin: 0; padding-left: 18px; }
 .block.elsewhere .event { opacity: .9; }
 .evidence-elsewhere { padding: 10px; border: 1px dashed var(--muted); border-radius: 6px; margin: 0; }
 .board-problem { margin: 8px 16px; }
+
+/* 别处在改：别的机器或检出里还没上线的改动 */
+.tag.inflight { background: #fdf0e3; color: #a4500b; }
+.block.inflight { box-shadow: inset 3px 0 0 #d97706, var(--shadow); }
+.block.inflight details + details { margin-top: 6px; }
+.block.inflight details > summary { cursor: pointer; color: var(--text-2); }
+.block.inflight .version { display: grid; gap: 10px; margin: 10px 0 4px; }
+.block.inflight .version .block { box-shadow: none; }
+pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4px; padding: 10px 12px; background: var(--notrun-bg); border-radius: 6px; font-size: 12.5px; }

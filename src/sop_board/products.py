@@ -43,9 +43,9 @@ def listing(db, scenes):
     """共享库里的产品：名称、创建人、有结果的场景数、最近写入时间，以及本机场景与它的重合条数。"""
     items = []
     for product in db.all('SELECT * FROM products ORDER BY created_at'):
-        keys = db.all('SELECT DISTINCT file, scenario, fingerprint FROM results WHERE product=?', (product['id'],))
-        with_results = {scenarios.key(r['file'], r['scenario']) for r in keys}
-        overlap = {scenarios.key(r['file'], r['scenario']) for r in keys if scenes.get(scenarios.key(r['file'], r['scenario'])) == r['fingerprint']}
+        keys = db.all('SELECT DISTINCT scenario, fingerprint FROM results WHERE product=?', (product['id'],))
+        with_results = {r['scenario'] for r in keys}
+        overlap = {r['scenario'] for r in keys if scenes.get(r['scenario']) == r['fingerprint']}
         latest = max([value for value in (
             db.value('SELECT MAX(ended_at) FROM work WHERE product=?', (product['id'],)),
             db.value("SELECT MAX(executed_at) FROM results WHERE product=? AND kind='manual'", (product['id'],)),

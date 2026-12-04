@@ -83,8 +83,8 @@ def inbox_close(store, item_id, status, note=None):
 
 def ask(store, about, text, *, by, work=None):
     """向测试同学提问：挂在业务记录库，同一产品的各台机器的看板“待答复”都能看到。work 是本机的工作编号。"""
-    if not re.fullmatch(r'inbox:[0-9]+|[A-Za-z0-9][A-Za-z0-9._-]*#[A-Za-z0-9][A-Za-z0-9_.-]*|[A-Za-z0-9][A-Za-z0-9._-]*', about or ''):
-        reject(422, 'question-invalid', 'about', '问题须关联 inbox:<编号>、<文件>#<场景编号> 或场景文件名')
+    if not re.fullmatch(r'inbox:[0-9]+|[A-Za-z0-9][A-Za-z0-9._-]*', about or ''):
+        reject(422, 'question-invalid', 'about', '问题须关联 inbox:<编号>、场景编号或场景文件名；场景只写编号，不带文件名')
     if not isinstance(text, str) or not text.strip():
         reject(422, 'question-invalid', 'text', '问题不能为空')
     with store.records_tx() as db:
@@ -115,8 +115,23 @@ def answers(store, *, about=None, unanswered=False):
 # ---- 合并 ----
 
 def scene_summary(found):
-    return {key: dict(fingerprint=s['fingerprint'], actor=s['actor'], verify=s['verify'], polarity=s['polarity'], refs=s.get('refs', []))
+    return {key: dict(fingerprint=s['fingerprint'], actor=s['actor'], verify=s['verify'], polarity=s['polarity'], refs=s.get('refs', []),
+                      file=s['file'], node=s['node'])
             for key, s in found['scenarios'].items()}
+
+
+def places(context, found):
+    """合并归位用的清单：每个场景文件的功能区节点（标题、场景数、其中场景引用的规则），以及每份 SOP 的规则编号与标题。"""
+    from . import sop_rules
+    files = []
+    for name, info in sorted(found['files'].items()):
+        nodes = []
+        for node in info.get('nodes', []):
+            rules = {ref for sid in node['scenarios'] for ref in sop_rules.rule_refs(found['scenarios'][sid].get('refs'))}
+            nodes.append(dict(id=node['id'], title=node['title'], scenarios=len(node['scenarios']), rules=sorted(rules)))
+        files.append(dict(file=name, requirement=info.get('requirement'), status=info.get('status'), nodes=nodes))
+    rules = sop_rules.scan(context.checkout.scenarios_dir(context.project))
+    return dict(files=files, rules={sop: [dict(rule=item['rule'], title=item['title']) for item in items] for sop, items in sorted(rules.items())})
 
 
 def work_dir(project, kind, work_id):
@@ -172,9 +187,12 @@ def merge_prepare(context, inbox_ids):
     for row in chosen:
         item = inbox_show(context.store, row['id'])
         (directory / 'inbox' / f"{row['id']}-{row['filename']}").write_text(item['content'], encoding='utf-8')
-    related = [q for q in answers(context.store) if q['about'] in {f"inbox:{r['id']}" for r in chosen} or '#' in q['about']]
+    related = [q for q in answers(context.store) if q['about'] in {f"inbox:{r['id']}" for r in chosen} or q['about'] in found['scenarios']]
     (directory / 'answers.json').write_text(dumps(related), encoding='utf-8')
     (directory / 'before.json').write_text(dumps(scene_summary(found)), encoding='utf-8')
+    (directory / 'places.json').write_text(dumps(places(context, found)), encoding='utf-8')
+    from . import inflight
+    (directory / 'inflight.json').write_text(dumps(inflight.material(context)), encoding='utf-8')
     prompt = Template(files('sop_board').joinpath('prompts', 'merge.md').read_text(encoding='utf-8')).substitute(
         work=work_id, directory=directory, scenarios=context.checkout.scenarios_dir(project), operator=operator,
         inbox=' '.join(f"inbox:{r['id']}" for r in chosen))
@@ -211,8 +229,24 @@ def merge_submit(context, work_id=None):
         if linked:
             references_only.append(dict(scenario=key, cases=linked, label='只加了引用',
                 note='细节用例应并进 expected，或向使用者说明预期为什么不用改'))
+    # 归位：本次新建的文件与节点、换了文件或节点的场景；新增或改过的场景里没有引用规则的，以及引用了 SOP 里找不到的规则的。
+    from . import sop_rules
+    old_files = {item['file'] for item in before.values()}
+    old_nodes = {(item['file'], item['node']) for item in before.values()}
+    new_nodes = [dict(file=name, node=node['id'], title=node['title'], scenarios=len(node['scenarios']))
+                 for name, info in sorted(found['files'].items()) for node in info.get('nodes', [])
+                 if (name, node['id']) not in old_nodes]
+    moved = [dict(scenario=key, before=f"{before[key]['file']} › {before[key]['node']}", after=f"{after[key]['file']} › {after[key]['node']}")
+             for key in sorted(set(before) & set(after)) if (before[key]['file'], before[key]['node']) != (after[key]['file'], after[key]['node'])]
+    known = {sop_rules.reference(sop, rule['rule']) for sop, items in sop_rules.scan(context.checkout.scenarios_dir(project)).items()
+             for rule in items}
+    touched = added + changed
     diff = dict(added=added, removed=removed, changed=changed, attribute_changes=attributes,
                 references_only=references_only,
+                new_files=sorted({item['file'] for item in new_nodes} - old_files), new_nodes=new_nodes, moved=moved,
+                without_rule=[key for key in touched if not sop_rules.rule_refs(after[key]['refs'])],
+                unknown_rules=[dict(scenario=key, refs=missing) for key in touched
+                               if (missing := [ref for ref in sop_rules.rule_refs(after[key]['refs']) if ref not in known])],
                 total_before=len(before), total_after=len(after))
     from . import works
     from .checkouts import branch_of
@@ -250,6 +284,8 @@ def sop_prepare(context, sources):
         shutil.copyfile(path, target)
         listing.append(dict(id=f'S{index}', name=path.name, path=str(target), sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
     (directory / 'sources.json').write_text(dumps(listing), encoding='utf-8')
+    from . import inflight
+    (directory / 'inflight.json').write_text(dumps(inflight.material(context)), encoding='utf-8')
     target_dir = context.checkout.scenarios_dir(context.project)
     prompt = Template(files('sop_board').joinpath('prompts', 'author-sop.md').read_text(encoding='utf-8')).substitute(
         work=work_id, directory=directory, target=target_dir, headings='、'.join(SOP_HEADINGS))
@@ -257,11 +293,20 @@ def sop_prepare(context, sources):
     return dict(ok=True, work=work_id, directory=str(directory), prompt=str(directory / 'prompt.md'), sources=listing)
 
 
-def sop_check(text):
+def sop_check(text, name):
+    from . import sop_rules
     missing = [h for h in SOP_HEADINGS if not re.search(rf'^##\s*{re.escape(h)}\s*$', text, re.M)]
     problems = [f'缺少标题“{h}”' for h in missing]
     if '## 业务规则' in text and not re.search(r'^#{3,4}\s*R[0-9]+', text, re.M):
         problems.append('业务规则下没有 R 编号的规则小节')
+    # 规则编号是口径的锚点：一份 SOP 里不重复；引用别的规则写成 <SOP 文件>.md#R<n>，一条规则写一个。
+    rules, duplicates = sop_rules.rules_in(text, name)
+    if duplicates:
+        problems.append('规则编号重复：' + '、'.join(dict.fromkeys(duplicates)) + '（新规则的编号接着往后排，已有编号不改、不复用）')
+    for rule in rules:
+        if rule['loose']:
+            problems.append(f"{rule['rule']} 引用别的规则时写成 <SOP 文件>.md#R<n>（如 {name}#R1），一条规则写一个，不写区间与简称："
+                            + '；'.join(line[:60] for line in rule['loose'][:3]))
     if CONFIRMATION in text:
         problems.append('正文已有确认记录；确认信息由命令追加')
     return problems
@@ -275,7 +320,7 @@ def sop_submit(context, file, *, by, work_id=None):
     if not path.is_file() or not path.is_relative_to(target_dir) or path.suffix != '.md':
         reject(422, 'sop-invalid', 'file', f'SOP 须是场景目录 {target_dir} 下的 .md 文件')
     text = path.read_text(encoding='utf-8')
-    problems = sop_check(text)
+    problems = sop_check(text, path.name)
     if problems:
         reject(422, 'sop-invalid', 'content', '；'.join(problems))
     earlier = json.loads(work['result']).get('files', []) if work['result'] else []
@@ -301,7 +346,7 @@ def sop_files(context):
 
 # ---- 草稿 ----
 # 测试同学在工作台对照检查清单与 SOP 规则原文审阅草稿：批注，或逐条、按节点同意。
-# 审阅状态见 status.draft_reviews；同意按 文件 + 场景 + 指纹 记在 draft_approvals，不写场景文件、不区分检出。
+# 审阅状态见 status.draft_reviews；同意按 场景编号 + 指纹 记在 draft_approvals，不写场景文件、不区分检出。
 
 CHECKLIST = ('场景是否忠实于 SOP 规则', '预期是否写用户在入口上能直接观察到的结果并带具体值', '禁止副作用是否写全、且在入口上能观察到', '起点数据是否具体',
              '是否漏了反向、边界或与已有业务交叉的场景')
@@ -339,13 +384,16 @@ def review_files(context, file=None):
         items = []
         for node in found['files'][name]['nodes']:
             for sid in node['scenarios']:
-                review = reviews[scenarios.key(name, sid)]
+                review = reviews[sid]
                 text = review['label'] + (f"（{'、'.join(review['approvers'])}）" if review['state'] == 'approved' else '')
                 items.append(dict(scenario=sid, node=node['id'], review=review['state'], label=review['label'],
                                   approvers=review['approvers'], text=text,
                                   approvals=[dict(id=a['id'], by=a['approved_by'], at=a['approved_at']) for a in review['approvals']]))
         progress = {state: sum(i['review'] == state for i in items) for state in status.DRAFT_REVIEW}
-        open_notes = [dict(id=n['id'], target=n['target'], text=n['text'], author=n['author']) for n in notes if n['file'] == name]
+        # 整份文件的批注按文件名取，场景的批注跟着场景编号走。
+        ids = {i['scenario'] for i in items}
+        open_notes = [dict(id=n['id'], target=n['target'], text=n['text'], author=n['author']) for n in notes
+                      if (n['file'] == name if n['target'] == 'file' else n['target'] in ids)]
         ordered = sorted((a for i in items for a in i['approvals']), key=lambda a: a['id'])
         result.append(dict(file=name, total=len(items), progress=progress, scenarios=items, open_annotations=open_notes,
                            approvers=list(dict.fromkeys(a['by'] for a in ordered)),
@@ -379,10 +427,10 @@ def approve(context, file, ids, *, by, fingerprints=None, node=None):
     approved, skipped, already = [], [], []
     store = context.store
     with store.records_tx() as db:
-        selected = {sid: found['scenarios'][scenarios.key(file, sid)] for sid in ids}
-        reviews = status.draft_reviews(db, store.product, {scenarios.key(file, sid): scene for sid, scene in selected.items()})
+        selected = {sid: found['scenarios'][sid] for sid in ids}
+        reviews = status.draft_reviews(db, store.product, selected)
         for sid, scene in selected.items():
-            review = reviews[scenarios.key(file, sid)]
+            review = reviews[sid]
             seen = fingerprints.get(sid)
             if seen is not None and seen != scene['fingerprint']:
                 reason = '场景内容已变化，刷新后重新审阅'
@@ -403,8 +451,8 @@ def approve(context, file, ids, *, by, fingerprints=None, node=None):
                     already.append(sid)
                 continue
             # 唯一约束兜底：别的机器上同一人同时同意同一条，只登记一次。
-            if db.insert('INSERT INTO draft_approvals(product,file,scenario,fingerprint,approved_by,approved_at) VALUES (?,?,?,?,?,?) '
-                         'ON CONFLICT DO NOTHING', (store.product, file, sid, scene['fingerprint'], by, now())) is None:
+            if db.insert('INSERT INTO draft_approvals(product,scenario,fingerprint,approved_by,approved_at) VALUES (?,?,?,?,?) '
+                         'ON CONFLICT DO NOTHING', (store.product, sid, scene['fingerprint'], by, now())) is None:
                 if not pending_only:
                     already.append(sid)
                 continue
@@ -412,8 +460,8 @@ def approve(context, file, ids, *, by, fingerprints=None, node=None):
     return dict(ok=True, file=file, node=node, approved=approved, already=already, skipped=skipped, approved_by=by)
 
 
-def revoke_approval(context, *, by, approval=None, file=None, scenario=None):
-    """撤销自己的同意：按同意编号，或按 文件 + 场景（当前指纹上自己的同意）。只能撤销自己的。"""
+def revoke_approval(context, *, by, approval=None, scenario=None):
+    """撤销自己的同意：按同意编号，或按场景编号（当前指纹上自己的同意）。只能撤销自己的。"""
     by = signer_name(by)
     store = context.store
     with store.records_tx() as db:
@@ -423,11 +471,11 @@ def revoke_approval(context, *, by, approval=None, file=None, scenario=None):
             row = db.one('SELECT * FROM draft_approvals WHERE id=? AND product=?', (approval, store.product))
         else:
             found = draft_scan(context)
-            scene = found['scenarios'].get(scenarios.key(file or '', scenario or ''))
+            scene = found['scenarios'].get(scenario) if isinstance(scenario, str) else None
             if scene is None or scene.get('status') != 'draft':
-                reject(404, 'scenario-not-found', 'scenario', f'草稿场景不存在：{file}#{scenario}')
-            row = db.one('SELECT * FROM draft_approvals WHERE product=? AND file=? AND scenario=? AND fingerprint=? AND approved_by=? '
-                         'AND revoked_at IS NULL', (store.product, file, scenario, scene['fingerprint'], by))
+                reject(404, 'scenario-not-found', 'scenario', f'草稿场景不存在：{scenario}')
+            row = db.one('SELECT * FROM draft_approvals WHERE product=? AND scenario=? AND fingerprint=? AND approved_by=? '
+                         'AND revoked_at IS NULL', (store.product, scenario, scene['fingerprint'], by))
         if row is None:
             reject(404, 'approval-not-found', 'approval', '没有可撤销的同意')
         if row['approved_by'] != by:
@@ -435,14 +483,14 @@ def revoke_approval(context, *, by, approval=None, file=None, scenario=None):
         if row['revoked_at']:
             reject(409, 'approval-revoked', 'approval', '这条同意已撤销')
         db.execute('UPDATE draft_approvals SET revoked_at=? WHERE id=? AND revoked_at IS NULL', (now(), row['id']))
-    return dict(ok=True, approval=row['id'], file=row['file'], scenario=row['scenario'], revoked_by=by)
+    return dict(ok=True, approval=row['id'], scenario=row['scenario'], revoked_by=by)
 
 
-def approval_history(store, file, scenario, fingerprint):
+def approval_history(store, scenario, fingerprint):
     """某场景的全部同意记录（含已撤销与旧内容上的），新到旧。"""
     with store.records() as db:
-        rows = db.all('SELECT * FROM draft_approvals WHERE product=? AND file=? AND scenario=? ORDER BY id DESC',
-                      (store.product, file, scenario))
+        rows = db.all('SELECT * FROM draft_approvals WHERE product=? AND scenario=? ORDER BY id DESC',
+                      (store.product, scenario))
     return [dict(id=r['id'], by=r['approved_by'], at=local_time(r['approved_at']), current=r['fingerprint'] == fingerprint,
                  active=r['revoked_at'] is None and r['fingerprint'] == fingerprint,
                  revoked_at=local_time(r['revoked_at']) if r['revoked_at'] else None) for r in rows]
@@ -517,10 +565,16 @@ def annotate(context, file, target, text, *, by):
     return dict(ok=True, annotation=number)
 
 
-def annotations(store, *, file=None, include_resolved=False):
+def annotations(store, *, file=None, scenario=None, include_resolved=False):
+    """批注。file：登记在这份文件上的批注；另给 scenario 时取这条场景的批注（跟着场景编号走，场景挪了文件照样取到）与这份文件的整份批注。"""
     with store.records() as db:
         rows = [dict(r) for r in db.execute('SELECT * FROM annotations WHERE product=? ORDER BY id', (store.product,))]
-    return [r for r in rows if (file is None or r['file'] == file) and (include_resolved or r['status'] == 'open')]
+
+    def wanted(row):
+        if scenario is not None:
+            return row['target'] == scenario if row['target'] != 'file' else row['file'] == file
+        return file is None or row['file'] == file
+    return [r for r in rows if wanted(r) and (include_resolved or r['status'] == 'open')]
 
 
 def resolve_annotation(store, annotation_id, *, reject_it=False, note=None):

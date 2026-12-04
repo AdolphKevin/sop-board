@@ -19,7 +19,7 @@
 ```json
 {
   "guards": {
-    "<文件>#<场景编号>": {
+    "<场景编号>": {
       "tests": [{"repo": "app", "path": "tests/test_x.py", "name": "tests/test_x.py::test_y"}]
     }
   }

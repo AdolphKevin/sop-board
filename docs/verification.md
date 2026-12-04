@@ -31,12 +31,12 @@ python3 examples/demo-shop/make_demo.py $G --with-stock --reuse --shop-only --lo
 
 | 简写 | 场景键 | 内容 |
 | --- | --- | --- |
-| shop#A | `shop#SHOP-R1-P01` | API：签收 3 天的订单申请退款成功（应通过） |
-| shop#X | `shop#SHOP-R1-N01` | API：签收 8 天的订单申请退款被拒绝（本机的预埋缺陷让它失败，测试环境已修好） |
-| shop#B | `shop#SHOP-R1-N02` | API：已退款订单再次申请被拒绝（应通过） |
-| shop#W | `shop#SHOP-W1-P01` | Web：商家（身份 merchant）在订单页看到已退款订单的状态（应通过） |
-| stock#K | `stock#STOCK-O1-P01` | API：有库存时下单成功并扣减库存（库存演示项目） |
-| stock#S | `stock#STOCK-O1-N01` | API：库存查询不可用时下单返回降级提示，不生成订单（库存演示项目） |
+| shop#A | `SHOP-R1-P01` | API：签收 3 天的订单申请退款成功（应通过） |
+| shop#X | `SHOP-R1-N01` | API：签收 8 天的订单申请退款被拒绝（本机的预埋缺陷让它失败，测试环境已修好） |
+| shop#B | `SHOP-R1-N02` | API：已退款订单再次申请被拒绝（应通过） |
+| shop#W | `SHOP-W1-P01` | Web：商家（身份 merchant）在订单页看到已退款订单的状态（应通过） |
+| stock#K | `STOCK-O1-P01` | API：有库存时下单成功并扣减库存（库存演示项目） |
+| stock#S | `STOCK-O1-N01` | API：库存查询不可用时下单返回降级提示，不生成订单（库存演示项目） |
 
 两个数据目录登记了同一组仓库，命令都带 `--data`（`-p demo`）指定项目；两者要同时运行环境时，把其中一个 `config.yaml` 的 `environments.本机.adapter.ports` 改开（或生成时用 `--ports`），避免端口租约冲突。
 

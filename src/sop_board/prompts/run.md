@@ -8,7 +8,7 @@
 
 - probes.jsonl 记录准备和即时探测。brief.md 列出准备时已登记为未执行的场景。在 scenarios.yaml 的可执行范围内写结果。
 
-- scenarios.yaml：本轮场景原文（key 为 `<文件>#<编号>`，reason 为本轮原因）。
+- scenarios.yaml：本轮场景原文（key 为场景编号，reason 为本轮原因）。
 - pending.json：范围与原因；entries.json：入口声明与本检出的入口地址；repos.json：本检出各仓库的目录。
 - services.json：项目声明了服务时，准备时各服务的状态（运行中、已停止、本机未搭建、异常退出、未上报）与业务说明；brief.md 的“服务”一节是它的摘要。
 - run.env：所选环境的入口地址变量、SOP_BOARD_RUN、SOP_BOARD_ENVIRONMENT（本轮的环境名），有 Web 场景时另有 SOP_BOARD_IDENTITIES（指向 identities.json：各入口本轮持有的身份、ego 资料、任务空间与 problem）。执行命令前 `set -a; . ./run.env; set +a`。
@@ -40,7 +40,7 @@
 - 字段：scenario（场景 key）、status（pass/fail/blocked/skip/not-executed）、actual、executed_at（带时区的 ISO 8601，实际执行的时刻）、evidence（证据路径数组：`evidence/` 下的文件，或截图 `steps/<n>.png`），可选 finding、note、reservation、gap，原因字段见下文；其他字段会被拒绝。
 - reservation 只用于 pass：预期都核对到了，但过程与场景写的不完全一样（换了入口或地址、有一项预期只能间接核对、重试后才成），用一句话写明差在哪里。没有这类情况不写。
 - gap 只用于 blocked、cause: precondition：用一个名词短语写缺的对象或数据，brief「已登记过的前置缺口」里有同一个时照抄它的写法。
-- **证据是用户看到的内容**，实际执行的 pass、fail 至少附一份。Web 入口附截图：`browser do --shot` 的 `steps/<n>.png`，或存进 `evidence/` 的图片。接口、命令行与消息入口附调用方收到的原样内容，存进 `evidence/<场景键，# 换成 __>/`：接口是带状态行、响应头与正文的原样响应（`curl -i` 的输出），命令行是完整命令、原样输出与退出码，消息入口是收到的原样消息。页面结构 `steps/<n>.txt` 与操作记录 `steps.jsonl` 是找路的材料，裁决只认截图与原样内容。
+- **证据是用户看到的内容**，实际执行的 pass、fail 至少附一份。Web 入口附截图：`browser do --shot` 的 `steps/<n>.png`，或存进 `evidence/` 的图片。接口、命令行与消息入口附调用方收到的原样内容，存进 `evidence/<场景编号>/`：接口是带状态行、响应头与正文的原样响应（`curl -i` 的输出），命令行是完整命令、原样输出与退出码，消息入口是收到的原样消息。页面结构 `steps/<n>.txt` 与操作记录 `steps.jsonl` 是找路的材料，裁决只认截图与原样内容。
 - **actual** 按场景的每条 expected 与 forbidden_effects 逐条写实际看到了什么：数值、文案、状态、状态码。
 - **定位交给项目自己的追踪链路**：失败时把页面或响应里能看到的请求编号、trace ID 抄进 finding，开发拿它到项目自己的系统里查。结果行写用户在入口上看到的现象；数据库查询、抓包、服务日志、根因与修复范围属于开发的定位工作。
 - blocked、skip、not-executed 必须写 finding。

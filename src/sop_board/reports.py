@@ -1,5 +1,5 @@
 """检出的验收报告：Markdown 正文与所引证据的 zip。与看板使用同一套状态推导（当前内容上最新的结论，不分分支与环境，加本检出的非结论；
-可按分支、按环境筛选）；逐条写明结果的分支、环境、执行时间、产出机器、执行者与独立性，不写产品快照与提交号。别人机器上的证据：产出机器的看板可达时取回、核对 sha256 后放入 zip，
+可按分支、按环境筛选，可按范围只写本迭代或某次上线的场景）；上线遗留（已上线、现在不是通过、上线之后没有新结果）单列一节；逐条写明结果的分支、环境、执行时间、产出机器、执行者与独立性，不写产品快照与提交号。别人机器上的证据：产出机器的看板可达时取回、核对 sha256 后放入 zip，
 不可达时逐条写“证据在 <机器显示名> 的机器上，未包含”。报告不含共享库的主机、端口与库名。"""
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -23,20 +23,31 @@ def _undecided(counts):
     return f"；未决：阻塞 {counts.get('blocked', 0)}，需求变更 {counts.get('changed', 0)}"
 
 
+def release_lines(derived):
+    """报告开头的范围与上线记录：有上线记录时写范围、最近一次上线与本迭代、已上线各多少条。"""
+    if not derived['releases']:
+        return []
+    latest, spread = derived['releases'][0], derived['iteration']
+    return [f"- 范围：{derived['scope']['label']}",
+            f"- 上线记录 {len(derived['releases'])} 次，最近一次 #{latest['id']} {_cell(latest['name'])}（{local_time(latest['at'])}"
+            + ('，人工整体验收' if latest['human_accepted'] else '') + f"）：本迭代 {spread['new'] + spread['changed']} 条"
+            f"（新增 {spread['new']}、口径变更 {spread['changed']}），已上线 {spread['shipped']} 条"]
+
+
 def _cause(item):
     if not item.get('cause'):
         return ''
     return f"，原因类别 {item['cause']}" + ('，疑似缺陷' if item.get('suspect_defect') else '')
 
 
-def build(context, *, file=None, local=True, fetch=False, active=None):
+def build(context, *, file=None, local=True, fetch=False, active=None, scope=None):
     """返回 (markdown, 证据列表[(zip 内路径, sha256, 产出机器)], 缺少的证据[(zip 内路径, sha256, 机器显示名)], 取回的证据{sha: bytes})。
 
     fetch=True 时向产出机器的看板取回本机没有的证据（report --zip 用）；看板页面只列出位置。"""
     from .cli import scene_board
     from . import peers
     project, checkout, store = context.project, context.checkout, context.store
-    found, derived = scene_board(context, active)
+    found, derived = scene_board(context, active, scope)
     book = derived['book']
     scenes = {k: v for k, v in found['scenarios'].items() if file is None or v['file'] == file}
     if file is not None and file not in found['files']:
@@ -46,7 +57,7 @@ def build(context, *, file=None, local=True, fetch=False, active=None):
     from .envs import stopped_during, stopped_labels
     with store.records() as db:
         files_of = {}
-        histories = {key: book.select((s['file'], s['id'], s['fingerprint'])) for key, s in scenes.items()}
+        histories = {key: book.select((s['id'], s['fingerprint'])) for key, s in scenes.items()}
         for rows in histories.values():
             for result in rows:
                 files_of[result['id']] = [dict(item) for item in db.execute(
@@ -84,12 +95,15 @@ def build(context, *, file=None, local=True, fetch=False, active=None):
                                        for e in project.public_environments()) or '无'),
               (f"- 筛选：{status.describe_filters(derived['filters'])}（状态与统计只用符合条件的结论）"
                if derived['filters'] else '- 筛选：无'),
+              *release_lines(derived),
               '- 状态推导：取场景当前内容上最新的结论（Agent 的通过与失败、人工标注），不分分支与环境，状态旁标出分支、环境与时间；'
               '受阻与跳过只取本检出的。',
               '__EVIDENCE_LINE__', '']
     counts = derived['counts']
     lines += ['## 概况', '', '| 状态 | 场景数 |', '| --- | --- |']
     lines += [f"| {status.LABELS[state]} | {counts[state]} |" for state in status.ORDER if counts.get(state)]
+    if counts['shipped']:
+        lines.append(f"| {status.SHIPPED}（上线遗留，不是 Agent 的通过） | {counts['shipped']} |")
     lines += ['', f"- Agent 通过率：{_ratio(stats['agent_pass_rate'])}；一次通过率：{_ratio(stats['first_pass_rate'])}",
               f"- 处置：由人验收 {counts['disposed']['human']}；搁置 {counts['disposed']['shelved']}",
               f"- 人工复测覆盖：{_ratio(stats['manual_coverage'])}；人工复测通过率：{_ratio(stats['manual_pass_rate'])}",
@@ -111,6 +125,12 @@ def build(context, *, file=None, local=True, fetch=False, active=None):
         if item := info['disposition']:
             lines.append(f"- **{dispositions.LABELS[item['kind']]}**：{_cell(item['reason'])}；"
                          f"登记人 {item['by']}，{local_time(item['at'])}，分支 {item['branch']}")
+        if item := info['leftover']:
+            lines.append(f"- **{item['label']}**：随上线 #{item['release']} {_cell(item['name'])}（{local_time(item['at'])}）上线，"
+                         '上线之后没有新的结果')
+        elif (item := info['release']) and item['changed']:
+            lines.append(f"- 口径变更：上一版随上线 #{item['id']} {_cell(item['name'])}（{local_time(item['at'])}）上线，"
+                         f"当时{status.LABELS.get(item['state'], item['state'])}")
         for item in held_by_key.get(key, []):
             lines.append(f"- **卡住**（待人处理 #{item['attention']}）{_cause(item)}。{_cell(item['finding'])}")
         if skipped_text(scene):
@@ -154,14 +174,20 @@ def build(context, *, file=None, local=True, fetch=False, active=None):
                     lines.append(f"  - 证据 {item['name']}（sha256 {item['sha256']}）：证据在 {where} 的机器上，未包含")
         lines.append('')
 
-    regular = sorted(k for k in scenes if not derived['items'][k]['disposition'])
     disposed = sorted(k for k in scenes if derived['items'][k]['disposition'])
+    leftover = sorted(k for k in scenes if derived['items'][k]['leftover'] and not derived['items'][k]['disposition'])
+    regular = sorted(set(scenes) - set(disposed) - set(leftover))
     held_by_key = {}
     for item in derived['held']:
         if item['key'] in scenes:
             held_by_key.setdefault(item['key'], []).append(item)
-    for heading, keys in [('场景', regular), ('处置', disposed)]:
+    for heading, keys in [('场景', regular), ('上线遗留', leftover), ('处置', disposed)]:
+        if heading == '上线遗留' and not keys:
+            continue
         lines.extend([f'## {heading}', ''])
+        if heading == '上线遗留':
+            lines.extend(['已上线、现在的状态不是通过、上线之后也没有新结果的场景。它们不在待验范围里，也不算 Agent 的通过；'
+                          '补验用 `sop-board run prepare --scope shipped`。', ''])
         for key in keys:
             describe_scene(key)
         if not keys:
@@ -195,11 +221,11 @@ def build(context, *, file=None, local=True, fetch=False, active=None):
     return markdown, list(dict.fromkeys(evidence)), list(dict.fromkeys(missing)), fetched
 
 
-def export(context, *, file=None, zip_evidence=False, out=None, active=None):
+def export(context, *, file=None, zip_evidence=False, out=None, active=None, scope=None):
     """写出 report.md（及 evidence.zip）。缺省目录为数据目录 reports/<检出>-<时间>/，不写进产品仓库。"""
     from datetime import datetime
     from pathlib import Path
-    markdown, evidence, missing, fetched = build(context, file=file, fetch=zip_evidence, active=active)
+    markdown, evidence, missing, fetched = build(context, file=file, fetch=zip_evidence, active=active, scope=scope)
     directory = Path(out) if out else context.project.data / 'reports' / (
         f"{context.checkout.name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
     directory.mkdir(parents=True, exist_ok=True)

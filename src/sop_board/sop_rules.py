@@ -1,0 +1,95 @@
+"""SOP 规则：从场景目录的业务 SOP（.md）取出每条规则的编号、标题、原文与它引用的规则。
+
+规则是标题以 R<n> 开头的小节，到下一个同级或更高级的标题为止。规则编号是口径的锚点：
+引用一律写成 `<SOP 文件>.md#R<n>`（场景的 refs 与 SOP 正文相同），上线记录保存规则原文，分支之间据此比较谁改了哪条口径。
+"""
+import hashlib
+import re
+
+from .sop_markdown import FENCE, HEADING, inline
+
+RULE = re.compile(r'(R[0-9]+[A-Za-z]*)(?![0-9A-Za-z_])')
+# 固定写法的规则引用：<SOP 文件>.md#R<n>。文件名不含空白、# 与成对的括号、书名号、引号。
+REF = re.compile(r'([^\s#《》「」“”"\'`()（）\[\]<>，。；、：]+\.md)#(R[0-9]+[A-Za-z]*)(?![0-9A-Za-z_])')
+# 散文写法的规则引用：《某文件》R3、R4～R6、主 SOP R35、本 SOP R6。合并与写 SOP 时提示改成固定写法。
+LOOSE = re.compile(r'(?:》|SOP)\s*R[0-9]+|R[0-9]+\s*[-–—~～至到]\s*R?[0-9]+')
+
+
+def reference(sop, rule):
+    return f'{sop}#{rule}'
+
+
+def split_reference(value):
+    """`<SOP 文件>.md#R<n>` → (文件名, 规则编号)；不是这种写法时返回 None。"""
+    found = REF.fullmatch(value.strip()) if isinstance(value, str) else None
+    return (found[1], found[2]) if found else None
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def normalize(lines):
+    text = '\n'.join(line.rstrip() for line in lines)
+    return text.strip('\n')
+
+
+def rules_in(raw, name):
+    """一份 SOP 里的规则，按出现顺序：{rule, title, text, digest, cites, loose}。
+
+    cites 是正文里固定写法引用的其他规则（去重，不含自己）；loose 是正文里散文写法的规则引用所在的行。
+    同一编号出现多次时只取第一处，其余记在返回的第二项 duplicates。"""
+    lines = raw.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    headings, fence = [], None
+    for index, line in enumerate(lines):
+        opening = FENCE.match(line)
+        if fence:
+            if re.fullmatch(r' {0,3}' + re.escape(fence[0]) + '{' + str(len(fence)) + r',}\s*', line):
+                fence = None
+            continue
+        if opening:
+            fence = opening[1]
+            continue
+        heading = HEADING.match(line)
+        if heading:
+            text = inline(re.sub(r'[ \t]+#+[ \t]*$', '', heading[2]))[1].strip()
+            headings.append((index, len(heading[1]), text))
+    rules, seen, duplicates = [], set(), []
+    for position, (index, level, text) in enumerate(headings):
+        found = RULE.match(text)
+        if not found:
+            continue
+        end = next((later for later, other, _ in headings[position + 1:] if other <= level), len(lines))
+        if found[1] in seen:
+            duplicates.append(found[1])
+            continue
+        seen.add(found[1])
+        body = normalize(lines[index:end])
+        own = reference(name, found[1])
+        cites = list(dict.fromkeys(reference(m[1], m[2]) for m in REF.finditer(body) if reference(m[1], m[2]) != own))
+        loose = [line.strip() for line in body.split('\n')[1:] if LOOSE.search(REF.sub('', line))]
+        rules.append(dict(rule=found[1], title=text, text=body, digest=digest(body), cites=cites, loose=loose))
+    return rules, duplicates
+
+
+def scan(directory):
+    """场景目录里每份 SOP 的规则：{文件名: [规则]}；读不了的文件略过。"""
+    result = {}
+    if directory is None or not directory.is_dir():
+        return result
+    for path in sorted(directory.glob('*.md')):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            raw = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        rules, _ = rules_in(raw, path.name)
+        if rules:
+            result[path.name] = rules
+    return result
+
+
+def rule_refs(refs):
+    """场景 refs 里固定写法的规则引用，按原顺序。"""
+    return [value.strip() for value in refs or [] if split_reference(value)]

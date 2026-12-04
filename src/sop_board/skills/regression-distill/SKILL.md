@@ -5,7 +5,7 @@ description: 只用于已接入 Flow Board 的产品仓库：把 Flow Board 里�
 
 # 回归沉淀
 
-守护索引（`<场景目录>/regression.yaml`）记下场景沉淀成了哪些测试：场景键、沉淀时的场景指纹与测试位置。测试由开发者审核、由项目自己的 CI 运行；看板不运行测试，也不因代码改动改变场景状态。看板只核对场景已独立通过、测试文件存在，测试写得好不好靠下面的方法和开发者审核：每条 expected 与 forbidden_effects 都有测试覆盖，且证明测试能抓住对应的问题。
+守护索引（`<场景目录>/regression.yaml`）记下场景沉淀成了哪些测试：场景编号、沉淀时的场景指纹与测试位置。测试由开发者审核、由项目自己的 CI 运行；看板不运行测试，也不因代码改动改变场景状态。看板只核对场景已独立通过、测试文件存在，测试写得好不好靠下面的方法和开发者审核：每条 expected 与 forbidden_effects 都有测试覆盖，且证明测试能抓住对应的问题。
 
 ## 1. 准备
 
@@ -14,7 +14,7 @@ description: 只用于已接入 Flow Board 的产品仓库：把 Flow Board 里�
 已接入时，在产品仓库的检出目录运行：
 
 ```sh
-sop-board distill prepare [<文件>#<场景编号> ...]
+sop-board distill prepare [<场景编号> ...]
 ```
 
 不写场景时，准备当前检出全部“待沉淀”的场景：状态为通过、当前内容上有经真实入口的独立通过、守护索引里还没有当前内容的条目。状态不是通过时返回 `distill-not-passing` 并写明当前状态，回到通过后再准备；其他不合条件的场景返回 `not-distillable` 并写明原因。按输出给出的 prompt.md 工作。材料都在工作目录：scenarios.yaml（场景原文）、acceptance.json（独立通过的结果编号与运行目录；Web 场景的运行目录里有 steps.jsonl（每次 `browser do` 调用运行的 ego 脚本）与 steps/ 下的页面结构和截图）、repos.json（本检出的仓库目录）。

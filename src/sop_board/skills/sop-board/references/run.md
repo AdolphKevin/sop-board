@@ -1,11 +1,11 @@
 # 执行场景
 
-场景键写作 `<文件>#<场景编号>`（编号唯一时可省文件）。范围取 `pending`（缺省：未执行、失败、受阻、跳过）、`all`，或列出场景键，三者取其一，不能混写。分几步实现后统一验收时，范围按下文「统一验收：选范围」选。
+场景键就是场景编号（一个产品里唯一），不带文件名。范围取 `pending`（缺省：未执行、失败、受阻、跳过，不含上线遗留）、`shipped`（只选上线遗留，见 [release.md](release.md)）、`all`，或列出场景键，四者取其一，不能混写。分几步实现后统一验收时，范围按下文「统一验收：选范围」选。
 
 ## 场景处置
 
 - 使用者说由他或测试同学亲自验收，运行 `sop-board disposition set <场景键…> --kind human --reason <原因>`。本迭代不上线或先不验，用 `--kind shelved`。按使用者给的原因登记并核对命令返回的场景键、分支和原因。
-- `sop-board disposition list` 核对本分支的安排，恢复由 Agent 执行时用 `disposition clear <场景键…>`。自动范围 `pending`、`all` 都跳过有本分支处置的场景。使用者点名执行时照常运行，并转述输出里的 `dispositions`。
+- `sop-board disposition list` 核对本分支的安排，恢复由 Agent 执行时用 `disposition clear <场景键…>`。自动范围（`pending`、`shipped`、`all`）都跳过有本分支处置的场景。使用者点名执行时照常运行，并转述输出里的 `dispositions`。
 - 人工验收完成后用工作台复测标注或 `sop-board mark` 登记结论，处置继续生效。
 
 ## 选环境
@@ -27,7 +27,7 @@
 
 `status --json` 的 `held` 列出本检出当前内容被暂停自动选择的场景。报告场景键、原因类别、缘由、待人处理编号和疑似缺陷。原状态及计数仍照常报告。
 
-`pending` 和 `all` 跳过卡住的场景。使用者点名执行时直接写场景键，并转述准备输出的 `held`。补齐条件后用 `sop-board attention resolve <编号> --note <解决说明>`，核对该编号已从 `held` 消失再准备，brief.md 会列出同一内容的解决说明。场景四要素改动后旧条目自行失效，核对新内容已可入选。需要留存处理经过时也可解决旧条目。
+自动范围跳过卡住的场景。使用者点名执行时直接写场景键，并转述准备输出的 `held`。补齐条件后用 `sop-board attention resolve <编号> --note <解决说明>`，核对该编号已从 `held` 消失再准备，brief.md 会列出同一内容的解决说明。场景四要素改动后旧条目自行失效，核对新内容已可入选。需要留存处理经过时也可解决旧条目。
 
 ## 独立执行（首选）
 
@@ -55,9 +55,9 @@
 2. 读输出的 prompt.md 与 brief.md，按其中「分组走一趟」分组：`run begin <键>…` 一次开始一组，执行留证，每条得到结果就写一行并 `run verdict <键>`。通过与失败立即登记，受阻、跳过和未执行等提交。首次裁决声明实现者，同一轮后续沿用。
 3. `sop-board run submit --run <编号> [--implementer <会话编号> | --implemented-by <操作者>]`，如实转述提交输出。
 
-`--scope pending|all` 只从合格的场景文件里选场景。`run launch` 输出的 `launch.invalid_files`、`run prepare` 输出的 `invalid_files` 非空时，这些文件里的场景没有纳入本轮：把文件与问题转告使用者，报告范围时写明。
+自动范围只从合格的场景文件里选场景。`run launch` 输出的 `launch.invalid_files`、`run prepare` 输出的 `invalid_files` 非空时，这些文件里的场景没有纳入本轮：把文件与问题转告使用者，报告范围时写明。
 
-几个会话并行执行同一个检出时，各用 `--identity <身份>` 分开身份；`--scope pending|all` 会跳过本检出别的 prepared 运行里的场景。环境或身份正被占着时，加 `--wait <秒>` 在本机排队。
+几个会话并行执行同一个检出时，各用 `--identity <身份>` 分开身份；自动范围会跳过本检出别的 prepared 运行里的场景。环境或身份正被占着时，加 `--wait <秒>` 在本机排队。
 
 验收结论要随合并带回 main，就在验收前提交改动：工作区有未提交改动时取的证只算原分支。
 
@@ -170,7 +170,7 @@
 | error_code | 处理 |
 | --- | --- |
 | `env-required` / `env-unknown` | 项目声明了多个环境而没给 `--env`，或名称没有声明；输出 `environments` 列出可选环境：按「选环境」问使用者，用他说的名称重新发起 |
-| `scenario-not-found` | 范围里的场景键不存在，或省略文件后编号不唯一：对照场景文件写全 `<文件>#<场景编号>` |
+| `scenario-not-found` | 范围里的场景编号不存在，或写成了 `<文件>#<编号>`：只写场景编号 |
 | `scenario-file-invalid` | 指名的场景所在文件不合格：按列出的文件、字段与行号转告使用者，修正后再准备 |
 | `nothing-to-run` | 范围里没有要执行的场景；`problems` 同时列出不合格文件时，转告使用者这些文件的场景没有纳入 |
 | `entry-unhealthy` | 转告 `probes` 的失败入口与原因、`probe_skipped` 的场景。环境就绪时用 `sop-board env probe <入口…>` 核对，恢复后重新发起。若只验其他入口，点名可用场景 |

@@ -26,11 +26,11 @@
 
 ## 业务记录库升级
 
-1. 库比程序新时，先更新 sop-board 并重启旧版看板。库比程序旧时，用报错里的 `upgrade_command` 加 `--dry-run` 查看计划，核对目标库、版本与 `local`（本机步骤要整理的运行与沉淀）。升级会删除不再使用的修复、守护运行、漏检与沉淀登记记录。换版本之前，建议先用旧版 sop-board 提交或放弃进行中的修复（`fix close` 或 `fix abandon`）与 prepared 的运行；漏了的运行由本机步骤记为“本机”后照常接续，旧修复留在工作区的代码改动由使用者自己用 git 处理。
+1. 库比程序新时，先更新 sop-board 并重启旧版看板。库比程序旧时，用报错里的 `upgrade_command` 加 `--dry-run` 查看计划，核对目标库、版本与 `local`（本机步骤要整理的运行与沉淀）。升级到格式 12 会把记录里的场景键从 `<文件>#<编号>` 改成场景编号，并新增上线记录与别处在改的表。升级前提交或放弃这台机器上 prepared 的运行与沉淀：还有升级前准备的，升级返回 `work-in-progress` 并列出编号，用 `sop-board run abandon --run <编号>`、`sop-board distill abandon` 放弃后重试（已登记的结论保留）。
 2. 配了共享库时，请维护者逐台核对正在运行的看板和未提交的运行，安排后由维护者用新版执行一次升级；其余机器更新 sop-board 后各自运行一次 `sop-board database upgrade`（库已是新格式，只整理本机状态），再重启看板。单机项目在使用者要求升级时直接执行 `sop-board database upgrade`。每个项目各运行一次。切回本机库后若仍是旧格式，单独升级该项目的本机业务库。
 3. 把输出里 `local.notes` 转告使用者：升级前准备的沉淀已放弃，测试文件与 guard.json 原样保留，重新 `sop-board distill prepare` 后提交。
 4. `config.yaml` 顶层还有 `adapter` 时（配置不合格），把整节移到 `environments.本机.adapter` 下。
-5. `status --json` 的 `guard_index` 写着“旧版的 version 1”时，产品仓库的 `regression.yaml` 还是旧格式：改写成格式 2（`version: 2`；删掉 `commands`；每个场景只留 `fingerprint` 与 `tests`，每个测试只留 `repo`、`path`、`name`），作为未提交改动交开发者审核。格式见 [参考手册](https://github.com/AdolphKevin/sop-board/blob/main/docs/reference.md) §7。
+5. `status --json` 的 `guard_index` 写着 version 须为 3 时，产品仓库的 `regression.yaml` 还是旧格式：把 `guards` 下每个键里的 `<文件>#` 去掉、只留场景编号，`version` 改为 3，作为未提交改动交开发者审核。格式见 [参考手册](https://github.com/AdolphKevin/sop-board/blob/main/docs/reference.md) §7。
 6. 升级成功后用 `sop-board status --json` 核对记录可读，再用原命令继续。提交曾被拒绝时，从原运行目录重新提交。
 
 ## 跨机器验收

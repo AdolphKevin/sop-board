@@ -7,12 +7,13 @@ from html import escape
 import json
 from urllib.parse import quote
 
-from .status import ORDER
+from .status import LABELS, ORDER, SCOPES
 
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E"
         "%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
 NAV = (('', '工作台'), ('/sop', '业务 SOP'), ('/inbox', '收件箱与待答复'),
-       ('/runs', '运行记录'), ('/attention', '待人处理'), ('/notes', '产品备注'), ('/report', '报告'), ('/atlas', '交互地图'))
+       ('/runs', '运行记录'), ('/attention', '待人处理'), ('/notes', '产品备注'), ('/releases', '上线记录'), ('/report', '报告'),
+       ('/atlas', '交互地图'))
 
 
 def layout(project, title, body, *, local, active='', page='', data=None, operator=None, wide=False, scripts=()):
@@ -56,6 +57,7 @@ def tree_page(kind, search, empty):
         <label class="field compact"><span>检出</span><select id="checkout"></select></label>
         <button type="button" class="icon-button" data-sidebar="hide" aria-controls="sidebar" title="隐藏左栏" aria-label="隐藏左栏">«</button>
       </div>
+      <label id="scope-field" class="field compact" hidden title="本迭代：上次上线以来新增或改过口径的场景；全部：加上已上线的；某次上线：现在的内容在那次上线记录里的场景"><span>范围</span><select id="scope"></select></label>
       <label id="branch-field" class="field compact" hidden title="筛选后状态、计数与历史只用这个分支的结论"><span>分支</span><select id="branch"></select></label>
       <label id="environment-field" class="field compact" hidden title="筛选后状态、计数与历史只用这个环境的结论"><span>环境</span><select id="environment"></select></label>
       <input id="search" class="search" type="search" placeholder="{search}">
@@ -70,7 +72,7 @@ def tree_page(kind, search, empty):
 
 
 def workbench(project, *, local, operator=None):
-    body = '<div id="configuration-hint" hidden></div>' + tree_page('', '搜索场景编号或标题', '<p>从左侧选择一个场景</p><p class="muted">四要素、证据与复测都在这里</p>')
+    body = '<div id="configuration-hint" hidden></div>' + tree_page('', '搜索场景编号、标题、规则或来源', '<p>从左侧选择一个场景</p><p class="muted">四要素、证据与复测都在这里</p>')
     return layout(project, '工作台', body, local=local, page='workbench', operator=operator, wide=True,
                   data=dict(states=list(ORDER)))
 
@@ -103,9 +105,10 @@ def runs(project, *, local, operator=None):
     return layout(project, '运行记录', body, local=local, active='/runs', page='runs', operator=operator)
 
 
-def report(project, checkout, markdown, evidence, *, local, operator=None, file=None, active=None, branches=(), environments=()):
+def report(project, checkout, markdown, evidence, *, local, operator=None, file=None, active=None, branches=(), environments=(),
+           scope=None, releases=()):
     from urllib.parse import urlencode
-    active = active or {}
+    active = dict(active or {}, **({'scope': scope} if scope else {}))
     links = ''.join(f'<li><a href="/evidence/{sha}/{quote(path.split("-", 1)[1])}">{escape(path)}</a></li>'
                     for path, sha in evidence)
     zip_hint = '<span class="muted">证据 zip 用命令导出：sop-board report --zip</span>' if local else ''
@@ -119,7 +122,15 @@ def report(project, checkout, markdown, evidence, *, local, operator=None, file=
                 f'<option value="">{everything}</option>{options}</select></label>')
     hidden = ''.join(f'<input type="hidden" name="{name}" value="{escape(value)}">'
                      for name, value in dict(checkout=checkout, **({'file': file} if file else {})).items())
-    picker = (f'<form method="get" class="inline">{hidden}{select("branch", "分支", "全部分支", branches)} '
+    # 范围：有上线记录时可只导出本迭代或某次上线的场景；不选是全部。
+    scopes = ''
+    if releases:
+        choices = [('current', SCOPES['current'])] + [(f"release:{r['id']}", f"上线 #{r['id']} {r['name']}") for r in releases]
+        options = ''.join(f'<option value="{escape(value)}"{" selected" if value == scope else ""}>{escape(label)}</option>'
+                          for value, label in choices)
+        scopes = (f'<label>范围 <select name="scope" onchange="this.form.submit()"><option value="">{SCOPES["all"]}</option>'
+                  f'{options}</select></label> ')
+    picker = (f'<form method="get" class="inline">{hidden}{scopes}{select("branch", "分支", "全部分支", branches)} '
               f'{select("environment", "环境", "全部环境", environments)}</form>')
     body = f'''
 <section class="page">
@@ -171,6 +182,64 @@ def attention(project, checkout, items, *, local, operator=None, notes=None):
   <tbody>{''.join(rows) or '<tr><td colspan=6 class="muted center">没有待处理事项</td></tr>'}</tbody></table></div>
 </section>'''
     return layout(project, '待人处理', body, local=local, active='/attention', page='attention', operator=operator)
+
+
+RELEASE_TODAY = {'same': '内容未变', 'changed': '之后改过', 'removed': '已不在场景目录'}
+DISPOSITION_LABELS = {'human': '由人验收', 'shelved': '搁置'}
+
+
+def release_card(project, checkout, item, *, local):
+    """一次上线：名称、时间、登记人、分支与说明；上线时各状态的条数；这些场景与现在检出的差别；本机带删除。"""
+    detail = item['detail']
+    marks = [f'<span class="chip">{escape(item["at"])}</span>', f'<span class="chip">登记人 {escape(item["by"])}</span>']
+    if item['branch']:
+        marks.append(f'<span class="chip">分支 {escape(item["branch"])}</span>')
+    if item['human_accepted']:
+        marks.append('<span class="pill shipped">人工整体验收</span>')
+    states = '、'.join(f'{LABELS[state]} {detail["states"][state]}' for state in ORDER if detail['states'].get(state))
+    disposed = '、'.join(f'{DISPOSITION_LABELS.get(kind, kind)} {count}' for kind, count in sorted(detail['disposed'].items()))
+    today = '、'.join(f'{label} {detail["today"][key]}' for key, label in RELEASE_TODAY.items() if detail['today'][key])
+    without = (f'其中 {detail["without_pass"]} 条上线时不是通过：' + ('显示“已上线，人工整体验收”' if item['human_accepted']
+               else '显示“已上线，上线时&lt;状态&gt;”') + '，不进待验范围，上线之后有了新结果的按新结果算。'
+               if detail['without_pass'] else '上线时全部通过。')
+    link = f'/p/{quote(project)}?checkout={quote(checkout)}&scope=release:{item["id"]}'
+    remove = (f'<div class="release-actions"><button type="button" data-release-remove="{item["id"]}" data-name="{escape(item["name"])}" '
+              f'title="登记错了才删除；场景的状态与历史不受影响">删除这条上线记录</button><span class="message" role="status"></span></div>'
+              if local else '')
+    note = f'<p>{escape(item["note"])}</p>' if item['note'] else ''
+    return (f'<article class="note-card" id="release-{item["id"]}"><header><span class="mono">#{item["id"]}</span>'
+            f'<strong>{escape(item["name"])}</strong>{"".join(marks)}</header>'
+            f'{note}'
+            f'<p>上线时 {detail["total"]} 条已确认场景（{states or "无"}），SOP 规则 {detail["rules"]} 条'
+            f'{f"；该分支上的处置：{disposed}" if disposed else ""}。{without}</p>'
+            f'<p class="muted">现在这个检出里：{today or "无"}。<a href="{escape(link)}">在工作台看这次上线的场景</a></p>{remove}</article>')
+
+
+def releases(project, checkout, items, *, branch, local, operator=None):
+    lead = ('分支上线时登记一次。上线记录记下当时每条已确认场景的那一版与每条 SOP 规则的原文，不改变任何场景的状态与历史；'
+            '之后工作台缺省只显示本迭代（上线以来新增或改过口径的场景），上线时没有通过结论的场景单列为“已上线”。')
+    form = ''
+    if local:
+        form = f'''<div class="card"><h2>登记上线</h2>
+  <p class="muted">登记的是检出 {escape(checkout)} 现在的场景目录：先切到上线的那份代码（通常是合并后的主分支）再登记。草稿不进上线记录。</p>
+  <form id="release-add" class="stack" data-checkout="{escape(checkout)}">
+    <label class="field"><span>名称</span><input name="name" required maxlength="80" placeholder="需求名或版本号，一个产品里不重复"></label>
+    <label class="field"><span>上线的分支</span><input name="branch" maxlength="200" value="{escape(branch or '')}" placeholder="记下这个分支上的处置；分支已删除也可以填"></label>
+    <label class="field"><span>说明</span><textarea name="note" rows="2" maxlength="2000"></textarea></label>
+    <label class="check"><input type="checkbox" name="human_accepted"> 这次上线整体经人工验收（上线时没有通过结论的场景显示“已上线，人工整体验收”）</label>
+    <div class="form-actions"><button class="primary" type="submit">登记上线</button><span class="message" role="status"></span></div>
+  </form></div>'''
+    else:
+        form = '<p class="muted">登记与删除在本机看板或用 sop-board release add|remove 操作。</p>'
+    cards = ''.join(release_card(project, checkout, item, local=local) for item in items)
+    body = f'''
+<section class="page">
+  {page_head('上线记录', lead)}
+  {form}
+  <div class="card"><h2>上线记录（{len(items)}）</h2>
+  <div class="note-list">{cards or '<p class="muted">还没有上线记录</p>'}</div></div>
+</section>'''
+    return layout(project, '上线记录', body, local=local, active='/releases', page='releases', operator=operator)
 
 
 NOTE_SCOPES = {'product': '整个产品', 'entry': '入口', 'file': '场景文件'}

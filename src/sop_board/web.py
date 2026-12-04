@@ -1,4 +1,5 @@
-"""工作台接口：场景树与状态、场景详情（四要素、证据、历史）、证据下载、复测标注、草稿审阅（批注、同意、文件与节点面板）、本机 AI 重跑。
+"""工作台接口：场景树与状态、场景详情（四要素、证据、历史）、证据下载、复测标注、草稿审阅（批注、同意、文件与节点面板）、本机 AI 重跑、
+上线记录（内网只能查看，登记与删除只在本机）。
 
 内网响应只含业务字段：不返回会话编号、本机路径、命令与凭据变量名（server 另做遮蔽）。
 """
@@ -32,11 +33,37 @@ def active_filters(request):
     return status.filters(**{field: request.query.get(field) for field in status.FILTER_FIELDS})
 
 
+def release_view(info):
+    """场景相对上线记录的位置，给页面用：(release, leftover)，时间按本机时区。"""
+    release, leftover = info['release'], info['leftover']
+    if release is not None:
+        release = dict(id=release['id'], name=release['name'], at=local_time(release['at']), changed=release['changed'],
+                       state=release['state'], label=status.LABELS.get(release['state'], release['state']),
+                       human_accepted=release['human_accepted'])
+    if leftover is not None:
+        leftover = dict(release=leftover['release'], name=leftover['name'], at=local_time(leftover['at']), label=leftover['label'])
+    return release, leftover
+
+
+def inflight_people(items):
+    """别处在改的人与位置，给页面用：时间按本机时区，分支按显示写法。"""
+    return [dict(item, at=local_time(item['at']), branch=status.branch_label(item['branch'])) for item in items]
+
+
+def inflight_view(summary):
+    """别处在改的概要，给工作台概况用。"""
+    return dict(mine=summary['mine'], others=inflight_people(summary['others']),
+                both=[dict(item, others=inflight_people(item['others'])) for item in summary['both']],
+                theirs_rule=[dict(item, others=inflight_people(item['others'])) for item in summary['theirs_rule']],
+                mine_rule=[dict(item, scenarios=inflight_people(item['scenarios'])) for item in summary['mine_rule']])
+
+
 def board(app, request):
     from . import peers
     peers.ensure_registered(app)
     context = context_for(app, request.query.get('checkout'))
-    found, derived = scene_board(context, active_filters(request))
+    # 工作台缺省显示本迭代：没有上线记录时本迭代就是全部。
+    found, derived = scene_board(context, active_filters(request), request.query.get('scope') or 'current')
     files = []
     for name, info in sorted(found['files'].items()):
         item = dict(name=name, status=info.get('status'), requirement=info.get('requirement'),
@@ -49,11 +76,14 @@ def board(app, request):
         info = derived['items'][key]
         items[key] = dict(state=info['state'], label=info['label'], reason=info['reason'], distill=info['distill'],
                           review=info['review'], reservation=info['reservation'], disposition=info['disposition'],
-                          id=scene['id'], file=scene['file'], node=scene['node'], title=scene['title'],
+                          id=scene['id'], file=scene['file'], node=scene['node'], title=scene['title'], refs=scene.get('refs', []),
                           priority=scene['priority'], verify=scene['verify'], polarity=scene['polarity'], actor=scene['actor'],
                           branch=status.branch_label(info['branch']) if info.get('at') else None,
                           environment=info['environment'] if info.get('at') else None,
                           at=local_time(info['at']) if info.get('at') else None, guard=info['guard'])
+        items[key]['release'], items[key]['leftover'] = release_view(info)
+        if info['inflight_elsewhere']:
+            items[key]['inflight_elsewhere'] = inflight_people(info['inflight_elsewhere'])
         if 'draft_review' in info:
             draft = info['draft_review']
             items[key]['draft_review'] = dict(state=draft['state'], label=draft['label'], approvers=draft['approvers'])
@@ -66,6 +96,9 @@ def board(app, request):
     result = dict(ok=True, project=app.project.name, local=request.local, checkout=context.checkout.name,
                   branch=derived['book'].viewer.branch, machine=store.machine['name'],
                   filters=derived['filters'], branches=derived['branches'], environments=derived['environments'],
+                  scope=derived['scope'], iteration=derived['iteration'],
+                  releases=[dict(item, at=local_time(item['at'])) for item in derived['releases']],
+                  inflight=inflight_view(derived['inflight'].summary()),
                   guard_index=guard_index_view(derived['guard_index'], local=request.local),
                   product=dict(name=store.product_name(), shared=bool(store.shared)),
                   checkouts=[dict(name=c.name, kind=c.kind) for c in app.checkouts()],
@@ -137,7 +170,7 @@ def history_entry(db, store, book, row, *, local, stopped=None, project=None, av
         work = book.works.get(row['work']) or {}
         item.update(label=label, independence=INDEPENDENCE.get(row['independence'], '独立性未声明'), run=work.get('local_id'),
                     submitted_by=work.get('submitted_by'), implemented_by=row['implemented_by'])
-        names_ = ((stopped or {}).get(row['work']) or {}).get(scenarios.key(row['file'], row['scenario']), [])
+        names_ = ((stopped or {}).get(row['work']) or {}).get(row['scenario'], [])
         if names_ and project is not None:
             from .envs import stopped_labels
             item['stopped_services'] = stopped_labels(project, names_)
@@ -170,6 +203,7 @@ def detail(app, request):
                  for item in book.elsewhere(scene)]
     latest = next((h for h in history if h['current'] and h['kind'] == 'agent'), None)
     fields = {name: scene.get(name, []) for name in (*scenarios.CONTENT_FIELDS, 'refs', 'evidence_hints')}
+    release, leftover = release_view(info)
     result = dict(ok=True, key=key, local=request.local, checkout=context.checkout.name, branch=book.viewer.branch,
                   filters=derived['filters'], branches=derived['branches'], environments=derived['environments'],
                   disposition=info['disposition'], other_dispositions=book.other_dispositions(key),
@@ -179,7 +213,7 @@ def detail(app, request):
                              polarity=scene['polarity'], negative_type=scene.get('negative_type'), draft=scene.get('status') == 'draft',
                              fingerprint=scene['fingerprint'], **fields),
                   state=dict(state=info['state'], label=info['label'], reason=info['reason'], distill=info['distill'],
-                             review=info['review'], guard=info['guard'],
+                             review=info['review'], guard=info['guard'], release=release, leftover=leftover,
                              branch=status.branch_label(info['branch']) if info.get('at') else None,
                              environment=info['environment'] if info.get('at') else None,
                              at=local_time(info['at']) if info.get('at') else None),
@@ -187,7 +221,9 @@ def detail(app, request):
                   # 最近一次未执行（谁、什么时候、缺什么）：不是结果，不改变状态，也不进历史。
                   not_executed=dict(skipped, at=local_time(skipped['at'])) if skipped else None,
                   # 其他机器（及本机其他检出）上的情况：受阻、跳过与未执行，不改变本看板的状态。
-                  elsewhere=elsewhere)
+                  elsewhere=elsewhere,
+                  # 别处（别的机器或检出）也在改这条场景、内容与这里不同：谁在哪个分支改的；各版内容由 /api/inflight 给出。
+                  inflight_elsewhere=inflight_people(info['inflight_elsewhere']))
     if scene.get('status') == 'draft':
         result.update(draft_detail(app, context, scene, info['draft_review']))
     return result
@@ -202,11 +238,10 @@ def note_entry(note):
 def draft_detail(app, context, scene, review):
     """草稿场景详情：审阅状态与同意记录、refs 指向的 SOP 规则原文、检查清单、本场景与整个文件的批注。"""
     from . import authoring
-    notes = [note_entry(a) for a in authoring.annotations(app.store, file=scene['file'], include_resolved=True)
-             if a['target'] in (scene['id'], 'file')]
+    notes = [note_entry(a) for a in authoring.annotations(app.store, file=scene['file'], scenario=scene['id'], include_resolved=True)]
     return dict(annotations=notes, checklist=list(authoring.CHECKLIST), rules=authoring.rule_texts(context, scene.get('refs')),
                 draft=dict(state=review['state'], label=review['label'], approvers=review['approvers'],
-                           approvals=authoring.approval_history(app.store, scene['file'], scene['id'], scene['fingerprint'])))
+                           approvals=authoring.approval_history(app.store, scene['id'], scene['fingerprint'])))
 
 
 @route('GET', '/', 'lan')
@@ -385,7 +420,8 @@ def report_page(app, request):
     context = context_for(app, request.query.get('checkout'))
     active = active_filters(request)
     file = request.query.get('file') or None
-    markdown, evidence, _, _ = reports.build(context, file=file, local=request.local, active=active)
+    scope = request.query.get('scope') or None
+    markdown, evidence, _, _ = reports.build(context, file=file, local=request.local, active=active, scope=scope)
     if request.query.get('download'):
         return Response(200, markdown.encode(), 'text/markdown; charset=utf-8',
                         [('Content-Disposition', f"attachment; filename*=UTF-8''{quote(context.checkout.name)}-report.md")])
@@ -394,10 +430,56 @@ def report_page(app, request):
             'SELECT DISTINCT branch FROM results WHERE product=? AND branch IS NOT NULL', (app.store.product,)))
         recorded = sorted(row['environment'] for row in db.execute(
             'SELECT DISTINCT environment FROM results WHERE product=? AND environment IS NOT NULL', (app.store.product,)))
+        from . import releases
+        shipped = releases.load(db, app.store.product).listing()
     environments = list(app.project.environments) + [name for name in recorded if name not in app.project.environments]
     return html_response(page(app.project.name, context.checkout.name, markdown, evidence, local=request.local,
                               operator=operator_for(request), file=file, active=active, branches=branches,
-                              environments=environments))
+                              environments=environments, scope=scope, releases=shipped))
+
+
+@route('GET', r'/p/([^/]+)/releases', 'lan')
+def releases_page(app, request):
+    """上线记录：每次上线的名称、时间、分支、场景数，上线时各状态的条数与现在的差别。内网只能查看，登记与删除只在本机。"""
+    from . import releases
+    from .pages import releases as page
+    context = context_for(app, request.query.get('checkout'))
+    with app.store.records() as db:
+        listing = releases.load(db, app.store.product).listing()
+    found = scenarios.scan(context.checkout.scenarios_dir(app.project), set(app.project.entries)) if app.project.configured \
+        else dict(files={}, scenarios={})
+    items = [dict(item, at=local_time(item['at']), detail=releases.summary(context, item['id'], found=found)) for item in listing]
+    return html_response(page(app.project.name, context.checkout.name, items, branch=checkout_store.branch_of(app.project, context.checkout),
+                              local=request.local, operator=operator_for(request)))
+
+
+@route('GET', '/api/release', 'lan')
+def release_api(app, request):
+    """一次上线的记录；给 scenario 时带那条场景上线时的那一版内容。"""
+    from . import releases
+    context = context_for(app, request.query.get('checkout'))
+    number = request.query.get('id', '')
+    if not number.isdigit():
+        reject(422, 'release-invalid', 'id', '须给出上线编号')
+    return json_response(releases.show(context, int(number), scenario=request.query.get('scenario') or None))
+
+
+@route('POST', '/api/release/add', 'local')
+def release_add_api(app, request):
+    from . import releases
+    context = context_for(app, request.json_field('checkout'))
+    return json_response(releases.add(context, request.json_field('name'), note=request.json_field('note') or None,
+                                      human_accepted=request.json_field('human_accepted') is True,
+                                      branch=request.json_field('branch') or None))
+
+
+@route('POST', '/api/release/remove', 'local')
+def release_remove_api(app, request):
+    from . import releases
+    release = request.json_field('id')
+    if type(release) is not int:
+        reject(422, 'release-invalid', 'id', '须给出上线编号')
+    return json_response(releases.remove(context_for(app, request.json_field('checkout')), release))
 
 
 @route('GET', r'/p/([^/]+)/attention', 'lan')
@@ -532,11 +614,11 @@ def draft_api(app, request):
     for node in info['nodes']:
         rows = []
         for sid in node['scenarios']:
-            scene = found['scenarios'][scenarios.key(name, sid)]
+            scene = found['scenarios'][sid]
             state = states[sid]
             rows.append(dict({field: scene.get(field) for field in (
                 'id', 'title', 'actor', 'priority', 'verify', 'polarity', 'negative_type', *scenarios.CONTENT_FIELDS)},
-                key=scenarios.key(name, sid), fingerprint=scene['fingerprint'], review=state['review'], label=state['label'],
+                key=sid, fingerprint=scene['fingerprint'], review=state['review'], label=state['label'],
                 approvers=state['approvers'],
                 approvals=[dict(id=a['id'], by=a['by'], at=local_time(a['at'])) for a in state['approvals']]))
         nodes.append(dict(id=node['id'], title=node['title'], actor=node['actor'], entry=node['entry'], scenarios=rows))
@@ -568,11 +650,11 @@ def approve_api(app, request):
 
 @route('POST', '/api/unapprove', 'lan')
 def unapprove_api(app, request):
-    """撤销自己的同意：approval 为同意编号，或给出 file 与 scenario。"""
+    """撤销自己的同意：approval 为同意编号，或给出 scenario（场景编号）。"""
     from . import authoring
     context = context_for(app, request.json_field('checkout'))
     return json_response(authoring.revoke_approval(context, by=signer_for(request), approval=request.json_field('approval'),
-                                                   file=request.json_field('file'), scenario=request.json_field('scenario')))
+                                                   scenario=request.json_field('scenario')))
 
 
 @route('GET', r'/p/([^/]+)/sop', 'lan')
@@ -586,7 +668,9 @@ def sop_api(app, request):
     """场景目录下的 Markdown（业务 SOP 与待确认问题），按 1～3 级标题分节渲染，供左树右文展示。"""
     from . import authoring
     from .sop_markdown import sections
+    from . import sop_rules
     context = context_for(app, request.query.get('checkout'))
+    changes = scene_board(context)[1]['inflight'] if app.project.configured else None
     documents = []
     for path in authoring.sop_files(context):
         try:
@@ -594,9 +678,29 @@ def sop_api(app, request):
         except (OSError, UnicodeDecodeError) as error:
             documents.append(dict(name=path.name, problem=f'无法读取：{error}', sections=[]))
             continue
-        documents.append(dict(name=path.name, sections=sections(raw, path.name)))
+        parts = sections(raw, path.name)
+        for part in parts:
+            # 规则小节：别处也在改这条规则、内容与这里不同时标出来。
+            rule = sop_rules.RULE.match(part['title']) if changes and part['level'] else None
+            people = changes.flags('rule', sop_rules.reference(path.name, rule[1])) if rule else []
+            if people:
+                part.update(rule=sop_rules.reference(path.name, rule[1]), inflight_elsewhere=inflight_people(people))
+        documents.append(dict(name=path.name, sections=parts))
     return json_response(dict(ok=True, checkout=context.checkout.name,
                               checkouts=[dict(name=c.name, kind=c.kind) for c in app.checkouts()], documents=documents))
+
+
+@route('GET', '/api/inflight', 'lan')
+def inflight_api(app, request):
+    """一条规则或场景的已上线、本检出、别处各版内容；别处也在改时工作台与 SOP 页据此展开对方那版。"""
+    from . import inflight
+    context = context_for(app, request.query.get('checkout'))
+    result = inflight.show(context, request.query.get('target', ''))
+    if result['shipped']:
+        release = result['shipped']['release']
+        result['shipped'] = dict(result['shipped'], release=dict(release, at=local_time(release['at'])))
+    result['others'] = inflight_people(result['others'])
+    return json_response(result)
 
 
 @route('GET', r'/p/([^/]+)/atlas', 'lan')

@@ -22,12 +22,13 @@ import uuid
 
 from .errors import APIError
 
-VERSION = 11         # 业务记录表（共享库与本机库里的业务记录）的格式
+VERSION = 12         # 业务记录表（共享库与本机库里的业务记录）的格式
 LOCAL_VERSION = 8    # 本机状态库（board.sqlite3 的 user_version）的格式，与业务记录的格式分开
 LOCAL_PRODUCT = 'local'
 RECORDS_LOCK = 7210021
 
-DISPOSITIONS_DDL = """
+# 格式 7 建处置表时的写法（按 文件 + 场景 + 分支）；格式 12 起处置只认场景编号，见 DISPOSITIONS_DDL。
+DISPOSITIONS_DDL_7 = """
 CREATE TABLE dispositions(
   product TEXT NOT NULL REFERENCES products(id),
   file TEXT NOT NULL,
@@ -38,6 +39,78 @@ CREATE TABLE dispositions(
   "by" TEXT NOT NULL,
   at TEXT NOT NULL,
   PRIMARY KEY (product, file, scenario, branch))
+"""
+
+DISPOSITIONS_DDL = """
+CREATE TABLE dispositions(
+  product TEXT NOT NULL REFERENCES products(id),
+  scenario TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('human', 'shelved')),
+  reason TEXT NOT NULL,
+  "by" TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (product, scenario, branch))
+"""
+
+# 上线登记：一次上线一行；release_scenes 是当时每条已确认场景的那一版（内容、状态、所取的结论、上线分支上的处置），
+# release_rules 是当时每条 SOP 规则的原文。seq 与结果、标注共用一串序号，用来判断某条结果在上线之前还是之后。
+RELEASES_DDL = ("""
+CREATE TABLE releases(
+  id {id},
+  product TEXT NOT NULL REFERENCES products(id),
+  seq BIGINT NOT NULL,
+  name TEXT NOT NULL,
+  branch TEXT,
+  note TEXT,
+  human_accepted INTEGER NOT NULL DEFAULT 0,
+  machine TEXT NOT NULL,
+  checkout TEXT NOT NULL,
+  "by" TEXT NOT NULL,
+  at TEXT NOT NULL,
+  UNIQUE(product, name))
+""", """
+CREATE TABLE release_scenes(
+  release BIGINT NOT NULL REFERENCES releases(id),
+  scenario TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  file TEXT NOT NULL,
+  node TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  state TEXT NOT NULL,
+  result BIGINT,
+  disposition TEXT,
+  PRIMARY KEY(release, scenario))
+""", """
+CREATE TABLE release_rules(
+  release BIGINT NOT NULL REFERENCES releases(id),
+  sop TEXT NOT NULL,
+  rule TEXT NOT NULL,
+  title TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  text TEXT NOT NULL,
+  PRIMARY KEY(release, sop, rule))
+""")
+
+# 各检出进行中的改动（相对已上线内容改过或新增的规则与场景，连内容），每个检出一组，随检出的内容同步。
+INFLIGHT_DDL = """
+CREATE TABLE inflight(
+  product TEXT NOT NULL REFERENCES products(id),
+  machine TEXT NOT NULL,
+  checkout TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('rule', 'scenario')),
+  target TEXT NOT NULL,
+  branch TEXT,
+  digest TEXT NOT NULL,
+  base TEXT,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  refs TEXT NOT NULL DEFAULT '[]',
+  file TEXT,
+  "by" TEXT,
+  at TEXT NOT NULL,
+  PRIMARY KEY (product, machine, checkout, kind, target))
 """
 
 NOTES_DDL = """
@@ -98,8 +171,86 @@ def drop_obsolete_summary_fields(db):
             db.execute('UPDATE work SET result=? WHERE id=?', (dumps(summary), row['id']))
 
 
+def scope_files(values):
+    """运行、沉淀与启动的范围里旧场景键（<文件>#<编号>）的文件部分。范围是 [{scenario: 键, …}] 或 [键, …]，
+    每一项都在写场景键的位置上，所以这里不用再对照已知的文件名。"""
+    names = set()
+    for raw in values:
+        items = loads(raw, []) if raw else []
+        for item in items if isinstance(items, list) else []:
+            key = item.get('scenario') if isinstance(item, dict) else item
+            if isinstance(key, str) and key.count('#') == 1 and not key.startswith('#') and not key.endswith('#'):
+                names.add(key.partition('#')[0])
+    return names
+
+
+def scenario_files(db):
+    """业务记录里出现过的场景文件名：旧场景键（<文件>#<编号>）的文件部分只认这些。
+    取自结果与批注登记的文件名，以及运行范围里的场景键（没有结果的场景也在范围里出现过）。"""
+    names = {row[0] for row in db.all('SELECT DISTINCT file FROM results')}
+    names |= {row[0] for row in db.all('SELECT DISTINCT file FROM annotations')}
+    return names | scope_files(row['scope'] for row in db.all("SELECT scope FROM work WHERE kind IN ('run', 'distill')"))
+
+
+def bare_keys(value, files):
+    """把记录里的旧场景键 <文件>#<编号> 改成编号：只改整个值就是场景键的文字（文件部分是已知的场景文件，
+    编号部分不含 # 与空白），说明、发现这些带 # 的整段文字原样保留。"""
+    if isinstance(value, str):
+        head, separator, tail = value.partition('#')
+        return tail if separator and tail and '#' not in tail and not any(c.isspace() for c in tail) and head in files else value
+    if isinstance(value, list):
+        return [bare_keys(item, files) for item in value]
+    if isinstance(value, dict):
+        return {bare_keys(key, files): bare_keys(item, files) for key, item in value.items()}
+    return value
+
+
+def rewrite_json_keys(db, table, columns, files, *, key='id'):
+    for row in db.all(f'SELECT {key}, {", ".join(columns)} FROM {table}'):
+        for column in columns:
+            if row[column] is None:
+                continue
+            value = loads(row[column])
+            changed = bare_keys(value, files)
+            if changed != value:
+                db.execute(f'UPDATE {table} SET {column}=? WHERE {key}=?', (dumps(changed), row[key]))
+
+
+def scenarios_by_number(db):
+    """格式 12：场景只认编号。处置与草稿同意去掉文件名（同一场景在两份文件里各有一条时留较新的处置、较早的同意），
+    结果改按 场景 + 指纹 查找（保留登记时所在的文件名，只用于显示），运行摘要、待人处理与提问里的旧场景键改成编号。"""
+    files = scenario_files(db) | {row[0] for row in db.all('SELECT DISTINCT file FROM dispositions')} \
+        | {row[0] for row in db.all('SELECT DISTINCT file FROM draft_approvals')}
+    rows = db.all('SELECT product, scenario, branch, kind, reason, "by", at FROM dispositions ORDER BY at')
+    db.execute('DROP TABLE dispositions')
+    db.execute(DISPOSITIONS_DDL)
+    for row in rows:
+        db.execute('INSERT INTO dispositions(product, scenario, branch, kind, reason, "by", at) VALUES (?,?,?,?,?,?,?) '
+                   'ON CONFLICT(product, scenario, branch) DO UPDATE SET kind=excluded.kind, reason=excluded.reason, '
+                   '"by"=excluded."by", at=excluded.at', tuple(row[name] for name in ('product', 'scenario', 'branch', 'kind', 'reason', 'by', 'at')))
+    seen = set()
+    for row in db.all('SELECT id, product, scenario, fingerprint, approved_by FROM draft_approvals WHERE revoked_at IS NULL ORDER BY id'):
+        identity = (row['product'], row['scenario'], row['fingerprint'], row['approved_by'])
+        if identity in seen:
+            db.execute('DELETE FROM draft_approvals WHERE id=?', (row['id'],))
+        seen.add(identity)
+    db.execute('DROP INDEX draft_approvals_active')
+    db.execute('ALTER TABLE draft_approvals DROP COLUMN file')
+    db.execute('CREATE UNIQUE INDEX draft_approvals_active ON draft_approvals(product, scenario, fingerprint, approved_by) '
+               'WHERE revoked_at IS NULL')
+    db.execute('DROP INDEX results_lookup')
+    db.execute('CREATE INDEX results_lookup ON results(product, scenario, fingerprint)')
+    rewrite_json_keys(db, 'work', ('scope', 'result', 'services'), files)
+    rewrite_json_keys(db, 'attention', ('scenarios', 'hold'), files)
+    # 提问对象是 inbox:<编号>、场景键或场景文件名：整个值是旧场景键时直接改成编号（这个位置上不会是别的带 # 的文字）。
+    for row in db.all("SELECT id, about FROM questions WHERE about LIKE '%#%'"):
+        head, _, tail = row['about'].partition('#')
+        if head and tail and '#' not in tail and not head.startswith('inbox:'):
+            db.execute('UPDATE questions SET about=? WHERE id=?', (tail, row['id']))
+
+
 UPGRADES = {
-    7: ('创建处置表并更新业务记录格式', (DISPOSITIONS_DDL,)),
+    7: ('创建处置表并更新业务记录格式', (DISPOSITIONS_DDL_7,)),
     8: ('增加原因类别、疑似缺陷与待人处理字段', (
         'ALTER TABLE results ADD COLUMN cause TEXT',
         'ALTER TABLE results ADD COLUMN suspect_defect INTEGER NOT NULL DEFAULT 0',
@@ -138,6 +289,13 @@ UPGRADES = {
         'ALTER TABLE definitions_11 RENAME TO definitions',
         rename_rebuilt_constraints,
         drop_obsolete_summary_fields,
+    )),
+    # 格式 12 只在这一处定义（已定决策 35）：场景只认编号；新增上线登记与各检出进行中的改动。
+    11: ('场景只认编号：处置与草稿同意去掉文件名，记录里的场景键改成编号；创建上线登记与进行中改动的表', (
+        scenarios_by_number,
+        *RELEASES_DDL,
+        'CREATE INDEX release_scenes_lookup ON release_scenes(scenario, fingerprint)',
+        INFLIGHT_DDL,
     )),
 }
 
@@ -334,7 +492,7 @@ CREATE TABLE IF NOT EXISTS results(
   reservation TEXT,
   gap TEXT,
   UNIQUE(work, file, scenario));
-CREATE INDEX IF NOT EXISTS results_lookup ON results(product, file, scenario, fingerprint);
+CREATE INDEX IF NOT EXISTS results_lookup ON results(product, scenario, fingerprint);
 
 CREATE TABLE IF NOT EXISTS evidence(
   product TEXT NOT NULL REFERENCES products(id),
@@ -390,17 +548,16 @@ CREATE TABLE IF NOT EXISTS annotations(
   created_at TEXT NOT NULL,
   resolved_at TEXT);
 
--- 草稿场景的同意按 产品 + 文件 + 场景 + 指纹 记录，不区分检出与机器；撤销只记时间，记录留在历史中。
+-- 草稿场景的同意按 产品 + 场景 + 指纹 记录，不区分检出与机器；撤销只记时间，记录留在历史中。
 CREATE TABLE IF NOT EXISTS draft_approvals(
   id {id},
   product TEXT NOT NULL REFERENCES products(id),
-  file TEXT NOT NULL,
   scenario TEXT NOT NULL,
   fingerprint TEXT NOT NULL,
   approved_by TEXT NOT NULL,
   approved_at TEXT NOT NULL,
   revoked_at TEXT);
-CREATE UNIQUE INDEX IF NOT EXISTS draft_approvals_active ON draft_approvals(product, file, scenario, fingerprint, approved_by)
+CREATE UNIQUE INDEX IF NOT EXISTS draft_approvals_active ON draft_approvals(product, scenario, fingerprint, approved_by)
   WHERE revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS attention(
@@ -418,11 +575,13 @@ CREATE TABLE IF NOT EXISTS attention(
   resolved_at TEXT,
   note TEXT,
   hold TEXT)
-""" + ';' + DISPOSITIONS_DDL + ';' + NOTES_DDL + ';' + DEFINITIONS_DDL.format(table='definitions', kinds=DEFINITION_KINDS)
+""" + ';' + DISPOSITIONS_DDL + ';' + NOTES_DDL + ';' + DEFINITIONS_DDL.format(table='definitions', kinds=DEFINITION_KINDS) \
+    + ';' + ';'.join(RELEASES_DDL) + ';CREATE INDEX IF NOT EXISTS release_scenes_lookup ON release_scenes(scenario, fingerprint)' \
+    + ';' + INFLIGHT_DDL
 
 # 业务记录库中按产品区分的表（导入、核对与行数统计用）。
 RECORD_TABLES = ('products', 'machines', 'work', 'results', 'evidence', 'result_evidence', 'inbox', 'questions', 'annotations', 'draft_approvals', 'attention', 'dispositions',
-                 'notes', 'definitions', 'counters', 'meta')
+                 'notes', 'definitions', 'releases', 'inflight', 'counters', 'meta')
 ID_COLUMN = {'sqlite': 'INTEGER PRIMARY KEY', 'postgres': 'BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY'}
 
 
@@ -652,12 +811,32 @@ def require_shared_config(project):
     return project.shared
 
 
-def tidy_local_state(connection, *, dry_run):
+def work_in_progress(connection):
+    """这台机器上还没提交也没放弃、按旧场景键（<文件>#<编号>）准备的运行与沉淀。场景键改成编号（格式 12）之后它们的运行材料
+    对不上，升级前要先结束；按编号准备的（升级之后的）不拦。"""
+    return [dict(id=row['id'], kind=row['kind']) for row in connection.execute(
+        "SELECT id, kind, scope FROM local_work WHERE status='prepared' AND kind IN ('run', 'distill') ORDER BY id").fetchall()
+        if scope_files([row['scope']])]
+
+
+def require_no_work_in_progress(connection, *, dry_run):
+    pending = work_in_progress(connection)
+    if pending and not dry_run:
+        names = '、'.join(f"{'运行' if item['kind'] == 'run' else '沉淀'} #{item['id']}" for item in pending)
+        raise APIError(409, 'work-in-progress', [dict(
+            field='work', problem=f'这台机器上还有升级前准备的{names}：场景键改成场景编号后它们的材料对不上。'
+            '先用 sop-board run abandon --run <编号> 放弃（已登记的结论保留），升级后重新准备')], pending=pending)
+    return pending
+
+
+def tidy_local_state(connection, *, dry_run, files=()):
     """升级的本机步骤：整理执行命令的这台机器上、所选项目的本机状态（本机状态格式仍为 8），幂等。
     - 本机运行摘要里没有环境的（升级前准备的运行）记为“本机”，并去掉不再使用的摘要字段；
     - 准备范围里没有指纹的进行中沉淀（升级前准备的）标为放弃：测试文件与 guard.json 原样保留，重新 distill prepare 后提交；
-    - 删掉不再使用的 local_fixes 表，以及 local_work 上不再使用的 fix、snapshot、product_digest 列。
+    - 删掉不再使用的 local_fixes 表，以及 local_work 上不再使用的 fix、snapshot、product_digest 列；
+    - 本机运行、启动、配方留痕与服务停启记录里的旧场景键（<文件>#<编号>）改成编号，files 是业务记录里出现过的场景文件名。
     预演只列出计划，不改动。"""
+    rekeyed = rekey_local_state(connection, set(files), dry_run=dry_run)
     runs, distills = [], []
     for row in connection.execute("SELECT id, kind, status, scope, result FROM local_work WHERE kind IN ('run', 'distill')").fetchall():
         if row['kind'] == 'run':
@@ -688,7 +867,31 @@ def tidy_local_state(connection, *, dry_run):
             connection.execute(f'ALTER TABLE local_work DROP COLUMN {name}')
     notes = [f"放弃了升级前准备的沉淀 #{work}（测试文件与 guard.json 原样保留）：重新 sop-board distill prepare 后提交"
              for work in distills]
-    return dict(runs=runs, abandoned_distills=distills, dropped_tables=dropped, dropped_columns=columns, notes=notes)
+    return dict(runs=runs, abandoned_distills=distills, dropped_tables=dropped, dropped_columns=columns, rekeyed=rekeyed, notes=notes)
+
+
+def rekey_local_state(connection, files, *, dry_run):
+    """本机状态里的旧场景键改成编号；返回各表改动的行数。文件名除了业务记录里出现过的，另取本机运行与启动范围里的。"""
+    files = set(files) | scope_files(row['scope'] for row in connection.execute(
+        "SELECT scope FROM local_work WHERE kind IN ('run', 'distill')").fetchall())
+    files |= scope_files(row['scope'] for row in connection.execute('SELECT scope FROM launches').fetchall())
+    changed = {}
+    for table, columns in (('local_work', ('scope', 'result')), ('launches', ('scope',)), ('service_events', ('scenarios',))):
+        for row in connection.execute(f'SELECT id, {", ".join(columns)} FROM {table}').fetchall():
+            rewritten = {column: bare_keys(loads(row[column]), files) for column in columns if row[column] is not None}
+            rewritten = {column: value for column, value in rewritten.items() if value != loads(row[column])}
+            if rewritten:
+                changed[table] = changed.get(table, 0) + 1
+            if not dry_run:
+                for column, value in rewritten.items():
+                    connection.execute(f'UPDATE {table} SET {column}=? WHERE id=?', (dumps(value), row['id']))
+    for row in connection.execute('SELECT id, scenario FROM fixture_runs WHERE scenario IS NOT NULL').fetchall():
+        rewritten = bare_keys(row['scenario'], files)
+        if rewritten != row['scenario']:
+            changed['fixture_runs'] = changed.get('fixture_runs', 0) + 1
+            if not dry_run:
+                connection.execute('UPDATE fixture_runs SET scenario=? WHERE id=?', (rewritten, row['id']))
+    return changed
 
 
 def upgrade_records(project, *, dry_run=False):
@@ -715,13 +918,17 @@ def upgrade_records(project, *, dry_run=False):
                         db.execute(statement.replace('{id}', ID_COLUMN[db.dialect]))
                 db.execute("UPDATE meta SET value=? WHERE key='format'", (str(version),))
         return dict(ok=True, database='postgresql' if shared else 'sqlite', current_version=current,
-                    target_version=target, dry_run=dry_run, steps=steps)
+                    target_version=target, dry_run=dry_run, steps=steps,
+                    # 旧场景键的文件部分只认业务记录里出现过的场景文件名；预演时库还没升级，同样读得到。
+                    files=sorted(scenario_files(db)) if current is not None else [])
 
     if shared:
         import psycopg
+        pending = []
         if path.exists():
             with closing(sqlite_connect(path, mode='ro')) as local:
                 check_local_version(local, path)
+                pending = require_no_work_in_progress(local, dry_run=dry_run)
         try:
             with pg_connect(shared) as connection:
                 if dry_run:
@@ -735,20 +942,22 @@ def upgrade_records(project, *, dry_run=False):
                 raise unreachable(shared, error) from error
             raise
         # 共享库已是当前格式时本机步骤照常执行：共用这个库的每台机器各运行一次，整理自己的本机状态。
-        result['local'] = None
+        files = result.pop('files')
+        result.update(local=None, work_in_progress=pending)
         if path.exists():
             with closing(sqlite_connect(path, mode='ro' if dry_run else 'rw')) as local, local:
                 local.execute('BEGIN' if dry_run else 'BEGIN IMMEDIATE')
                 check_local_version(local, path)
-                result['local'] = tidy_local_state(local, dry_run=dry_run)
+                result['local'] = tidy_local_state(local, dry_run=dry_run, files=files)
         return result
     if not path.exists():
         raise version_error(None, project, shared=False)
     with closing(sqlite_connect(path, mode='ro' if dry_run else 'rw')) as connection, connection:
         connection.execute('BEGIN' if dry_run else 'BEGIN IMMEDIATE')
         check_local_version(connection, path)
+        pending = require_no_work_in_progress(connection, dry_run=dry_run)
         result = upgrade(DB(connection, 'sqlite'), sqlite_version(connection))
-        result['local'] = tidy_local_state(connection, dry_run=dry_run)
+        result.update(local=tidy_local_state(connection, dry_run=dry_run, files=result.pop('files')), work_in_progress=pending)
         return result
 
 

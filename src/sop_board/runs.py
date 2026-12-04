@@ -29,6 +29,8 @@ from .store import dumps, loads, now
 
 REASONS = {'new': '未执行', 'failed': '上次不通过', 'rerun': '须实际执行'}
 PENDING_STATES = {'not-run': 'new', 'fail': 'failed', 'blocked': 'failed', 'skip': 'failed'}
+# 自动范围：待验（不含上线遗留）、上线遗留、全部。其余的范围是场景编号列表。
+AUTOMATIC = (['pending'], ['shipped'], ['all'])
 RESULT_FIELDS = {'scenario', 'status', 'actual', 'executed_at', 'evidence', 'finding', 'note', 'executor', 'session',
                  'cause', 'suspect_defect', 'reservation', 'gap'}
 # 证据是用户看到的内容：执行者存在 evidence/ 下的截图、原样响应、输出与消息，以及 browser do --shot 的截图 steps/<n>.png。
@@ -117,20 +119,12 @@ def probe_candidates(scope, scenes):
 
 
 def scope_for(context, scenes, derived, requested):
-    """返回 [{scenario, reason}]。requested：'pending'、'all' 或场景列表。"""
+    """返回 [{scenario, reason}]。requested：'pending'、'shipped'、'all' 或场景编号列表。"""
     items = derived['items']
-    if requested in (['pending'], ['all']):
-        result = []
+    if requested in AUTOMATIC:
         held = {item['key'] for item in derived['held']}
-        for key in sorted(scenes):
-            info = items[key]
-            if info['state'] == 'draft' or info['disposition'] or key in held:
-                continue
-            if requested == ['all']:
-                result.append(dict(scenario=key, reason='rerun'))
-            elif info['state'] in PENDING_STATES:
-                result.append(dict(scenario=key, reason=pending_reason(info)))
-        return result
+        return [dict(scenario=key, reason='rerun' if requested == ['all'] else pending_reason(items[key]))
+                for key in sorted(scenes) if key not in held and automatic(requested, items[key])]
     try:
         keys = scenarios.resolve(requested, scenes)
     except ValueError as error:
@@ -139,6 +133,17 @@ def scope_for(context, scenes, derived, requested):
     if drafts:
         reject(409, 'draft-not-runnable', 'scope', '草稿场景确认后才能执行：' + '、'.join(drafts))
     return [dict(scenario=key, reason=pending_reason(items[key])) for key in keys]
+
+
+def automatic(requested, info):
+    """自动范围选不选这条场景：草稿与有处置的都不选；pending 选待验且不是上线遗留的，shipped 只选上线遗留，all 全选。"""
+    if info['state'] == 'draft' or info['disposition']:
+        return False
+    if requested == ['all']:
+        return True
+    if requested == ['shipped']:
+        return bool(info['leftover'])
+    return info['state'] in PENDING_STATES and not info['leftover']
 
 
 def pending_reason(info):
@@ -248,15 +253,15 @@ def environment_lines(environment):
     return lines
 
 
-def invalid_files(found):
-    return [dict(p, file=str(info['path'])) for info in found['files'].values() for p in info['problems']]
+invalid_files = scenarios.invalid_files
 
 
 def validate_scope(context, requested, *, environment, session=None, launch=None):
     """准备与启动共用的只读前置检查；场景占用只看本检出选了同一环境的 prepared 运行。"""
     from .cli import scene_board
     found, derived = scene_board(context)
-    scenarios.require_files(found, {value.split('#', 1)[0] for value in requested if '#' in value})
+    if requested not in AUTOMATIC:
+        scenarios.require_known(found, requested)
     scope = scope_for(context, found['scenarios'], derived, requested)
     if not scope:
         raise APIError(409, 'nothing-to-run', [dict(field='scope', problem='没有需要执行的场景')] + invalid_files(found),
@@ -270,11 +275,9 @@ def validate_scope(context, requested, *, environment, session=None, launch=None
 
 
 def excluded_holds(derived, requested):
-    if requested not in (['pending'], ['all']):
+    if requested not in AUTOMATIC:
         return []
-    return [item for item in derived['held'] if not derived['items'][item['key']]['disposition']
-            and derived['items'][item['key']]['state'] != 'draft'
-            and (requested == ['all'] or derived['items'][item['key']]['state'] in PENDING_STATES)]
+    return [item for item in derived['held'] if automatic(requested, derived['items'][item['key']])]
 
 
 def selected_holds(derived, keys):
@@ -296,8 +299,8 @@ def same_session(work, session, launch):
 
 
 def without_taken(scope, taken, requested, *, session=None, launch=None):
-    """pending 与 all 跳过别的运行里的场景；明确指定的场景在别的运行里时返回 scenario-in-run。"""
-    if requested in (['pending'], ['all']):
+    """自动范围跳过别的运行里的场景；明确指定的场景在别的运行里时返回 scenario-in-run。"""
+    if requested in AUTOMATIC:
         return [item for item in scope if item['scenario'] not in taken]
     clashes = [item['scenario'] for item in scope if item['scenario'] in taken]
     if clashes:
@@ -328,16 +331,9 @@ def resume_prepared(context, requested, executor, launch, environment):
         if not path.is_file():
             continue
         output = json.loads(path.read_text(encoding='utf-8'))
-        if requested not in (['pending'], ['all']):
+        if requested not in AUTOMATIC:
             if keys is None:
-                if all('#' in value for value in requested):
-                    keys = set(requested)
-                else:
-                    found = scenarios.scan(context.checkout.scenarios_dir(context.project), set(context.project.entries))
-                    try:
-                        keys = set(scenarios.resolve(requested, found['scenarios']))
-                    except ValueError:
-                        return None  # 由通常的范围检查给出具体错误。
+                keys = set(requested)
             original = {item['scenario'] for item in output['scope'] + output.get('probe_skipped', [])}
             if not keys <= original:
                 continue
@@ -665,13 +661,7 @@ def invalid_result(field, problem, *, key=None, line=None):
 
 
 def resolve_key(scope, value):
-    if isinstance(value, str):
-        if value in scope:
-            return value
-        matches = [key for key in scope if key.partition('#')[2] == value]
-        if len(matches) == 1:
-            return matches[0]
-    return None
+    return value if isinstance(value, str) and value in scope else None
 
 
 def read_results(directory, scope, *, target=None):
@@ -1538,7 +1528,7 @@ def mark(context, scene_key, verdict, *, by=None, defect=None, note=None, enviro
     store = context.store
     from .checkouts import branch_of
     book = derived['book']
-    current = (scene['file'], scene['id'], scene['fingerprint'])
+    current = (scene['id'], scene['fingerprint'])
     if reviewed is UNSET:
         # of_result：当前指纹上最新一条 Agent 结果（book 未筛选）。
         latest = next((r for r in book.select(current) if r['kind'] == 'agent'), None)

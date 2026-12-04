@@ -2,14 +2,14 @@
 title: "草稿每条场景都在当前内容上被同意、批注都处理后才能确认，确认人是同意人"
 scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/status.py", "self:src/sop_board/web.py", "self:src/sop_board/cli.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/sop-board/references/draft.md"]
 source: ["使用者决定（2026-11-12，原已定决策 20）", "self:docs/reference.md"]
-verified: {"self": {"commit": "1bb388f063d4b7529bd5c7c6cf668608aea9ac86", "date": "2026-11-18"}}
+verified: {"self": {"commit": "090bc8a6fcdcdf3f6d312d6e1bca198722c771cc", "date": "2026-12-04"}}
 guards: ["self:docs/sop/rules.yaml#RUL-02-P01", "self:docs/sop/rules.yaml#RUL-02-N01", "self:docs/sop/rules.yaml#RUL-02-N02"]
 tags: ["草稿", "审阅", "同意", "批注", "draft approve", "draft confirm", "确认人", "待审", "有批注", "已同意", "节点面板", "文件面板"]
-related: ["rules/operator-signing.md", "decisions/2026-11-12-draft-review-in-workbench.md"]
+related: ["rules/operator-signing.md", "decisions/2026-11-12-draft-review-in-workbench.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/scenario-identity-by-id.md"]
 ---
 # 草稿每条场景都在当前内容上被同意、批注都处理后才能确认，确认人是同意人
 
-草稿场景的审阅状态只有三种，由记录现算：**有批注**（该场景有未处理的批注）优先；否则当前指纹上有未撤销的同意为**已同意**；其余为**待审**。同意按“文件 + 场景 + 指纹”记在看板数据库（`draft_approvals`），不写场景文件、不区分检出：任何检出中内容相同的场景都算已同意；场景四要素一改，原有同意随指纹失效。批注不采纳、场景未改时，原有同意仍有效；同意后又有人批注，以批注为准，同意记录仍留在审阅记录里。文件级批注不改变单条场景的状态，但阻止确认。
+草稿场景的审阅状态只有三种，由记录现算：**有批注**（该场景有未处理的批注）优先；否则当前指纹上有未撤销的同意为**已同意**；其余为**待审**。同意按“场景编号 + 指纹”记在看板数据库（`draft_approvals`，不记文件名），不写场景文件、不区分检出：任何检出中内容相同的场景都算已同意；场景四要素一改，原有同意随指纹失效。批注不采纳、场景未改时，原有同意仍有效；同意后又有人批注，以批注为准，同意记录仍留在审阅记录里。文件级批注不改变单条场景的状态，但阻止确认。
 
 - 有未处理批注的场景不能同意（`draft-annotations-open`）；请求带的指纹与当前内容不符时拒绝（`draft-changed`），按节点同意时跳过并写明原因。
 - 内网同意与撤销须署名，本机不填时以操作者署名；只能撤销自己的同意（`approval-not-own`），撤销只记时间、不删记录。

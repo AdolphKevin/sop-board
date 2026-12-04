@@ -2,14 +2,14 @@
 title: "守护索引只记场景沉淀成了哪些测试：看板不运行测试、不删改已有条目，代码改动不改变场景状态"
 scope: ["self:src/sop_board/guards.py", "self:src/sop_board/status.py", "self:src/sop_board/scene_query.py", "self:src/sop_board/reports.py", "self:src/sop_board/web.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/regression-distill/**"]
 source: ["使用者决定（2026-12-01，已定决策 33）", "self:docs/reference.md"]
-verified: {"self": {"commit": "92bca727ff1df44b5595334aa5675e5a783d5ee6", "date": "2026-12-01"}}
+verified: {"self": {"commit": "090bc8a6fcdcdf3f6d312d6e1bca198722c771cc", "date": "2026-12-04"}}
 guards: ["self:docs/sop/guard-index.yaml#GDX-01-P01", "self:docs/sop/guard-index.yaml#GDX-01-N01", "self:docs/sop/guard-index.yaml#GDX-01-N02", "self:docs/sop/guard-index.yaml#GDX-01-P02", "self:docs/sop/guard-index.yaml#GDX-01-P03"]
 tags: ["守护", "守护索引", "regression.yaml", "沉淀", "待沉淀", "已沉淀", "测试对应旧内容", "stale", "distill", "distill submit", "distill abandon", "回归", "CI", "guard_index"]
-related: ["decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-11-12-distill-only-when-passing.md", "decisions/2026-11-11-business-driven-acceptance-scope.md"]
+related: ["decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-11-12-distill-only-when-passing.md", "decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/scenario-identity-by-id.md"]
 ---
 # 守护索引只记场景沉淀成了哪些测试：看板不运行测试、不删改已有条目，代码改动不改变场景状态
 
-守护索引是产品仓库的 `<scenarios.path>/regression.yaml`，随检出与分支走，只回答“这个场景沉淀成了哪些测试”。只接受 `version: 2`：`guards` 是场景键 → `{fingerprint, tests: [{repo, path, name}]}`，`fingerprint` 是沉淀时的场景指纹。出现格式外字段或值不合格时整份索引不合格；`regression.yaml` 是符号链接（包括失效的，`exists()` 对它为假，要先判 `is_symlink()`）、目录等非普通文件时同样不合格，只有路径确实不存在时按空索引：`status --json` 的 `guard_index` 与工作台概况写明文件与问题，各场景按没有条目显示，`distill submit` 拒绝写入；不读其他格式。校验先看键的类型再排序。旧版 `version: 1` 不转换：问题文字指向参考手册 §12，由使用者改写一次。
+守护索引是产品仓库的 `<scenarios.path>/regression.yaml`，随检出与分支走，只回答“这个场景沉淀成了哪些测试”。只接受 `version: 3`：`guards` 是场景编号 → `{fingerprint, tests: [{repo, path, name}]}`，`fingerprint` 是沉淀时的场景指纹。出现格式外字段或值不合格时整份索引不合格；`regression.yaml` 是符号链接（含失效的，先判 `is_symlink()`）、目录等非普通文件也不合格，路径确实不存在才按空索引：`status --json` 的 `guard_index` 与工作台概况写明文件与问题，各场景按没有条目显示，`distill submit` 拒绝写入；不读其他格式。校验先看键的类型再排序。旧版不转换：问题文字写明怎样改写（`version: 2` 去掉键里的“<文件>#”、`version` 改为 3），由使用者改写。
 
 测试由项目自己的 CI 运行、开发者审核。看板不运行测试、不记测试结果；代码改动不改变场景状态，没有“待复测”。
 

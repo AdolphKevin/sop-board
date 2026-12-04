@@ -36,7 +36,8 @@ GROUPS = {
     '执行': {'activity': '查看本机项目是否有活动', 'env': '按检出启停产品环境，查看各服务状态，运行中停启单个服务', 'browser': '管理 ego 身份浏览器，经看板操作页面',
              'run': '准备、提交、启动执行会话', 'mark': '登记人工复测结论',
              'launch': '查看或停止本机无头会话', 'disposition': '设置、撤销或查看本分支的场景处置',
-             'scenario': '按场景查询当前状态与取证历史'},
+             'scenario': '按场景查询当前状态与取证历史', 'release': '登记上线，查看上线记录',
+             'inflight': '查看别的分支与检出正在改的规则与场景，合并分支前列出两边都改过的'},
     '沉淀': {'distill': '把独立通过的场景沉淀为测试，登记进守护索引'},
     '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'merge': '合并用例到场景文件', 'ask': '向测试同学提问',
              'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '查看草稿、处理批注、同意与确认'},
@@ -89,9 +90,12 @@ def load(args, *, require=True):
     return Context(project, store, checkout)
 
 
-def scene_board(context, active=None):
-    """当前检出的场景与状态（从业务记录库推导）；active 是筛选条件（status.filters），筛选后只用符合条件的结论。"""
-    from . import guards
+def scene_board(context, active=None, scope=None):
+    """当前检出的场景与状态（从业务记录库推导）；active 是筛选条件（status.filters），筛选后只用符合条件的结论。
+
+    scope 是查看范围（current、all、release:<上线编号>，见 status.scope_of）：给了本迭代或某次上线时，返回的场景与状态只含范围内的；
+    不给时是全部，执行、标注与处置这些按场景编号操作的命令都不给。"""
+    from . import guards, inflight, releases, sop_rules
     project, checkout = context.project, context.checkout
     directory = checkout.scenarios_dir(project)
     found = scenarios.scan(directory, set(project.entries)) if directory else dict(files={}, scenarios={})
@@ -100,8 +104,24 @@ def scene_board(context, active=None):
     with context.store.records() as db:
         book = status.Book(db, view, active)
         reviews = status.draft_reviews(db, context.store.product, found['scenarios'])
+        registered, others = inflight.load(db, view)
+        shipped = releases.rule_versions(db, view.product) if book.releases.items else dict(versions=set(), latest={})
+    others = inflight.live(others, book.releases, shipped)
+    # 本检出进行中的改动随内容同步到业务记录库，别处据此知道谁在改哪条规则与场景；有不合格的文件时先不动已登记的。
+    rules = sop_rules.scan(directory)
+    mine = inflight.current(rules, found['scenarios'], book.releases, shipped)
+    if directory and not scenarios.invalid_files(found) and inflight.stale(mine, registered, view.branch):
+        inflight.sync(context.store, view, mine, registered, by=config.operator())
+    changes = inflight.View(mine, others, found['scenarios'], rules, book.names)
+    selected = status.scope_of(book, scope)
+    overview = status.iteration(book, found['scenarios'])
+    if selected['kind'] != 'all':
+        found = dict(found, scenarios=status.narrow(book, found['scenarios'], selected))
     derived = status.board(book, found['scenarios'], guards=guards.entries_for(index, found['scenarios']),
                            guard_index=problem, reviews=reviews)
+    for key, info in derived['items'].items():
+        info['inflight_elsewhere'] = changes.flags('scenario', key)
+    derived.update(scope=selected, iteration=overview, inflight=changes)
     return found, derived
 
 
@@ -112,6 +132,11 @@ FILTER_FLAGS = {'environment': 'env'}
 def filter_args(args):
     """CLI 的筛选参数（--branch、--env）→ 筛选条件。"""
     return status.filters(**{field: getattr(args, 'filter_' + field, None) for field in status.FILTER_FIELDS})
+
+
+def add_scope_arg(parser):
+    parser.add_argument('--scope', default=None, metavar='范围',
+                        help='列出哪些场景：current（本迭代：上次上线以来新增或改过口径的）、all（全部，缺省）、release:<上线编号>（那次上线的）')
 
 
 def add_filter_args(parser):
@@ -189,6 +214,9 @@ def cmd_checkout(args):
         envs.require_stopped(context, target)
         log = context.project.data / 'checkouts' / (target.name + '-cleanup.log')
         checkouts.destroy(context.project, context.store, target, log=log)
+        from . import inflight
+        with context.store.records_tx() as db:
+            inflight.forget(db, context.store.product, context.store.machine['id'], target.name)
         emit(dict(ok=True, removed=target.name, log=str(log)))
         return 0
     directory = target.scenarios_dir(context.project)
@@ -218,9 +246,15 @@ def cmd_status(args):
         return fail('invalid-arguments', [dict(field='filter', problem=str(error))], 2)
     result.update(counts=dict(disposed=dict.fromkeys(dispositions.LABELS, 0)), disposed=[])
     if project.configured:
-        found, derived = scene_board(context, active)
+        try:
+            found, derived = scene_board(context, active, args.scope)
+        except ValueError as error:
+            return fail('invalid-arguments', [dict(field='scope', problem=str(error))], 2)
         store = context.store
+        leftover = {k for k, v in derived['items'].items() if v['leftover'] and not v['disposition']}
         result.update(product=dict(id=store.product, name=store.product_name(), shared=bool(store.shared)),
+                      scope=derived['scope'], iteration=derived['iteration'], releases=derived['releases'],
+                      inflight=derived['inflight'].summary(), shipped_queue=sorted(leftover),
                       machine=store.machine['name'], branch=checkouts.branch_of(project, context.checkout),
                       environments=project.public_environments(),
                       latest={k: dict(status=v['state'], branch=v['branch'], environment=v['environment'], at=v['at'])
@@ -229,7 +263,8 @@ def cmd_status(args):
                       reserved=derived['reserved'], gaps=derived['gaps'], total=derived['total'],
                       disposed=dispositions.listed(derived['items']), held=derived['held'],
                       draft_review=derived['draft_review'],
-                      queues={state: sorted(k for k, v in derived['items'].items() if v['state'] == state and not v['disposition'])
+                      queues={state: sorted(k for k, v in derived['items'].items()
+                                            if v['state'] == state and not v['disposition'] and k not in leftover)
                               for state in ('fail', 'blocked', 'not-run')},
                       distill_queue=sorted(k for k, v in derived['items'].items() if v['distill']),
                       # 待人工复核里带保留的排前：它们最需要人看。
@@ -270,11 +305,20 @@ def cmd_status(args):
         for item in project.problems:
             print(f"  {item['field']}：{item['problem']}")
         return 0
+    from .time_format import local_time
     counts = result['counts']
     parts = [f"{status.LABELS[s]} {counts[s]}" for s in status.ORDER if counts[s]] + [
+        *([f"{status.SHIPPED}（上线遗留）{counts['shipped']}"] if counts['shipped'] else []),
         f"由人验收 {counts['disposed']['human']}", f"搁置 {counts['disposed']['shelved']}",
         f"待沉淀 {result['distill']}", f"待人工复核 {result['review']}", f"带保留的通过 {result['reserved']}"]
-    print(f"场景 {result['total']} 条：" + '；'.join(parts))
+    print(f"场景 {result['total']} 条" + (f"（范围：{result['scope']['label']}）" if result['scope']['kind'] != 'all' else '')
+          + '：' + '；'.join(parts))
+    if result['releases']:
+        latest, spread = result['releases'][0], result['iteration']
+        print(f"上线记录 {len(result['releases'])} 次，最近一次 #{latest['id']} {latest['name']}（{local_time(latest['at'])}）："
+              f"本迭代 {spread['new'] + spread['changed']} 条（新增 {spread['new']}、口径变更 {spread['changed']}），已上线 {spread['shipped']} 条")
+    for line in inflight_lines(result['inflight']):
+        print(line)
     print('环境：' + ('、'.join(e['name'] + ('（看板拉起）' if e['local'] else '') + (f"：{e['about']}" if e['about'] else '')
                               for e in result['environments']) or '没有声明'))
     sources = {}
@@ -283,7 +327,6 @@ def cmd_status(args):
         sources[label] = sources.get(label, 0) + 1
     if sources:
         print('状态所取的结论：' + '；'.join(f'{name} {count} 条' for name, count in sorted(sources.items())))
-    from .time_format import local_time
 
     def origin(key):
         """状态所取结论的分支、环境与时间（同 latest）；未执行没有。"""
@@ -322,6 +365,42 @@ def cmd_status(args):
     return 0
 
 
+def inflight_lines(summary):
+    """status 的文字输出里“别处在改”的几行；别处没有在改时为空。"""
+    if not summary['others']:
+        return []
+    lines = ['别处在改：' + '；'.join(
+        f"{group['machine']} · {group['checkout']}（分支 {status.branch_label(group['branch'])}"
+        + (f"，{group['by']}" if group['by'] else '') + f"）规则 {group['rules']} 条、场景 {group['scenarios']} 条" for group in summary['others'])]
+    for item in summary['both']:
+        lines.append(f"  两边都改了{'规则' if item['kind'] == 'rule' else '场景'} {item['target']}（{item['title']}）："
+                     + '分支 ' + '、'.join(dict.fromkeys(status.branch_label(other['branch']) for other in item['others'])))
+    for item in summary['theirs_rule']:
+        lines.append(f"  别处改了规则 {item['rule']}，本检出在这条规则下新增或改过场景："
+                     + '、'.join(item['scenarios'][:8]) + (f" 等 {len(item['scenarios'])} 条" if len(item['scenarios']) > 8 else ''))
+    for item in summary['mine_rule']:
+        lines.append(f"  本检出改了规则 {item['rule']}，别处在这条规则下新增或改过场景："
+                     + '、'.join(scene['scenario'] for scene in item['scenarios'][:8])
+                     + (f" 等 {len(item['scenarios'])} 条" if len(item['scenarios']) > 8 else ''))
+    if summary['both'] or summary['theirs_rule'] or summary['mine_rule']:
+        lines.append('  三版内容：sop-board inflight conflicts')
+    return lines
+
+
+def cmd_inflight(args):
+    from . import inflight
+    context = load(args)
+    if args.action == 'list':
+        emit(inflight.listing(context, branch=args.branch, kind=args.kind))
+    elif args.action == 'show':
+        if not args.target:
+            return fail('invalid-arguments', [dict(field='target', problem='show 需要场景编号或规则引用（<SOP 文件>.md#R<n>）')], 2)
+        emit(inflight.show(context, args.target))
+    else:
+        emit(inflight.conflicts_for(context, branch=args.branch))
+    return 0
+
+
 def cmd_database(args):
     from .store import upgrade_records
     from .redaction import redact
@@ -347,6 +426,22 @@ def cmd_disposition(args):
     return 0
 
 
+def cmd_release(args):
+    from . import releases
+    context = load(args)
+    if args.action == 'add':
+        emit(releases.add(context, args.name, note=getattr(args, 'note', None), human_accepted=getattr(args, 'human_accepted', False),
+                          branch=getattr(args, 'branch', None)))
+    elif args.action == 'list':
+        with context.store.records() as db:
+            emit(dict(ok=True, releases=releases.load(db, context.store.product).listing()))
+    elif args.action == 'show':
+        emit(releases.show(context, args.release, scenario=getattr(args, 'scenario', None)))
+    else:
+        emit(releases.remove(context, args.release))
+    return 0
+
+
 def cmd_scenario(args):
     from . import scene_query
     filters = {}
@@ -356,7 +451,7 @@ def cmd_scenario(args):
             if values and len(values) > 1:
                 return fail('invalid-arguments', [dict(field=name, problem=f'--{name} 至多给出一次')], 2)
             filters['state' if name == 'status' else name] = values[0] if values else None
-        if filters['state'] is not None and filters['state'] not in status.LABELS:
+        if filters['state'] is not None and filters['state'] not in (*status.LABELS, 'shipped'):
             return fail('invalid-arguments', [dict(field='status', problem='未知状态：' + filters['state'])], 2)
         if filters['since'] is not None:
             try:
@@ -374,7 +469,10 @@ def cmd_scenario(args):
     except ValueError as error:
         return fail('invalid-arguments', [dict(field='branch', problem=str(error))], 2)
     context = load(args)
-    found, derived = scene_board(context, active)
+    try:
+        found, derived = scene_board(context, active, getattr(args, 'scope', None))
+    except ValueError as error:
+        return fail('invalid-arguments', [dict(field='scope', problem=str(error))], 2)
     if args.action == 'show':
         emit(scene_query.show(context, args.key, found, derived))
     else:
@@ -652,7 +750,7 @@ def cmd_run(args):
         return fail('invalid-arguments', [dict(field='env', problem='--env 只用于 run prepare 与 run launch；运行之后的命令按运行所选的环境')], 2)
     valid = {'begin': len(args.scenario) >= 1, 'verdict': len(args.scenario) == 1}
     if not valid.get(args.action, not args.scenario):
-        return fail('invalid-arguments', [dict(field='scenario', problem='begin 需要至少一个场景键，verdict 恰好一个，其他操作不接受场景键')], 2)
+        return fail('invalid-arguments', [dict(field='scenario', problem='begin 需要至少一个场景编号，verdict 恰好一个，其他操作不接受场景编号')], 2)
     context = load(args)
     if args.action == 'prepare':
         scope = args.scope or ['pending']
@@ -848,7 +946,7 @@ def browser_do(project, args):
 
 def cmd_report(args):
     from . import reports
-    emit(reports.export(load(args), file=args.file, zip_evidence=args.zip, out=args.out, active=filter_args(args)))
+    emit(reports.export(load(args), file=args.file, zip_evidence=args.zip, out=args.out, active=filter_args(args), scope=args.scope))
     return 0
 
 
@@ -1150,6 +1248,7 @@ def parser():
     p = common(sub.add_parser('status'))
     p.add_argument('name_or_project', nargs='?', metavar='项目')
     add_filter_args(p)
+    add_scope_arg(p)
     p.set_defaults(handler=cmd_status)
 
     p = common(sub.add_parser('database'))
@@ -1167,19 +1266,34 @@ def parser():
 
     disposition = actions('disposition', cmd_disposition)
     p = action(disposition, 'set', '设置由人验收或搁置')
-    p.add_argument('keys', nargs='+', metavar='场景键')
+    p.add_argument('keys', nargs='+', metavar='场景编号')
     p.add_argument('--kind', required=True, help='human 或 shelved')
     p.add_argument('--reason', required=True)
-    action(disposition, 'clear', '撤销本分支处置').add_argument('keys', nargs='+', metavar='场景键')
+    action(disposition, 'clear', '撤销本分支处置').add_argument('keys', nargs='+', metavar='场景编号')
     action(disposition, 'list', '列出本分支处置')
+
+    release = actions('release', cmd_release)
+    p = action(release, 'add', '登记一次上线：记下当前检出里每条已确认场景的那一版与每条 SOP 规则的原文')
+    p.add_argument('name', metavar='名称', help='这次上线的名称，如需求名或版本号；一个产品里不重复')
+    p.add_argument('--note', help='说明')
+    p.add_argument('--human-accepted', dest='human_accepted', action='store_true',
+                   help='这次上线整体经人工验收：上线时没有通过结论的场景显示“已上线，人工整体验收”')
+    p.add_argument('--branch', help='上线的分支（缺省为当前检出所在分支）；记下该分支上的处置')
+    action(release, 'list', '列出上线记录')
+    p = action(release, 'show', '一次上线记录里的场景、当时的状态与现在的差别')
+    p.add_argument('release', type=int, metavar='上线编号')
+    p.add_argument('--scenario', metavar='场景编号', help='只看这条场景上线时的那一版内容')
+    action(release, 'remove', '删掉登记错的上线记录；场景的状态与历史不受影响').add_argument('release', type=int, metavar='上线编号')
 
     scenario = actions('scenario', cmd_scenario)
     p = action(scenario, 'show', '显示场景状态与取证历史')
-    p.add_argument('key', metavar='场景键')
+    p.add_argument('key', metavar='场景编号')
     add_filter_args(p)
     p = action(scenario, 'list', '按条件查找场景')
     add_filter_args(p)
-    p.add_argument('--status', action='append', default=None, help='场景状态：' + '、'.join(status.ORDER))
+    add_scope_arg(p)
+    p.add_argument('--status', action='append', default=None,
+                   help='场景状态：' + '、'.join(status.ORDER) + '，或 shipped（上线遗留：已上线、不是通过、上线之后没有新结果）')
     p.add_argument('--file', action='append', default=None, help='不带 .yaml 的场景文件名')
     p.add_argument('--since', action='append', default=None, metavar='YYYY-MM-DD', help='本机日期零点起有过结果或标注')
     p.add_argument('--ref', action='append', default=None, help='匹配完整引用')
@@ -1220,8 +1334,9 @@ def parser():
 
     p = common(sub.add_parser('run'))
     p.add_argument('action', choices=('prepare', 'begin', 'verdict', 'submit', 'abandon', 'launch', 'wait'))
-    p.add_argument('scenario', nargs='*', help='begin：本轮一组场景键（一个或多个）；verdict：一个场景键')
-    p.add_argument('--scope', nargs='+', help='prepare：pending（缺省）、all，或场景（<文件>#<编号>，编号唯一时可省文件）')
+    p.add_argument('scenario', nargs='*', help='begin：本轮一组场景编号（一个或多个）；verdict：一个场景编号')
+    p.add_argument('--scope', nargs='+', help='prepare / launch：pending（缺省，待验的场景，不含上线遗留）、shipped（只选上线遗留，用于补验）、'
+                   'all，或一个到多个场景编号')
     p.add_argument('--env', metavar='环境', help='prepare / launch：在哪个声明的环境验收（只声明一个环境时缺省用它，声明了多个时必填）')
     p.add_argument('--session', help='prepare / begin / verdict：执行者会话编号（缺省取 SOP_BOARD_SESSION、CODEX_THREAD_ID 或 CLAUDE_CODE_SESSION_ID）')
     p.add_argument('--identity', action='append', metavar='身份',
@@ -1249,7 +1364,7 @@ def parser():
     p.set_defaults(handler=cmd_launch)
 
     p = common(sub.add_parser('mark'))
-    p.add_argument('scenario', help='<文件>#<编号>，编号唯一时可省文件')
+    p.add_argument('scenario', help='场景编号')
     p.add_argument('verdict', choices=('pass', 'fail', 'blocked', 'changed'),
                    help='pass 通过、fail 不通过、blocked 阻塞、changed 需求变更')
     p.add_argument('--defect', help='可选：缺陷链接或编号')
@@ -1282,6 +1397,7 @@ def parser():
     p.add_argument('--zip', action='store_true', help='同时打包所引证据')
     p.add_argument('--out', help='输出目录（缺省为数据目录 reports/ 下的新目录）')
     add_filter_args(p)
+    add_scope_arg(p)
     p.set_defaults(handler=cmd_report)
 
     p = common(sub.add_parser('distill'))
@@ -1309,7 +1425,7 @@ def parser():
     p.set_defaults(handler=cmd_merge)
 
     p = common(sub.add_parser('ask'))
-    p.add_argument('--about', required=True, help='inbox:<编号>、<文件>#<场景编号> 或场景文件名')
+    p.add_argument('--about', required=True, help='inbox:<编号>、场景编号或场景文件名')
     p.add_argument('--text', required=True)
     p.add_argument('--work', type=int)
     p.add_argument('--as', dest='as_name', metavar='姓名')
@@ -1363,6 +1479,15 @@ def parser():
     p.add_argument('--run', type=int)
     p.add_argument('--as', dest='as_name', metavar='姓名')
     p.set_defaults(handler=cmd_identity)
+
+    p = common(sub.add_parser('inflight'))
+    p.add_argument('action', choices=('list', 'show', 'conflicts'),
+                   help='list：别处正在改的规则与场景；show：一条规则或场景的已上线、本检出、别处各版内容；'
+                        'conflicts：两边都改过的规则与场景各给三版，另列一方改规则、另一方在规则下新增或改过场景的')
+    p.add_argument('target', nargs='?', help='show：场景编号，或规则引用 <SOP 文件>.md#R<n>')
+    p.add_argument('--branch', help='list / conflicts：只看别处这个分支上的改动')
+    p.add_argument('--kind', choices=('rule', 'scenario'), help='list：只列规则或只列场景')
+    p.set_defaults(handler=cmd_inflight)
 
     p = common(sub.add_parser('change'))
     p.add_argument('action', choices=('add', 'restore', 'list'),

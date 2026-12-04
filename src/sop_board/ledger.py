@@ -189,11 +189,10 @@ def holds(db, product, machine, checkout, *, key=None):
 def consecutive(db, location, key, fingerprint, cause, *, after_seq, before_seq):
     """两条最近的历史 Agent 结果与未执行合并，按业务序号判断是否接续。"""
     from .store import loads
-    file, _, scenario = key.partition('#')
     history = [(r['seq'], r['work'], r['cause']) for r in db.execute(
         "SELECT seq, work, cause FROM results WHERE product=? AND machine=? AND checkout=? "
-        "AND file=? AND scenario=? AND fingerprint=? AND kind='agent' AND seq<? "
-        "ORDER BY seq DESC LIMIT 2", (*location, file, scenario, fingerprint, before_seq))]
+        "AND scenario=? AND fingerprint=? AND kind='agent' AND seq<? "
+        "ORDER BY seq DESC LIMIT 2", (*location, key, fingerprint, before_seq))]
     for work in db.execute("SELECT id, seq, result FROM work WHERE product=? AND machine=? AND checkout=? "
                            "AND kind='run' AND result IS NOT NULL AND seq<?", (*location, before_seq)):
         for item in loads(work['result'], {}).get('not_executed', []):

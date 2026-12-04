@@ -1,6 +1,8 @@
 // Flow Board 页面脚本。
 // - 顶栏署名：姓名在页面上填一次，存 localStorage，所有页面与场景共用，使用者主动修改才变。
 // - 工作台：左栏 文件→节点→场景 树（展开状态按项目记在 localStorage；点击场景只切换右栏，不重建树、不动滚动位置），
+//   场景只认编号：地址里的 # 后面是场景编号。有上线记录时左栏出现“范围”：本迭代（缺省）、全部、某次上线，选择放在地址的 scope 里；
+//   上线遗留（已上线、现在不是通过、上线之后没有新结果）单列为“已上线”，不计入各状态。
 //   右栏单栏，从上到下：标题与徽标、状态与原因、四要素、最新结果与证据、复测（通过 / 不通过 / 阻塞 / 需求变更，
 //   缺陷链接与姓名都可不填）、本机按钮、历史。
 // - 左栏（工作台与业务 SOP 共用）：“全部展开 / 全部收起”一键切换树中全部分组，结果同手动展开一样记住；
@@ -52,8 +54,8 @@
   };
   // 问题的位置与内容：有行号写“第 N 行”，有字段写字段（如 test_cases.1.expected_results），与场景文件不合格的写法一致。
   const problemText = p => `${p.line ? '第 ' + p.line + ' 行 ' : ''}${p.field ? p.field + '：' : ''}${p.problem}`;
-  // 工作台的筛选（分支、环境）放在地址里，随请求一起带给接口。
-  const FILTER_FIELDS = ['branch', 'environment'];
+  // 工作台的筛选（分支、环境）与范围（scope）放在地址里，随请求一起带给接口。
+  const FILTER_FIELDS = ['branch', 'environment', 'scope'];
   // 筛选说明：筛选后状态、计数与历史只用符合条件的结论。
   const filterText = filters => [filters?.branch ? `分支 ${filters.branch}` : null,
     filters?.environment ? `环境 ${filters.environment}` : null].filter(Boolean).join('、');
@@ -493,6 +495,24 @@
     };
   }
 
+  // 范围：有上线记录时才出现。本迭代是上次上线以来新增或改过口径的场景，全部再加上已上线的，某次上线是现在的内容在那次上线记录里的。
+  function fillScope(data) {
+    const host = $('#scope-field'), select = $('#scope');
+    if (!host || !select) return;
+    const releases = data.releases || [];
+    host.hidden = !releases.length;
+    if (!releases.length) return;
+    const spread = data.iteration, current = data.scope.kind === 'release' ? `release:${data.scope.release}` : data.scope.kind;
+    const options = [['current', `本迭代（${spread.new + spread.changed}）`], ['all', `全部（${spread.new + spread.changed + spread.shipped}）`],
+      ...releases.map(r => [`release:${r.id}`, `上线 #${r.id} ${r.name}`])];
+    select.replaceChildren(...options.map(([value, label]) => el('option', {value, selected: value === current}, label)));
+    select.onchange = () => {
+      const search = params();
+      search.set('scope', select.value);
+      location.assign(location.pathname + '?' + search.toString() + location.hash);
+    };
+  }
+
   function fillCheckouts(checkouts, current) {
     const select = $('#checkout');
     if (!select) return;
@@ -695,7 +715,9 @@
   const BADGES = ['review', 'distill'];
   const DISPOSITIONS = {human: '由人验收', shelved: '已搁置'};
   // selected：右栏打开的场景键；panel：右栏打开的草稿文件面板（node 为空）或节点面板。
-  const board = {data: null, signature: '', options: '', filter: null, search: '', selected: null, panel: null};
+  const board = {data: null, signature: '', options: '', scopes: '', filter: null, search: '', selected: null, panel: null};
+  // 上线遗留：已上线、现在不是通过、上线之后没有新结果，而且本分支没有处置。单列为“已上线”，不算在各状态里。
+  const leftoverOf = item => (item.leftover && !item.disposition ? item.leftover : null);
 
   // 读不到业务记录（例如连不上共享库）时在页面上方说明原因；恢复后自动消失。本机写明主机，内网只说明连不上。
   function boardProblem(message) {
@@ -727,8 +749,14 @@
       fillFilter('branch', '全部分支', data.branches || [], data.filters?.branch);
       fillFilter('environment', '全部环境', (data.environments || []).map(e => e.name), data.filters?.environment);
     }
+    const scopes = JSON.stringify([data.scope, data.iteration, data.releases]);
+    if (scopes !== board.scopes) {
+      board.scopes = scopes;
+      fillScope(data);
+    }
     const signature = JSON.stringify([data.counts, data.files.map(f => [f.name, f.invalid, f.nodes]),
-      Object.entries(data.items).map(([k, v]) => [k, v.state, v.distill, v.review, v.title, v.draft_review, v.disposition]), data.stats]);
+      Object.entries(data.items).map(([k, v]) => [k, v.state, v.distill, v.review, v.title, v.draft_review, v.disposition,
+        v.leftover?.label, v.release?.id, v.release?.changed]), data.stats, scopes]);
     board.data = data;
     if (signature === board.signature) return;
     const first = !board.signature;
@@ -747,7 +775,7 @@
     const file = board.data.files.find(f => f.name === fileName);
     if (!file || file.invalid) return [];
     return file.nodes.filter(node => !nodeId || node.id === nodeId)
-      .flatMap(node => node.scenarios.map(id => `${file.name}#${id}`)).filter(key => board.data.items[key]);
+      .flatMap(node => node.scenarios).filter(key => board.data.items[key]);
   }
 
   function draftProgress(fileName, nodeId = null) {
@@ -813,9 +841,13 @@
       if (!item[board.filter]) return false;
     } else if (board.filter in DISPOSITIONS) {
       if (item.disposition?.kind !== board.filter) return false;
-    } else if (board.filter && (item.disposition || item.state !== board.filter)) return false;
+    } else if (board.filter === 'shipped') {
+      if (!leftoverOf(item)) return false;
+    } else if (board.filter && (item.disposition || leftoverOf(item) || item.state !== board.filter)) return false;
+    // 搜索也匹配 refs：按规则（refund.md#R3）或来源（inbox:12、缺陷单号）找场景。
     const text = board.search.trim().toLowerCase();
-    return !text || key.toLowerCase().includes(text) || item.title.toLowerCase().includes(text);
+    return !text || key.toLowerCase().includes(text) || item.title.toLowerCase().includes(text)
+      || (item.refs || []).some(ref => ref.toLowerCase().includes(text));
   }
 
   function renderFilters() {
@@ -827,14 +859,16 @@
     $('#filters').replaceChildren(chip(null, '全部', board.data.total),
       ...config.states.concat(BADGES).filter(name => counts[name] || always.includes(name) || board.filter === name)
         .map(name => chip(name, LABELS[name] || name, counts[name] || 0)),
+      ...(counts.shipped || board.filter === 'shipped' ? [chip('shipped', '已上线', counts.shipped)] : []),
       chip('human', '由人验收', counts.disposed.human), chip('shelved', '搁置', counts.disposed.shelved));
   }
 
   // 草稿场景的状态点按审阅状态（待审、有批注、已同意）显示；标题、编号悬停显示全文，状态点悬停显示状态与原因。
   function scenarioRow(key, item) {
-    const draft = item.draft_review;
-    const dot = draft ? `draft-${draft.state}` : item.state;
+    const draft = item.draft_review, leftover = leftoverOf(item);
+    const dot = draft ? `draft-${draft.state}` : leftover ? 'shipped' : item.state;
     const hint = draft ? `草稿 · ${draft.label}` + (draft.approvers?.length ? `（${draft.approvers.join('、')}）` : '')
+      : leftover ? `${leftover.label}（上线 #${leftover.release} ${leftover.name}，${leftover.at}）；现在的状态：${item.label}`
       : item.label + (item.reason ? '：' + item.reason : '');
     return el('div', {class: 'row scenario selectable' + (board.selected === key ? ' selected' : ''), role: 'treeitem', tabindex: 0,
       'data-key': key, onclick: () => select(key), onkeydown: event => {
@@ -844,6 +878,10 @@
       el('span', {class: 'stitle', title: item.title}, item.title),
       item.disposition ? el('span', {class: `tag ${item.disposition.kind}`, title: item.disposition.reason},
         DISPOSITIONS[item.disposition.kind]) : null,
+      item.release?.changed ? el('span', {class: 'tag changed',
+        title: `口径变更：上一版随上线 #${item.release.id} ${item.release.name}（${item.release.at}）上线，当时${item.release.label}`}, '改') : null,
+      item.inflight_elsewhere?.length ? el('span', {class: 'tag inflight',
+        title: '别处也在改这条场景：' + item.inflight_elsewhere.map(inflightWho).join('；')}, '别') : null,
       item.review ? el('span', {class: 'tag review', title: '待人工复核'}, '核') : null,
       item.reservation ? el('span', {class: 'tag review', title: '带保留的通过：' + item.reservation}, '留') : null,
       item.distill ? el('span', {class: 'tag distill', title: '待沉淀'}, '沉') : null,
@@ -870,7 +908,7 @@
         // 场景少的文件缺省展开节点；大文件缺省只列节点，像目录一样逐个展开。
         const smallFile = file.nodes.reduce((sum, node) => sum + node.scenarios.length, 0) <= 40;
         const nodes = file.nodes.map(node => {
-          const keys = node.scenarios.map(id => `${file.name}#${id}`).filter(key => board.data.items[key] && matches(key, board.data.items[key]));
+          const keys = node.scenarios.filter(key => board.data.items[key] && matches(key, board.data.items[key]));
           if (!keys.length) return null;
           fileCount += keys.length;
           const details = group(`n:${file.name}#${node.id}`, smallFile, filtering,
@@ -1246,6 +1284,7 @@
         el('span', {class: 'chip'}, '角色 ' + scene.actor), pill('draft', '草稿')),
       el('div', {class: `banner draft-${review.state}`}, pill(`draft-${review.state}`, review.label), el('span', {class: 'reason'}, reason),
         el('span', {class: 'muted small'}, '草稿确认后才进入执行')),
+      inflightBlock(data.inflight_elsewhere, data.key),
       ...contentSections(scene),
       rulesBlock(data.rules),
       checklistBlock(data.checklist),
@@ -1383,6 +1422,64 @@
       message);
   }
 
+  // ---- 别处在改：别的机器或检出里还没上线的改动，内容与这里不同 ----
+
+  const inflightWho = item => `${item.by || '未署名'} · ${item.machine} · 检出 ${item.checkout} · 分支 ${item.branch}（${item.change}，${item.at}）`;
+
+  // 一版内容：规则是原文，场景是标题与四要素。
+  function inflightContent(kind, version) {
+    if (kind === 'rule') return el('pre', {class: 'rule-text'}, version.content || '');
+    return el('div', {class: 'version'}, el('p', {}, el('strong', {}, version.title || '')), ...contentSections(version.content || {}));
+  }
+
+  // 别处也在改这条规则或场景：先列出谁在哪里改的，再取各版内容（已上线的那一版、别处的各版），收起显示。
+  function inflightBlock(people, target) {
+    if (!people?.length) return null;
+    const versions = el('div', {class: 'versions'}, el('p', {class: 'muted'}, '正在读取对方的内容…'));
+    const block = el('section', {class: 'block inflight'}, el('h3', {}, '别处也在改'),
+      el('p', {}, '下面这些分支上的内容与这里不同，还没有上线；合并分支前由人决定取哪一版。'), versions);
+    api('/api/inflight?' + query({target})).then(data => {
+      const version = (label, item) => el('details', {}, el('summary', {}, label), inflightContent(data.kind, item));
+      versions.replaceChildren(
+        ...data.others.map(other => version(inflightWho(other), other)),
+        ...(data.shipped ? [version(`已上线的那一版（上线 #${data.shipped.release.id} ${data.shipped.release.name}，${data.shipped.release.at}）`, data.shipped)] : []));
+    }).catch(error => versions.replaceChildren(el('p', {class: 'finding'}, error.message)));
+    return block;
+  }
+
+  // 工作台概况里的“别处在改”：各检出在改多少，以及与本检出相交的地方。
+  function inflightOverview(data) {
+    if (!data?.others?.length) return null;
+    const scene = key => board.data.items[key]
+      ? el('a', {href: '#' + encodeURIComponent(key), onclick: event => { event.preventDefault(); select(key, {fromHash: true}); }}, key) : key;
+    const list = values => values.flatMap((value, index) => index ? ['、', value] : [value]);
+    const branches = people => [...new Set(people.map(p => p.branch))].join('、');
+    const crossing = [
+      ...data.both.map(item => el('li', {}, `两边都改了${item.kind === 'rule' ? '规则' : '场景'} `,
+        item.kind === 'rule' ? item.target : scene(item.target), `（${item.title}）：分支 ${branches(item.others)}`)),
+      ...data.theirs_rule.map(item => el('li', {}, `分支 ${branches(item.others)} 改了规则 ${item.rule}，这里在这条规则下新增或改过场景：`,
+        ...list(item.scenarios.map(scene)))),
+      ...data.mine_rule.map(item => el('li', {}, `这里改了规则 ${item.rule}，分支 ${branches(item.scenarios)} 在这条规则下新增或改过场景：`,
+        item.scenarios.map(s => s.scenario).join('、')))];
+    return el('section', {class: 'block inflight'}, el('h3', {}, '别处在改'),
+      el('ul', {class: 'plain'}, data.others.map(group => el('li', {},
+        `${group.by || '未署名'} · ${group.machine} · 检出 ${group.checkout} · 分支 ${group.branch}：规则 ${group.rules} 条、场景 ${group.scenarios} 条（${group.at}）`))),
+      crossing.length ? [el('p', {}, '与这里的改动相交：'), el('ul', {class: 'plain'}, crossing),
+        el('p', {class: 'muted'}, '相交的规则在“业务 SOP”页、场景在各自的详情里可展开对方那版；合并分支前运行 sop-board inflight conflicts。')]
+        : el('p', {class: 'muted'}, '与这里的改动没有相交。'));
+  }
+
+  // 场景相对上线记录的位置：上线遗留、已上线（有通过或上线后有新结果）、口径变更（上一版上线过）；新增的不显示。
+  function releaseNote(data) {
+    const release = data.state.release, leftover = data.disposition ? null : data.state.leftover;
+    if (!release) return null;
+    const link = el('a', {href: `/p/${encodeURIComponent(config.project)}/releases#release-${release.id}`}, `上线 #${release.id} ${release.name}`);
+    if (leftover) return el('div', {class: 'banner shipped'}, pill('shipped', leftover.label), el('span', {class: 'reason'},
+      '随 ', link, `（${release.at}）上线，上线之后没有新的结果。不在待验范围里，也不算 Agent 的通过；补验用 --scope shipped，或在下面执行、标注。`));
+    if (release.changed) return el('p', {class: 'muted'}, '口径变更：上一版随 ', link, `（${release.at}）上线，当时${release.label}；现在的内容还没有上线。`);
+    return el('p', {class: 'muted'}, '已上线：现在的内容随 ', link, `（${release.at}）上线，当时${release.label}。`);
+  }
+
   async function loadDetail(key, {keep = false, notice = null} = {}) {
     const pane = $('#detail');
     let data;
@@ -1414,11 +1511,13 @@
         data.state.distill ? el('span', {class: 'tag distill'}, '待沉淀') : null,
         data.state.guard ? el('span', {class: 'tag guard'}, '已沉淀') : null,
         data.state.guard?.stale ? el('span', {class: 'tag old'}, '测试对应旧内容') : null),
+      releaseNote(data),
       filterText(data.filters) ? el('p', {class: 'muted'}, `筛选：${filterText(data.filters)}（状态与历史只用符合条件的结论）`) : null,
       heldNote(data),
       notExecutedNote(data.not_executed),
       dispositionCard(data),
       elsewhereBlock(data.elsewhere),
+      inflightBlock(data.inflight_elsewhere, data.key),
       ...contentSections(scene),
       guardBlock(data.state.guard),
       section('最新执行结果与证据', latest ? el('div', {},
@@ -1494,22 +1593,27 @@
     const tile = (state, label) => el('button', {type: 'button', class: `tile ${state}`,
       onclick: () => { board.filter = state; renderFilters(); renderTree(); }},
       el('strong', {}, counts.disposed[state] ?? counts[state] ?? 0), el('span', {}, label));
-    const urgent = Object.entries(items).filter(([, item]) => !item.disposition && ['fail', 'blocked', 'changed'].includes(item.state));
+    const urgent = Object.entries(items).filter(([, item]) => !item.disposition && !item.leftover && ['fail', 'blocked', 'changed'].includes(item.state));
+    const releases = board.data.releases || [], spread = board.data.iteration;
     pane.replaceChildren(el('div', {class: 'overview'},
-      el('div', {}, el('h1', {}, `检出 ${board.data.checkout} · ${total} 条场景`),
+      el('div', {}, el('h1', {}, `检出 ${board.data.checkout} · ${releases.length ? board.data.scope.label + ' ' : ''}${total} 条场景`),
         el('p', {class: 'muted'}, `产品 ${board.data.product.name}` + (board.data.product.shared ? '（共享库' + (board.data.product.database ? ' ' + board.data.product.database : '') + '）' : '（本机）')
           + ` · 分支 ${board.data.branch || '（无分支）'} · 本机 ${board.data.machine}`),
         filterText(board.data.filters) ? el('p', {}, `筛选：${filterText(board.data.filters)}，状态、计数与统计只用符合条件的结论。`) : null,
+        releases.length ? el('p', {}, `最近一次上线 #${releases[0].id} ${releases[0].name}（${releases[0].at}）。`
+          + `本迭代 ${spread.new + spread.changed} 条（新增 ${spread.new}、口径变更 ${spread.changed}），已上线 ${spread.shipped} 条；左栏“范围”可切换。`,
+          el('a', {href: `/p/${encodeURIComponent(config.project)}/releases`}, '上线记录')) : null,
         environmentsBlock(board.data.environments),
         board.data.guard_index ? el('p', {class: 'finding'}, '守护索引不合格：' + board.data.guard_index.problem) : null,
         notesHint(board.data.notes),
         el('p', {class: 'muted'}, '从左侧选择场景查看四要素、证据并复测。状态取场景当前内容上最新的结论，旁边标出分支、环境与时间；代码改动不改变场景状态。')),
       el('div', {class: 'tiles'}, [['fail', '失败'], ['blocked', '受阻'], ['changed', '需求变更'],
-        ['not-run', '未执行'], ['pass', '通过'], ['review', '待人工复核'], ['distill', '待沉淀'],
+        ['not-run', '未执行'], ['pass', '通过'], ...(counts.shipped ? [['shipped', '已上线']] : []), ['review', '待人工复核'], ['distill', '待沉淀'],
         ['human', '由人验收'], ['shelved', '搁置']].map(([s, l]) => tile(s, l))),
       el('p', {class: 'muted metrics'}, `Agent 独立通过的人工确认率 ${ratio(board.data.stats.agent_confirm_rate)} · 复核覆盖 ${ratio(board.data.stats.agent_review_coverage)}`),
       servicesBlock(board.data.environment),
       occupancyBlock(board.data.environment),
+      inflightOverview(board.data.inflight),
       el('section', {class: 'block'}, el('h3', {}, `需要处理（${urgent.length}）`),
         urgent.length ? el('ul', {class: 'todo'}, urgent.map(([key, item]) => el('li', {},
           el('div', {class: 'row selectable', onclick: () => select(key, {fromHash: true})},
@@ -1576,7 +1680,9 @@
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); moveSelection($('#tree'), event.currentTarget, event.key === 'ArrowDown' ? 1 : -1); }
       }},
       answer ? el('span', {class: `dot ${answer[0]}`, title: answer[1]}) : el('span', {class: 'dot hollow'}),
-      el('span', {class: 'stitle', title: label || shortTitle(section.title)}, label || shortTitle(section.title)));
+      el('span', {class: 'stitle', title: label || shortTitle(section.title)}, label || shortTitle(section.title)),
+      section.inflight_elsewhere?.length ? el('span', {class: 'tag inflight',
+        title: '别处也在改这条规则：' + section.inflight_elsewhere.map(inflightWho).join('；')}, '别') : null);
   }
 
   function renderDocFilters() {
@@ -1708,6 +1814,7 @@
       el('div', {class: 'crumbs'}, doc.name, parent ? [el('span', {}, '›'), shortTitle(doc.sections[parent.index].title)] : null),
       answer ? el('div', {class: `banner ${answer[0]}`}, pill(answer[0], answer[1])) : null,
       body,
+      ...sections.filter(s => s.inflight_elsewhere?.length).map(s => inflightBlock(s.inflight_elsewhere, s.rule)),
       el('div', {class: 'pager'}, nav(-1, '← 上一节'), nav(1, '下一节 →'))));
     pane.scrollTop = 0;
     renderMermaid(body);
@@ -1854,10 +1961,34 @@
     }
   }
 
+  // 上线记录页（只在本机有表单与按钮）：登记一次上线、删除登记错的记录，成功后重新载入页面。
+  async function startReleases() {
+    const form = $('#release-add');
+    form?.addEventListener('submit', async event => {
+      event.preventDefault();
+      const message = form.querySelector('.message'), field = name => form.elements.namedItem(name);
+      message.textContent = '正在登记…';
+      try {
+        const result = await post('/api/release/add', {checkout: form.dataset.checkout, name: field('name').value, note: field('note').value,
+          branch: field('branch').value, human_accepted: field('human_accepted').checked});
+        message.textContent = `已登记：${result.scenarios} 条场景、${result.rules} 条规则`;
+        location.reload();
+      } catch (error) { message.textContent = '没有登记：' + error.message; }
+    });
+    for (const button of document.querySelectorAll('[data-release-remove]')) {
+      button.addEventListener('click', async () => {
+        const id = Number(button.dataset.releaseRemove), message = button.parentElement.querySelector('.message');
+        if (!window.confirm(`删除上线记录 #${id} ${button.dataset.name}？场景的状态与历史不受影响，这次上线的场景会回到本迭代。`)) return;
+        try { await post('/api/release/remove', {id}); location.reload(); }
+        catch (error) { message.textContent = '没有删除：' + error.message; }
+      });
+    }
+  }
+
   renderSigner();
   setupSidebar();
   setupTreeToggle();
   const start = {workbench: startWorkbench, sop: startSop, runs: startRuns, inbox: startInbox, settings: startSettings,
-    notes: startNotes}[config.page];
+    notes: startNotes, releases: startReleases}[config.page];
   if (start) start().catch(error => $('main').prepend(el('p', {class: 'error-bar'}, error.message)));
 })();

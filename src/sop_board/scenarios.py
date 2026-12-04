@@ -1,6 +1,8 @@
 """场景文件与测试用例文件：严格读取、逐字段校验、指纹，以及从检出目录现读场景。
 
 场景文件在产品仓库中是唯一真相；看板只读取，从不回写。
+场景只认编号：编号在一个产品的场景目录里唯一，场景键就是编号；文件与节点只是存放位置和工作台的分组，
+场景挪到别的文件后记录照常跟着编号走。
 """
 from datetime import date
 import hashlib
@@ -30,15 +32,11 @@ def fingerprint(scene):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
-def key(file, scenario):
-    return f'{file}#{scenario}'
-
-
-def split_key(value):
-    file, separator, scenario = value.partition('#')
-    if not separator or not file or not scenario:
-        raise ValueError(f'场景须写成 <文件名>#<场景编号>：{value}')
-    return file, scenario
+def bare(value):
+    """场景键只写场景编号；带 # 的旧写法（<文件>#<编号>）给出明确的说法。"""
+    if '#' in value:
+        raise ValueError(f"场景只写场景编号，不带文件名：{value.rsplit('#', 1)[1] or value}")
+    return value
 
 
 def syntax_problem(error):
@@ -305,59 +303,80 @@ def read_file(path, entries=None):
 def scan(directory, entries=None):
     """读取检出中的全部场景文件。
 
-    返回 dict(files={文件名: {...}}, scenarios={场景键: scene})；
-    scene 带 file、node、node_title、fingerprint、status（文件的 draft/confirmed）。"""
+    返回 dict(files={文件名: {...}}, scenarios={场景编号: scene})；
+    scene 带 file、node、node_title、fingerprint、status（文件的 draft/confirmed）。
+    同一个编号出现在两份文件里时，两份文件都不合格、都不纳入。"""
     directory = Path(directory)
     files, scenes = {}, {}
     if not directory.is_dir():
         return dict(files=files, scenarios=scenes)
+    documents, homes = {}, {}
     for path in sorted(directory.glob('*.yaml')):
         if path.name == GUARD_INDEX or path.is_symlink() or not path.is_file():
             continue
         stem = path.stem
         document, problems, sha = read_file(path, entries)
-        info = dict(name=stem, path=path, sha256=sha, problems=problems)
+        files[stem] = dict(name=stem, path=path, sha256=sha, problems=list(problems))
         if document is not None:
-            meta = document['metadata']
-            status = meta.get('status', 'confirmed')
-            info.update(requirement=meta['requirement'], version=meta['version'], status=status,
-                        sources=meta['sources'], nodes=[])
+            documents[stem] = document
             for node in document['sops']:
-                ids = []
                 for scene in node['scenarios']:
-                    item = dict(scene, file=stem, node=node['id'], node_title=node['title'],
-                                fingerprint=fingerprint(scene), status=status)
-                    scenes[key(stem, scene['id'])] = item
-                    ids.append(scene['id'])
-                info['nodes'].append(dict(id=node['id'], title=node['title'], actor=node['actor'],
-                                          entry=node['entry'], scenarios=ids))
-        files[stem] = info
+                    homes.setdefault(scene['id'], []).append(stem)
+    for identifier, names in sorted(homes.items()):
+        for name in names if len(names) > 1 else ():
+            others = '、'.join(other for other in names if other != name)
+            files[name]['problems'].append(dict(
+                field='sops', line=None, problem=f'场景编号 {identifier} 与文件 {others} 重复：一个产品里场景编号须唯一'))
+    for stem, document in documents.items():
+        info = files[stem]
+        if info['problems']:
+            continue
+        meta = document['metadata']
+        status = meta.get('status', 'confirmed')
+        info.update(requirement=meta['requirement'], version=meta['version'], status=status,
+                    sources=meta['sources'], nodes=[])
+        for node in document['sops']:
+            ids = []
+            for scene in node['scenarios']:
+                scenes[scene['id']] = dict(scene, file=stem, node=node['id'], node_title=node['title'],
+                                           fingerprint=fingerprint(scene), status=status)
+                ids.append(scene['id'])
+            info['nodes'].append(dict(id=node['id'], title=node['title'], actor=node['actor'],
+                                      entry=node['entry'], scenarios=ids))
     return dict(files=files, scenarios=scenes)
 
 
+def invalid_files(found):
+    return [dict(p, file=str(info['path'])) for info in found['files'].values() for p in info['problems']]
+
+
 def require_files(found, names):
+    """点名的文件不合格时拒绝。"""
     problems = [dict(p, file=str(info['path'])) for name, info in found['files'].items()
                 if name in names for p in info['problems']]
     if problems:
         raise APIError(422, 'scenario-file-invalid', problems)
 
 
+def require_known(found, ids):
+    """点名的场景不在已读出的场景里、而场景目录有不合格的文件时，先报文件的问题：场景可能就在那份文件里。"""
+    if any('#' not in value and value not in found['scenarios'] for value in ids):
+        problems = invalid_files(found)
+        if problems:
+            raise APIError(422, 'scenario-file-invalid', problems)
+
+
 def resolve(scope, scenes):
-    """把用户给出的场景（场景键，或在全部文件中唯一的场景编号）解析为场景键。"""
-    by_id = {}
-    for item in scenes.values():
-        by_id.setdefault(item['id'], []).append(key(item['file'], item['id']))
+    """核对用户给出的场景编号，返回去重后的场景键（即编号）。"""
     result, problems = [], []
     for value in scope:
-        if '#' in value:
-            if value in scenes:
-                result.append(value)
-            else:
-                problems.append(f'场景不存在：{value}')
-        elif len(by_id.get(value, [])) == 1:
-            result.append(by_id[value][0])
-        elif value in by_id:
-            problems.append(f'场景编号 {value} 在多个文件中出现，请写成 <文件名>#{value}')
+        try:
+            value = bare(value)
+        except ValueError as error:
+            problems.append(str(error))
+            continue
+        if value in scenes:
+            result.append(value)
         else:
             problems.append(f'场景不存在：{value}')
     if problems:
