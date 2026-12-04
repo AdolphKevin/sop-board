@@ -382,7 +382,9 @@ def board(book, scenes, *, guards=None, guard_index=None, reviews=None):
         review += info['review']
         reserved += bool(info['reservation'])
         items[scene_key] = info
-    held = [item for key, scene in scenes.items() for item in book.hold_items(key, scene['fingerprint'])]
+    # 上线遗留与受阻缺口一样不列进“卡住”：它们已不在待验范围里，等人处理的条目仍留在待人处理页。
+    held = [item for key, scene in scenes.items() if not items[key]['leftover']
+            for item in book.hold_items(key, scene['fingerprint'])]
     held.sort(key=lambda item: (not item['suspect_defect'], item['key'], item['attention']))
     return dict(items=items, counts=counts, distill=distill, review=review, reserved=reserved, total=len(scenes),
                 draft_review=draft_counts, held=held, book=book, filters=dict(book.filters), branches=book.branches,
