@@ -2,7 +2,7 @@
 title: "守护索引只记场景沉淀成了哪些测试：看板不运行测试、不删改已有条目，代码改动不改变场景状态"
 scope: ["self:src/sop_board/guards.py", "self:src/sop_board/status.py", "self:src/sop_board/scene_query.py", "self:src/sop_board/reports.py", "self:src/sop_board/web.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/regression-distill/**"]
 source: ["使用者决定（2026-12-01，已定决策 33）", "self:docs/reference.md"]
-verified: {"self": {"commit": "090bc8a6fcdcdf3f6d312d6e1bca198722c771cc", "date": "2026-12-04"}}
+verified: {"self": {"commit": "a6712aacc5741228a63660c82c0a2ccb02c46e2d", "date": "2026-12-04"}}
 guards: ["self:docs/sop/guard-index.yaml#GDX-01-P01", "self:docs/sop/guard-index.yaml#GDX-01-N01", "self:docs/sop/guard-index.yaml#GDX-01-N02", "self:docs/sop/guard-index.yaml#GDX-01-P02", "self:docs/sop/guard-index.yaml#GDX-01-P03"]
 tags: ["守护", "守护索引", "regression.yaml", "沉淀", "待沉淀", "已沉淀", "测试对应旧内容", "stale", "distill", "distill submit", "distill abandon", "回归", "CI", "guard_index"]
 related: ["decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-11-12-distill-only-when-passing.md", "decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/scenario-identity-by-id.md"]

@@ -2,7 +2,7 @@
 title: "规则引用写成固定形式；合并用例按规则归位到已有文件与功能区，不为批次开文件"
 scope: ["self:src/sop_board/sop_rules.py", "self:src/sop_board/authoring.py", "self:src/sop_board/prompts/merge.md", "self:src/sop_board/prompts/author-sop.md", "self:src/sop_board/skills/sop-board/references/merge.md", "self:src/sop_board/skills/sop-board/references/draft.md", "self:docs/sop-guide.md"]
 source: ["使用者决定（2026-12-04，已定决策 35）", "self:docs/reference.md"]
-verified: {"self": {"commit": "090bc8a6fcdcdf3f6d312d6e1bca198722c771cc", "date": "2026-12-04"}}
+verified: {"self": {"commit": "a6712aacc5741228a63660c82c0a2ccb02c46e2d", "date": "2026-12-04"}}
 tags: ["规则引用", "规则编号", "交叉引用", "refs", "merge", "合并用例", "归位", "功能区", "节点", "缺陷回归补充", "每天一个文件", "新建文件", "places.json", "metadata.sources", "裁决", "sop submit"]
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/sop-multiple-submissions.md", "rules/inflight-changes-across-checkouts.md", "rules/scenario-identity-by-id.md"]
 ---

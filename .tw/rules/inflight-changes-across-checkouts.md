@@ -2,7 +2,7 @@
 title: "各检出还没上线的改动自动登记到业务记录库，别处只列内容与本检出不同的"
 scope: ["self:src/sop_board/inflight.py", "self:src/sop_board/releases.py", "self:src/sop_board/sop_rules.py", "self:src/sop_board/cli.py", "self:src/sop_board/web.py", "self:src/sop_board/authoring.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/sop-board/references/inflight.md"]
 source: ["使用者决定（2026-12-04，已定决策 35）", "self:docs/reference.md"]
-verified: {"self": {"commit": "090bc8a6fcdcdf3f6d312d6e1bca198722c771cc", "date": "2026-12-04"}}
+verified: {"self": {"commit": "a6712aacc5741228a63660c82c0a2ccb02c46e2d", "date": "2026-12-04"}}
 tags: ["别处在改", "谁在改", "分支冲突", "口径冲突", "合并分支", "进行中的改动", "inflight", "inflight conflicts", "三版", "规则编号", "告知"]
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/release-records-and-iteration-scope.md", "rules/rule-references-and-merge-placement.md", "rules/shared-records-without-local-paths.md"]
 ---

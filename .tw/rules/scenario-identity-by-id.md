@@ -2,7 +2,7 @@
 title: "场景只认编号：编号在场景目录里唯一，记录按编号取用，文件与节点只是存放位置"
 scope: ["self:src/sop_board/scenarios.py", "self:src/sop_board/status.py", "self:src/sop_board/store.py", "self:src/sop_board/runs.py", "self:src/sop_board/guards.py", "self:src/sop_board/authoring.py", "self:src/sop_board/dispositions.py", "self:src/sop_board/scene_query.py", "self:src/sop_board/ledger.py", "self:src/sop_board/web.py", "self:src/sop_board/assets/board.js"]
 source: ["使用者决定（2026-12-04，已定决策 35）", "self:docs/reference.md"]
-verified: {"self": {"commit": "090bc8a6fcdcdf3f6d312d6e1bca198722c771cc", "date": "2026-12-04"}}
+verified: {"self": {"commit": "a6712aacc5741228a63660c82c0a2ccb02c46e2d", "date": "2026-12-04"}}
 tags: ["场景键", "场景编号", "只认编号", "文件#编号", "挪文件", "文件改名", "合并文件", "编号重复", "scenario-not-found", "格式 12", "work-in-progress", "旧场景键"]
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/disposition-keeps-results.md", "rules/draft-review-approval.md", "rules/guard-index.md"]
 ---

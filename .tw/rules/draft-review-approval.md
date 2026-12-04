@@ -2,7 +2,7 @@
 title: "草稿每条场景都在当前内容上被同意、批注都处理后才能确认，确认人是同意人"
 scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/status.py", "self:src/sop_board/web.py", "self:src/sop_board/cli.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/sop-board/references/draft.md"]
 source: ["使用者决定（2026-11-12，原已定决策 20）", "self:docs/reference.md"]
-verified: {"self": {"commit": "090bc8a6fcdcdf3f6d312d6e1bca198722c771cc", "date": "2026-12-04"}}
+verified: {"self": {"commit": "a6712aacc5741228a63660c82c0a2ccb02c46e2d", "date": "2026-12-04"}}
 guards: ["self:docs/sop/rules.yaml#RUL-02-P01", "self:docs/sop/rules.yaml#RUL-02-N01", "self:docs/sop/rules.yaml#RUL-02-N02"]
 tags: ["草稿", "审阅", "同意", "批注", "draft approve", "draft confirm", "确认人", "待审", "有批注", "已同意", "节点面板", "文件面板"]
 related: ["rules/operator-signing.md", "decisions/2026-11-12-draft-review-in-workbench.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/scenario-identity-by-id.md"]

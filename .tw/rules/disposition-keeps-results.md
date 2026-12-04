@@ -2,7 +2,7 @@
 title: "处置控制自动验收范围，场景结论照常推导"
 scope: ["self:src/sop_board/dispositions.py", "self:src/sop_board/status.py", "self:src/sop_board/runs.py", "self:src/sop_board/launcher.py", "self:src/sop_board/reports.py", "self:src/sop_board/web.py", "self:src/sop_board/assets/board.js"]
 source: ["使用者决定（2026-11-18，原已定决策 30 第一段）", "self:docs/reference.md"]
-verified: {"self": {"commit": "090bc8a6fcdcdf3f6d312d6e1bca198722c771cc", "date": "2026-12-04"}}
+verified: {"self": {"commit": "a6712aacc5741228a63660c82c0a2ccb02c46e2d", "date": "2026-12-04"}}
 guards: ["self:docs/sop/records.yaml#REC-03-P01", "self:docs/sop/records.yaml#REC-05-P01"]
 tags: ["处置", "由人验收", "搁置", "执行范围", "pending", "all", "disposed"]
 related: ["decisions/2026-11-18-dispositions-and-records-upgrade.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/scenario-identity-by-id.md", "rules/release-records-and-iteration-scope.md"]
