@@ -3,7 +3,7 @@ title: "给已有文件加整份校验前，先用接入产品的现有文件跑
 scope: ["self:src/sop_board/sop_rules.py", "self:src/sop_board/authoring.py", "self:src/sop_board/scenarios.py"]
 source: ["cw2 整理场景文件时发现（2026-12-05）"]
 related: ["rules/rule-references-and-merge-placement.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md"]
-verified: {"self": {"commit": "db1e5bd83c749733067e2b6fd9940a9260d3827e", "date": "2026-12-05"}}
+verified: {"self": {"commit": "47594b31f45adfc24aba6239f7f50b4abe133b26", "date": "2026-12-05"}}
 tags: ["sop submit", "规则编号重复", "校验", "自检"]
 ---
 # 给已有文件加整份校验前，先用接入产品的现有文件跑一遍
