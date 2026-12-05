@@ -7,7 +7,7 @@ tags: ["规则引用", "规则编号", "交叉引用", "refs", "merge", "合并�
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/sop-multiple-submissions.md", "rules/inflight-changes-across-checkouts.md", "rules/scenario-identity-by-id.md"]
 ---
 # 规则引用写成固定形式；合并用例按规则归位到已有文件与功能区，不为批次开文件
-规则编号是口径的锚点。引用一条 SOP 规则一律写成 `<SOP 文件>.md#R<n>`（如 `refund.md#R3`），场景的 `refs` 与 SOP 正文相同，一条规则写一个。规则编号在一份 SOP 里不重复，新规则接着往后排，已有编号不改、不复用，删掉的编号作废。`sop submit` 拒绝重复的规则编号与散文写法的规则引用（“《某文件》R3”“R4～R6”“主 SOP R35”，`sop_rules.LOOSE`），返回 `sop-invalid` 并写明所在的规则与原文。看板只认固定写法：上线记录按它保存规则原文，分支之间按它比较谁改了哪条口径。
+规则编号是口径的锚点。引用一条 SOP 规则一律写成 `<SOP 文件>.md#R<n>`（如 `refund.md#R3`），场景的 `refs` 与 SOP 正文相同，一条规则写一个。规则只认「业务规则」一节里标题以 `R<n>` 开头的小节；别的章节按规则编号起的小标题（如“R6 的依据”）与规则正文里同编号的小标题（如“R33 补充”）不是另一条规则。规则编号在一份 SOP 里不重复，新规则接着往后排，已有编号不改、不复用，删掉的编号作废。`sop submit` 拒绝重复的规则编号与散文写法的规则引用（“《某文件》R3”“R4～R6”“主 SOP R35”，`sop_rules.LOOSE`），返回 `sop-invalid` 并写明所在的规则与原文。看板只认固定写法：上线记录按它保存规则原文，分支之间按它比较谁改了哪条口径。
 
 合并用例（`merge`）时每条用例归位到它所验证的规则所属的功能区：
 

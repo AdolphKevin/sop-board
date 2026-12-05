@@ -1,6 +1,6 @@
 """SOP 规则：从场景目录的业务 SOP（.md）取出每条规则的编号、标题、原文与它引用的规则。
 
-规则是标题以 R<n> 开头的小节，到下一个同级或更高级的标题为止。规则编号是口径的锚点：
+规则是「业务规则」一节里标题以 R<n> 开头的小节，到下一个同级或更高级的标题为止。规则编号是口径的锚点：
 引用一律写成 `<SOP 文件>.md#R<n>`（场景的 refs 与 SOP 正文相同），上线记录保存规则原文，分支之间据此比较谁改了哪条口径。
 """
 import hashlib
@@ -8,6 +8,7 @@ import re
 
 from .sop_markdown import FENCE, HEADING, inline
 
+SECTION = '业务规则'
 RULE = re.compile(r'(R[0-9]+[A-Za-z]*)(?![0-9A-Za-z_])')
 # 固定写法的规则引用：<SOP 文件>.md#R<n>。文件名不含空白、# 与成对的括号、书名号、引号。
 REF = re.compile(r'([^\s#《》「」“”"\'`()（）\[\]<>，。；、：]+\.md)#(R[0-9]+[A-Za-z]*)(?![0-9A-Za-z_])')
@@ -38,7 +39,7 @@ def rules_in(raw, name):
     """一份 SOP 里的规则，按出现顺序：{rule, title, text, digest, cites, loose}。
 
     cites 是正文里固定写法引用的其他规则（去重，不含自己）；loose 是正文里散文写法的规则引用所在的行。
-    同一编号出现多次时只取第一处，其余记在返回的第二项 duplicates。"""
+    同一编号在「业务规则」里出现多次时只取第一处，其余记在返回的第二项 duplicates。"""
     lines = raw.replace('\r\n', '\n').replace('\r', '\n').split('\n')
     headings, fence = [], None
     for index, line in enumerate(lines):
@@ -54,16 +55,24 @@ def rules_in(raw, name):
         if heading:
             text = inline(re.sub(r'[ \t]+#+[ \t]*$', '', heading[2]))[1].strip()
             headings.append((index, len(heading[1]), text))
-    rules, seen, duplicates = [], set(), []
-    for position, (index, level, text) in enumerate(headings):
+    # 规则只在「业务规则」一节里：别的章节按规则编号起的小标题（如「R6 的依据」）不是规则。
+    section = next((position for position, (_, level, text) in enumerate(headings) if level == 2 and text == SECTION), None)
+    if section is None:
+        return [], []
+    closing = next((position for position, (_, level, _) in enumerate(headings) if position > section and level <= 2), len(headings))
+    rules, spans, duplicates = [], {}, []
+    for position in range(section + 1, closing):
+        index, level, text = headings[position]
         found = RULE.match(text)
         if not found:
             continue
         end = next((later for later, other, _ in headings[position + 1:] if other <= level), len(lines))
-        if found[1] in seen:
-            duplicates.append(found[1])
+        if found[1] in spans:
+            # 规则自己正文里再起的同编号小标题（如「R33 补充」）是这条规则的一部分，不算重复。
+            if not spans[found[1]][0] < index < spans[found[1]][1]:
+                duplicates.append(found[1])
             continue
-        seen.add(found[1])
+        spans[found[1]] = (index, end)
         body = normalize(lines[index:end])
         own = reference(name, found[1])
         cites = list(dict.fromkeys(reference(m[1], m[2]) for m in REF.finditer(body) if reference(m[1], m[2]) != own))
