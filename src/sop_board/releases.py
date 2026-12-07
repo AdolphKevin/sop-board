@@ -56,14 +56,16 @@ def load(db, product):
 
 
 def rule_versions(db, product):
-    """上线过的规则版本：versions 是（规则引用, 原文摘要）的集合，latest 是每条规则最近一次上线时的摘要。"""
-    versions, latest = set(), {}
-    for row in db.all('SELECT r.sop, r.rule, r.digest FROM release_rules r JOIN releases l ON l.id = r.release '
+    """上线过的规则版本：versions 是（规则引用, 原文摘要）的集合，meanings 是（规则引用, 口径摘要）的集合，
+    latest 是每条规则最近一次上线时的原文摘要。"""
+    versions, meanings, latest = set(), set(), {}
+    for row in db.all('SELECT r.sop, r.rule, r.digest, r.text FROM release_rules r JOIN releases l ON l.id = r.release '
                       'WHERE l.product=? ORDER BY l.seq', (product,)):
         ref = sop_rules.reference(row['sop'], row['rule'])
         versions.add((ref, row['digest']))
+        meanings.add((ref, sop_rules.meaning(row['text'])))
         latest[ref] = row['digest']
-    return dict(versions=versions, latest=latest)
+    return dict(versions=versions, meanings=meanings, latest=latest)
 
 
 def latest_content(db, product, kind, target):

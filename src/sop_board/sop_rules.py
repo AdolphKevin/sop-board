@@ -30,13 +30,26 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+RANGE = re.compile(r'R([0-9]+)\s*[-–—~～至到]\s*R?([0-9]+)')
+
+
+def meaning(text):
+    """规则原文的口径摘要：只改引用写法（散文写法改成固定写法、区间展开、加反引号或空格）时不变。
+    引用只留规则编号：固定写法、《某文件》R<n>、组织/主/本/该 SOP R<n> 化成同一串编号，不比较引用指向哪份 SOP。"""
+    text = REF.sub(lambda m: m[2], text).replace('`', '')
+    text = re.sub(r'《[^》\n]*》(?=\s*R[0-9])', '', text)
+    text = re.sub(r'(?:组织|主|本|该)\s*SOP\s*(?=[RQ][0-9])', '', text)
+    text = RANGE.sub(lambda m: '、'.join(f'R{n}' for n in range(int(m[1]), int(m[2]) + 1)) if 0 < int(m[2]) - int(m[1]) <= 100 else m[0], text)
+    return digest(re.sub(r'\s', '', text))
+
+
 def normalize(lines):
     text = '\n'.join(line.rstrip() for line in lines)
     return text.strip('\n')
 
 
 def rules_in(raw, name):
-    """一份 SOP 里的规则，按出现顺序：{rule, title, text, digest, cites, loose}。
+    """一份 SOP 里的规则，按出现顺序：{rule, title, text, digest, meaning, cites, loose}。digest 是原文摘要，meaning 是口径摘要（见 meaning）。
 
     cites 是正文里固定写法引用的其他规则（去重，不含自己）；loose 是正文里散文写法的规则引用所在的行。
     同一编号在「业务规则」里出现多次时只取第一处，其余记在返回的第二项 duplicates。"""
@@ -77,26 +90,51 @@ def rules_in(raw, name):
         own = reference(name, found[1])
         cites = list(dict.fromkeys(reference(m[1], m[2]) for m in REF.finditer(body) if reference(m[1], m[2]) != own))
         loose = [line.strip() for line in body.split('\n')[1:] if LOOSE.search(REF.sub('', line))]
-        rules.append(dict(rule=found[1], title=text, text=body, digest=digest(body), cites=cites, loose=loose))
+        rules.append(dict(rule=found[1], title=text, text=body, digest=digest(body), meaning=meaning(body), cites=cites, loose=loose))
     return rules, duplicates
+
+
+def sop_names(directory):
+    """场景目录里的 SOP 文件名（只列名字，不读内容）。"""
+    if directory is None or not directory.is_dir():
+        return set()
+    return {path.name for path in directory.glob('*.md') if not path.is_symlink() and path.is_file()}
 
 
 def scan(directory):
     """场景目录里每份 SOP 的规则：{文件名: [规则]}；读不了的文件略过。"""
     result = {}
-    if directory is None or not directory.is_dir():
-        return result
-    for path in sorted(directory.glob('*.md')):
-        if path.is_symlink() or not path.is_file():
-            continue
+    for name in sorted(sop_names(directory)):
         try:
-            raw = path.read_text(encoding='utf-8')
+            raw = (directory / name).read_text(encoding='utf-8')
         except (OSError, UnicodeDecodeError):
             continue
-        rules, _ = rules_in(raw, path.name)
+        rules, _ = rules_in(raw, name)
         if rules:
-            result[path.name] = rules
+            result[name] = rules
     return result
+
+
+def broken_cites(rules, name, directory):
+    """name 这份 SOP（规则取自 rules_in）里固定写法的引用中，指向场景目录里不存在的 SOP 或规则编号的。
+    只读被引用的那几份 SOP。返回 ([{rule, ref, file, number, meant}], {缺编号的文件: [(编号, 标题)]})：
+    number 为 None 表示没有这份 SOP；meant 是引用紧跟在文字后面、前面的字被算进文件名时本来的文件名。"""
+    names = sop_names(directory) | {name}
+    known = {name: [(rule['rule'], rule['title']) for rule in rules]}
+    broken = []
+    for rule in rules:
+        for ref in rule['cites']:
+            sop, number = split_reference(ref)
+            if sop not in names:
+                meant = max((other for other in names if sop.endswith(other) and sop != other), key=len, default=None)
+                broken.append(dict(rule=rule['rule'], ref=ref, file=sop, number=None, meant=meant))
+                continue
+            if sop not in known:
+                cited, _ = rules_in((directory / sop).read_text(encoding='utf-8'), sop)
+                known[sop] = [(item['rule'], item['title']) for item in cited]
+            if number not in {rule_number for rule_number, _ in known[sop]}:
+                broken.append(dict(rule=rule['rule'], ref=ref, file=sop, number=number, meant=None))
+    return broken, {item['file']: known[item['file']] for item in broken if item['number']}
 
 
 def rule_refs(refs):

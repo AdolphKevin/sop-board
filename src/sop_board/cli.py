@@ -105,7 +105,7 @@ def scene_board(context, active=None, scope=None):
         book = status.Book(db, view, active)
         reviews = status.draft_reviews(db, context.store.product, found['scenarios'])
         registered, others = inflight.load(db, view)
-        shipped = releases.rule_versions(db, view.product) if book.releases.items else dict(versions=set(), latest={})
+        shipped = releases.rule_versions(db, view.product) if book.releases.items else dict(versions=set(), meanings=set(), latest={})
     others = inflight.live(others, book.releases, shipped)
     # 本检出进行中的改动随内容同步到业务记录库，别处据此知道谁在改哪条规则与场景；有不合格的文件时先不动已登记的。
     rules = sop_rules.scan(directory)

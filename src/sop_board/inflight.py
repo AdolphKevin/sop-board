@@ -16,7 +16,7 @@ KINDS = {'rule': '规则', 'scenario': '场景'}
 
 def current(rules, scenes, index, shipped):
     """本检出进行中的改动：{(kind, target): item}。rules 是场景目录里各份 SOP 的规则（sop_rules.scan），scenes 是全部场景，
-    index 是上线记录（releases.Index），shipped 是上线过的规则版本（releases.rule_versions）。"""
+    index 是上线记录（releases.Index），shipped 是上线过的规则版本（releases.rule_versions），规则按口径摘要比较。"""
     items = {}
     if not index.items:
         return items
@@ -31,7 +31,8 @@ def current(rules, scenes, index, shipped):
     for sop, listed in rules.items():
         for rule in listed:
             ref = sop_rules.reference(sop, rule['rule'])
-            if (ref, rule['digest']) in shipped['versions']:
+            # 口径与上线过的某一版相同（只改了引用写法）不算进行中的改动。
+            if (ref, rule['meaning']) in shipped['meanings']:
                 continue
             items[('rule', ref)] = dict(kind='rule', target=ref, digest=rule['digest'], base=shipped['latest'].get(ref),
                                         title=rule['title'], content=rule['text'], refs=rule['cites'], file=sop)

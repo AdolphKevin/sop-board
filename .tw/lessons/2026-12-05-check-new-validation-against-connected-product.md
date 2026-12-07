@@ -3,7 +3,7 @@ title: "给已有文件加整份校验前，先用接入产品的现有文件跑
 scope: ["self:src/sop_board/sop_rules.py", "self:src/sop_board/authoring.py", "self:src/sop_board/scenarios.py"]
 source: ["cw2 整理场景文件时发现（2026-12-05）"]
 related: ["rules/rule-references-and-merge-placement.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md"]
-verified: {"self": {"commit": "47594b31f45adfc24aba6239f7f50b4abe133b26", "date": "2026-12-05"}}
+verified: {"self": {"commit": "d0f2923d3c14a5fa0db704c1f66db1e1e8d0daf0", "date": "2026-12-07"}}
 tags: ["sop submit", "规则编号重复", "校验", "自检"]
 ---
 # 给已有文件加整份校验前，先用接入产品的现有文件跑一遍
@@ -13,3 +13,7 @@ tags: ["sop submit", "规则编号重复", "校验", "自检"]
 修复与防护：规则只认「业务规则」一节里的 `R<n>` 小节，规则正文里同编号的小标题算这条规则的一部分。之后凡是给已有文件（场景文件、SOP、守护索引、配置）加整份校验或改格式，装之前先用接入产品检出里的现有文件只读跑一遍新校验，把要改写的文件与条数写进上线步骤。
 发现方法：用装好的版本对 cw2 `docs/sop/*.md` 逐份调用 `sop_rules.rules_in`，看返回的重复编号与散文引用行数。
 适用条件：新增或收紧对产品仓库里已有文件的校验，或改变这些文件的格式。
+
+## 做对的例子
+
+- 2026-12-07：`sop submit` 加规则引用存在性核对，装之前用 cw2 `docs/sop/*.md` 的 10 份 SOP 只读跑 `sop_rules.broken_cites`，0 处被拒；8 份 SOP 里的 89 行散文引用由已有的散文写法检查要求改写，其中按“《文件》R<n>”认得出的 115 处都指向存在的规则，改写后不会再被新核对拒绝。

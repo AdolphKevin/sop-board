@@ -293,13 +293,13 @@ def sop_prepare(context, sources):
     return dict(ok=True, work=work_id, directory=str(directory), prompt=str(directory / 'prompt.md'), sources=listing)
 
 
-def sop_check(text, name):
+def sop_check(text, name, directory):
     from . import sop_rules
     missing = [h for h in SOP_HEADINGS if not re.search(rf'^##\s*{re.escape(h)}\s*$', text, re.M)]
     problems = [f'缺少标题“{h}”' for h in missing]
     if '## 业务规则' in text and not re.search(r'^#{3,4}\s*R[0-9]+', text, re.M):
         problems.append('业务规则下没有 R 编号的规则小节')
-    # 规则编号是口径的锚点：一份 SOP 里不重复；引用别的规则写成 <SOP 文件>.md#R<n>，一条规则写一个。
+    # 规则编号是口径的锚点：一份 SOP 里不重复；引用别的规则写成 <SOP 文件>.md#R<n>，一条规则写一个，指向场景目录里存在的规则。
     rules, duplicates = sop_rules.rules_in(text, name)
     if duplicates:
         problems.append('规则编号重复：' + '、'.join(dict.fromkeys(duplicates)) + '（新规则的编号接着往后排，已有编号不改、不复用）')
@@ -307,6 +307,18 @@ def sop_check(text, name):
         if rule['loose']:
             problems.append(f"{rule['rule']} 引用别的规则时写成 <SOP 文件>.md#R<n>（如 {name}#R1），一条规则写一个，不写区间与简称："
                             + '；'.join(line[:60] for line in rule['loose'][:3]))
+    broken, listed = sop_rules.broken_cites(rules, name, directory)
+    for item in broken:
+        where = f"{item['rule']} 里的引用 {item['ref']}："
+        if item['meant']:
+            fixed = sop_rules.reference(item['meant'], sop_rules.split_reference(item['ref'])[1])
+            problems.append(where + f"前面的“{item['file'][:-len(item['meant'])]}”被算进了文件名，引用紧跟在文字后面时用反引号括起或在前面加空格：`{fixed}`")
+        elif item['number'] is None:
+            problems.append(where + f"场景目录里没有 {item['file']}")
+        else:
+            problems.append(where + f"{item['file']} 的业务规则里没有 {item['number']}")
+    for sop, items in listed.items():
+        problems.append(f'{sop} 现有的规则：' + ('、'.join(title[:30] for _, title in items) if items else '没有（「业务规则」一节里没有 R<n> 小节）'))
     if CONFIRMATION in text:
         problems.append('正文已有确认记录；确认信息由命令追加')
     return problems
@@ -320,7 +332,7 @@ def sop_submit(context, file, *, by, work_id=None):
     if not path.is_file() or not path.is_relative_to(target_dir) or path.suffix != '.md':
         reject(422, 'sop-invalid', 'file', f'SOP 须是场景目录 {target_dir} 下的 .md 文件')
     text = path.read_text(encoding='utf-8')
-    problems = sop_check(text, path.name)
+    problems = sop_check(text, path.name, target_dir)
     if problems:
         reject(422, 'sop-invalid', 'content', '；'.join(problems))
     earlier = json.loads(work['result']).get('files', []) if work['result'] else []
