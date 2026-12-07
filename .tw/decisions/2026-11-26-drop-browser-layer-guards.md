@@ -1,6 +1,6 @@
 ---
 title: "删除浏览器层守护与规范库，沉淀只在单元、接口、组件三层里选"
-scope: ["self:src/sop_board/guards.py", "self:src/sop_board/entries.py", "self:src/sop_board/atlas.py", "self:src/sop_board/web.py", "self:src/sop_board/prompts/distill.md", "self:src/sop_board/skills/regression-distill/**"]
+scope: ["self:src/sop_board/guards.py", "self:src/sop_board/entries.py", "self:src/sop_board/web.py", "self:src/sop_board/prompts/distill.md", "self:src/sop_board/skills/regression-distill/**"]
 source: ["使用者决定（2026-11-26，原已定决策 32）", "self:docs/reference.md"]
 status: "accepted"
 tags: ["已定决策 32", "决策 32", "浏览器层守护", "规范库", "spec_library", "specs check", "保真检查", "fidelity", "Trace Viewer", "Playwright", "spec", "atlas.path", "交互地图", "沉淀层"]
@@ -15,10 +15,10 @@ related: ["decisions/2026-11-26-ego-identity-browser.md", "decisions/2026-11-23-
 - 删除守护层 `browser` 与 spec 保真检查，沉淀只在单元、接口、组件三层里选。预期只能穿过真实浏览器与服务观察、三层都写不出时不沉淀，留给真实入口复核。
 - 删除入口字段 `spec_library`、`specs check` 命令与保真分析脚本。
 - 删除 Trace Viewer 支持：证据下载不再为 trace.playwright.dev 发跨域头，工作台把 `.zip` 显示为下载链接。
-- 交互地图原来放在规范库目录下，改为入口 `atlas` 的必填 `path`（`<仓库别名>:<仓内目录>`，须是已登记仓库内的普通目录，不能是仓库根）。
+- 交互地图原来放在规范库目录下，改为入口 `atlas` 的必填 `path`（`<仓库别名>:<仓内目录>`，须是已登记仓库内的普通目录，不能是仓库根）。交互地图于 2026-12-07 整体删除，见 decisions/2026-12-07-board-shows-conclusions-and-human-work.md。
 - 以后某个产品要浏览器级回归，由产品仓库自己加 Playwright，届时再加回这一层。
 
-细则见 docs/reference.md 的“交互地图”与 regression-distill 技能的分层说明。
+细则见 regression-distill 技能的分层说明。
 
 ## 备选
 

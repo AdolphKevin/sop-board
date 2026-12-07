@@ -891,6 +891,21 @@ def rekey_local_state(connection, files, *, dry_run):
             changed['fixture_runs'] = changed.get('fixture_runs', 0) + 1
             if not dry_run:
                 connection.execute('UPDATE fixture_runs SET scenario=? WHERE id=?', (rewritten, row['id']))
+    # 运行目录里的本机进度（progress.json 与未确认的 progress.pending.json）按场景键记裁决与进行中的场景，同样改成编号；
+    # 不改的话，运行记录页把旧运行的场景数算成两倍，已裁决的也列成尚未裁决。
+    from .progress import FILE, PENDING, atomic_json
+    for row in connection.execute("SELECT dir FROM local_work WHERE kind='run'").fetchall():
+        for name in (FILE, PENDING):
+            path = Path(row['dir']) / name
+            try:
+                value = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            rewritten = bare_keys(value, files)
+            if rewritten != value:
+                changed['progress'] = changed.get('progress', 0) + 1
+                if not dry_run:
+                    atomic_json(path, rewritten)
     return changed
 
 

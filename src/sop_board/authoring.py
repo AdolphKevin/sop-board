@@ -135,7 +135,7 @@ def places(context, found):
 
 
 def work_dir(project, kind, work_id):
-    return project.data / {'merge': 'merges', 'author': 'authoring', 'draft': 'drafts', 'atlas': 'atlas'}[kind] / str(work_id)
+    return project.data / {'merge': 'merges', 'author': 'authoring', 'draft': 'drafts'}[kind] / str(work_id)
 
 
 def create_work(context, kind, *, session=None, scope=()):

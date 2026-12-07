@@ -26,7 +26,7 @@ VARIABLE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
 SHARED_FIELDS = {'host', 'port', 'dbname', 'user', 'password'}
 ADAPTER_FIELDS = {'env', 'worktree', 'cleanup', 'ports', 'port_step', 'ready_timeout', 'services', 'service_timeout'}
 SERVICE_NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}\Z')
-AGENT_KINDS = ('default', 'run', 'distill', 'merge', 'author', 'draft', 'atlas')
+AGENT_KINDS = ('default', 'run', 'distill', 'merge', 'author', 'draft')
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 
 
@@ -617,7 +617,7 @@ class Project:
                 scenario_repo, scenario_path = alias, Path(relative)
         snapshot_exclude = relative_paths(config.get('snapshot_exclude', {}), 'snapshot_exclude', repos, problem)
         raw_entries = config.get('entries', {})
-        problems.extend(validate_entries(raw_entries, repos))
+        problems.extend(validate_entries(raw_entries))
         entries = raw_entries if isinstance(raw_entries, dict) else {}
         if 'agents' in config:
             agents = validate_agents(config['agents'], problem)

@@ -1,6 +1,6 @@
 ---
 name: sop-board
-description: 只用于已接入 Flow Board 的产品仓库（含 worktree），或使用者明确要接入 Flow Board 时：经 sop-board CLI 写业务 SOP、生成与审阅验收场景、合并用例、执行与复测 Flow Board 场景（含缺陷修好后的重新执行）、安排分步实现的 Flow Board 验收、把通过的场景沉淀成测试并登记守护索引、接入共享库，以及草稿批注、向测试同学提问、交互地图、前置数据、待人处理、场景历史、处置、上线登记、别的分支在改的规则与场景，以及记录库升级。Use only in repositories connected to Flow Board, or to connect one—SOP authoring, scenario drafting and review, case merging, running and re-running Flow Board scenarios, distilling passed scenarios into indexed tests, joining the shared record database.
+description: 只用于已接入 Flow Board 的产品仓库（含 worktree），或使用者明确要接入 Flow Board 时：经 sop-board CLI 写业务 SOP、生成与审阅验收场景、合并用例、执行与复测 Flow Board 场景（含缺陷修好后的重新执行）、安排分步实现的 Flow Board 验收、把通过的场景沉淀成测试并登记守护索引、接入共享库，以及草稿批注、向测试同学提问、前置数据、待人处理、场景历史、处置、上线登记、别的分支在改的规则与场景，以及记录库升级。Use only in repositories connected to Flow Board, or to connect one—SOP authoring, scenario drafting and review, case merging, running and re-running Flow Board scenarios, distilling passed scenarios into indexed tests, joining the shared record database.
 ---
 
 # sop-board 会话入口
@@ -35,7 +35,6 @@ Agent 工作只有一条路径：在产品仓库的检出目录运行 `sop-board
 | 分支上线后登记上线、查看上线记录，只看本迭代的场景，补验上线遗留 | [references/release.md](references/release.md) |
 | 查看别的分支正在改哪些规则与场景，合并分支前核对两边都改过的口径 | [references/inflight.md](references/inflight.md) |
 | 沉淀回归测试、查看哪些场景已沉淀（守护索引） | [references/guard.md](references/guard.md) |
-| 梳理 Web 交互地图 | [references/atlas.md](references/atlas.md) |
 | 前置数据、身份计数、待人处理、检出与环境（服务状态）、导出报告 | [references/support.md](references/support.md) |
 | 告诉执行者怎样操作这个产品（登录方式、数据在哪看、已知噪声、可临时改的测试对象），处理执行会话提出或报告不符的备注，让执行者拿到测试数据现状（现状命令） | [references/support.md](references/support.md#产品备注) |
 | 接入共享库（新建或加入产品），验收别人机器上实现的功能，别的机器产出的证据，结论出自的分支与“其他机器上的情况” | [references/shared.md](references/shared.md) |

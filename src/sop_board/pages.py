@@ -12,8 +12,7 @@ from .status import LABELS, ORDER, SCOPES
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E"
         "%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
 NAV = (('', '工作台'), ('/sop', '业务 SOP'), ('/inbox', '收件箱与待答复'),
-       ('/runs', '运行记录'), ('/attention', '待人处理'), ('/notes', '产品备注'), ('/releases', '上线记录'), ('/report', '报告'),
-       ('/atlas', '交互地图'))
+       ('/runs', '运行记录'), ('/attention', '待人处理'), ('/notes', '产品备注'), ('/releases', '上线记录'), ('/report', '报告'))
 
 
 def layout(project, title, body, *, local, active='', page='', data=None, operator=None, wide=False, scripts=()):
@@ -31,6 +30,7 @@ def layout(project, title, body, *, local, active='', page='', data=None, operat
 <header class="top">
   <a class="brand" href="/p/{quote(project)}"><span class="logo" aria-hidden="true"></span>Flow Board</a>
   <span class="project">{escape(project)}</span>
+  <label id="version-switch" class="version-switch" hidden title="看哪个分支上的场景与业务 SOP"><span id="version-name" class="version-name"></span><select id="checkout" aria-label="看哪个分支"></select></label>
   <nav class="tabs">{links}</nav>
   <div class="top-right"><div id="signer" class="signer"></div><span class="scope {'local' if local else 'lan'}">{'本机' if local else '内网'}</span></div>
 </header>
@@ -54,13 +54,21 @@ def tree_page(kind, search, empty):
          aria-label="调整左栏宽度" title="拖动调整左栏宽度，双击恢复 360px"></div>
     <div class="sidebar-head">
       <div class="sidebar-top">
-        <label class="field compact"><span>检出</span><select id="checkout"></select></label>
+        <div id="scope-field" class="segmented" role="radiogroup" aria-label="查看范围" hidden
+             title="本迭代：上次上线以来新增或改过口径的场景；全部：加上已上线的"></div>
         <button type="button" class="icon-button" data-sidebar="hide" aria-controls="sidebar" title="隐藏左栏" aria-label="隐藏左栏">«</button>
       </div>
-      <label id="scope-field" class="field compact" hidden title="本迭代：上次上线以来新增或改过口径的场景；全部：加上已上线的；某次上线：现在的内容在那次上线记录里的场景"><span>范围</span><select id="scope"></select></label>
-      <label id="branch-field" class="field compact" hidden title="筛选后状态、计数与历史只用这个分支的结论"><span>分支</span><select id="branch"></select></label>
-      <label id="environment-field" class="field compact" hidden title="筛选后状态、计数与历史只用这个环境的结论"><span>环境</span><select id="environment"></select></label>
-      <input id="search" class="search" type="search" placeholder="{search}">
+      <div class="search-row">
+        <input id="search" class="search" type="search" placeholder="{search}">
+        <details id="more-filters" class="more-filters" hidden>
+          <summary title="只看出自某个分支或某个环境的结论">筛选</summary>
+          <div class="more-filters-pop">
+            <label id="branch-field" class="field compact" hidden title="筛选后状态、计数与历史只用这个分支的结论"><span>分支</span><select id="branch"></select></label>
+            <label id="environment-field" class="field compact" hidden title="筛选后状态、计数与历史只用这个环境的结论"><span>环境</span><select id="environment"></select></label>
+          </div>
+        </details>
+      </div>
+      <div id="active-filters" class="active-filters" hidden></div>
       <div id="filters" class="filters"></div>
       <div class="tree-tools"><button type="button" id="tree-all" class="tree-all" aria-controls="tree" disabled>全部展开</button></div>
     </div>
@@ -95,23 +103,27 @@ def sop(project, *, local, operator=None):
 
 
 def runs(project, *, local, operator=None):
+    """运行记录：每行一次执行，新到旧每页 20 条；点开一行再读各次会话、尚未裁决的场景、日志末尾与服务停启。"""
+    lead = '每行一次执行：看板启动的无头会话（连同它产生的运行），或会话自己准备的运行。点开一行看详情' + ('与会话日志。' if local else '。')
     body = f'''
 <section class="page">
-  {page_head('运行记录', '执行会话、复验与沉淀的运行；本机可查看无头会话日志。')}
-  <div class="toolbar"><label class="field compact"><span>检出</span><select id="checkout"></select></label></div>
-  <div class="card"><h2>无头会话启动</h2><div id="launches"></div></div>
-  <div class="card"><h2>运行</h2><div id="runs"></div></div>
+  {page_head('运行记录', lead)}
+  <div class="card flush"><div class="table-wrap"><table class="runs-table">
+    <thead><tr><th>编号</th><th>状态</th><th>类型</th><th>场景</th><th>结果</th><th>开始</th><th>发起人</th></tr></thead>
+    <tbody id="runs-body"></tbody></table></div>
+  <div class="pad"><button type="button" id="runs-more" hidden>加载更早的 20 条</button></div></div>
 </section>'''
     return layout(project, '运行记录', body, local=local, active='/runs', page='runs', operator=operator)
 
 
-def report(project, checkout, markdown, evidence, *, local, operator=None, file=None, active=None, branches=(), environments=(),
-           scope=None, releases=()):
+def report(project, checkout, markdown, keys, *, local, operator=None, file=None, active=None, branches=(), environments=(),
+           scope=None, releases=(), branch=None):
+    """报告预览：把 Markdown 正文渲染成页面，场景编号链接回工作台的场景详情（证据在那里看）。"""
+    import re
     from urllib.parse import urlencode
+    from .sop_markdown import render
     active = dict(active or {}, **({'scope': scope} if scope else {}))
-    links = ''.join(f'<li><a href="/evidence/{sha}/{quote(path.split("-", 1)[1])}">{escape(path)}</a></li>'
-                    for path, sha in evidence)
-    zip_hint = '<span class="muted">证据 zip 用命令导出：sop-board report --zip</span>' if local else ''
+    zip_hint = '<span class="muted">证据原文用命令导出：sop-board report --zip</span>' if local else ''
     query = dict(checkout=checkout, **({'file': file} if file else {}), **active)
 
     def select(field, label, everything, names):
@@ -132,12 +144,21 @@ def report(project, checkout, markdown, evidence, *, local, operator=None, file=
                   f'{options}</select></label> ')
     picker = (f'<form method="get" class="inline">{hidden}{scopes}{select("branch", "分支", "全部分支", branches)} '
               f'{select("environment", "环境", "全部环境", environments)}</form>')
+    html, _ = render(markdown, 'report')
+    board = f'/p/{quote(project)}?checkout={quote(checkout)}#'
+
+    def link(match):
+        text = match[2]
+        from html import unescape
+        if unescape(text) not in keys:
+            return match[0]
+        return f'<{match[1]}><a href="{escape(board + quote(unescape(text), safe=""))}">{text}</a></{match[1]}>'
+    html = re.sub(r'<(strong)>([^<]+)</\1>', link, html)
     body = f'''
 <section class="page">
-  {page_head('报告', f'检出 {escape(checkout)} 的场景状态、证据、独立性与人工复测。')}
+  {page_head('报告', f'分支 {escape(branch or checkout)} 上要关注的结论；全部场景在工作台看。点场景编号到工作台看详情与证据。')}
   <div class="toolbar"><a class="button primary" href="?{escape(urlencode(dict(query, download=1)))}">下载 Markdown</a>{picker}{zip_hint}</div>
-  <div class="card"><pre class="report">{escape(markdown)}</pre></div>
-  <div class="card"><h2>所引证据</h2><ul class="links">{links or '<li class="muted">无</li>'}</ul></div>
+  <div class="markdown report-view">{html}</div>
 </section>'''
     return layout(project, '报告', body, local=local, active='/report', page='report', operator=operator)
 
@@ -156,32 +177,69 @@ def notes_hint(project, waiting):
             f'<a href="/p/{quote(project)}/notes">去备注页处理</a></p>')
 
 
-def attention(project, checkout, items, *, local, operator=None, notes=None):
+def attention_table(project, checkout, items, *, local, empty, branches=None):
+    """待人处理表：编号、种类、内容（卡住的场景链接回详情，标出疑似缺陷）、登记人与时间；本机每行可勾选。
+    branches 是本机各检出名 → 分支，用来写别处卡住的条目卡在哪个分支。"""
     board = f'/p/{quote(project)}?checkout={quote(checkout)}'
+    branches = branches or {}
     rows = []
     for item in items:
         hold = item['hold']
-        scenes = '、'.join(escape(key) for key in item['scenarios'])
-        details = ''
+        marks = []
         if hold:
             key = item['scenarios'][0]
-            scenes = f'<a href="{escape(board)}#{quote(key, safe="")}">{escape(key)}</a>'
-            applicable = '当前场景卡住' if item['active'] else '不适用于当前检出或场景内容'
-            suspect = '<span class="chip">疑似缺陷</span>' if hold['suspect_defect'] else ''
-            details = f'<div>{escape(hold["cause"])} · {applicable} {suspect}</div>'
-        rows.append(f'<tr id="attention-{item["id"]}"><td class="mono">#{item["id"]}</td><td><span class="chip">{escape(item["kind"])}</span></td>'
-                    f'<td>{escape(item["text"])}{details}</td><td class="mono">{scenes}</td>'
-                    f'<td>{escape(item["created_by"])}</td><td>{escape(item.get("machine") or "")}'
-                    f'{escape(" · 检出 " + item["checkout"]) if item.get("checkout") else ""}</td></tr>')
-    hint = '处理后运行 sop-board attention resolve &lt;编号&gt;，场景绑定项须加 --note &lt;说明&gt;。' if local else '需要开发者处理的事项。'
+            marks.append(f'<a class="mono" href="{escape(board)}#{quote(key, safe="")}">{escape(key)}</a>')
+            if not item['active']:
+                where = (f'分支 {branches.get(item["checkout"]) or item["checkout"]}' if item['here']
+                         else f'{item["machine"]} 的机器上')
+                marks.append(f'<span class="muted">卡在{escape(where)}</span>')
+            if hold['suspect_defect']:
+                marks.append('<span class="chip">疑似缺陷</span>')
+        elif item['scenarios']:
+            marks.append('<span class="mono">' + '、'.join(escape(key) for key in item['scenarios']) + '</span>')
+        pick = (f'<td class="pick"><input type="checkbox" name="attention" value="{item["id"]}" data-hold="{1 if hold else 0}" '
+                f'aria-label="选中 #{item["id"]}"></td>' if local else '')
+        marked = f'<div class="attention-marks">{" ".join(marks)}</div>' if marks else ''
+        rows.append(f'<tr id="attention-{item["id"]}">{pick}<td class="mono nowrap">#{item["id"]}</td>'
+                    f'<td class="nowrap"><span class="chip">{escape(item["kind"])}</span></td>'
+                    f'<td class="grow"><div class="clamp">{escape(item["text"])}</div>{marked}</td>'
+                    f'<td class="nowrap muted small">{escape(item["created_by"])}<br>{escape(item["created_at"][:16])}</td></tr>')
+    head = '<th class="pick"><input type="checkbox" data-pick-all aria-label="全选"></th>' if local else ''
+    if not rows:
+        rows.append(f'<tr><td colspan="{5 if local else 4}" class="muted center">{empty}</td></tr>')
+    return (f'<div class="table-wrap"><table class="attention-table"><thead><tr>{head}<th>编号</th><th>种类</th><th>内容</th><th>登记</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>')
+
+
+def attention(project, checkout, items, *, local, operator=None, notes=None, branch=None, branches=None):
+    """要人做的事在前：不绑定场景的事项与在所看分支上卡住的场景；别的分支或机器上卡住的折叠在后面。"""
+    now = [item for item in items if not item['hold'] or item['active']]
+    elsewhere = [item for item in items if item['hold'] and not item['active']]
+    lead = ('AI 自己做不了、要人来做的事。同一原因反复受阻的场景会卡住，不再自动执行，处理后才重新进入自动执行；'
+            '场景这一版后来有了通过或失败的结论、或场景内容改了，看板自动关闭对应条目。')
+    if local:
+        actions = '''<form id="attention-resolve" class="attention-resolve" hidden>
+    <label class="field"><span>怎么处理的</span><textarea name="note" rows="2" maxlength="2000"
+      placeholder="卡住的场景必填：下一次执行会带上这段说明"></textarea></label>
+    <div class="form-actions"><button class="primary" type="submit">把选中的 <span data-picked>0</span> 条标为已处理</button>
+    <span class="message" role="status"></span></div></form>'''
+    else:
+        actions = '<p class="muted">处理在本机看板或用 sop-board attention resolve &lt;编号&gt; 进行。</p>'
+    folded = ''
+    if elsewhere:
+        folded = (f'<details class="card flush folded"><summary class="pad">别的分支或机器上卡住的场景（{len(elsewhere)}）</summary>'
+                  f'{attention_table(project, checkout, elsewhere, local=local, empty="", branches=branches)}</details>')
     body = f'''
 <section class="page">
-  {page_head('待人处理', f'本产品各台机器登记的待人处理，每条写明产出机器。{hint}')}
+  {page_head('待人处理', lead)}
   {notes_hint(project, notes) if notes else ''}
-  <div class="card flush"><table><thead><tr><th>编号</th><th>种类</th><th>内容</th><th>场景</th><th>登记人</th><th>产出机器</th></tr></thead>
-  <tbody>{''.join(rows) or '<tr><td colspan=6 class="muted center">没有待处理事项</td></tr>'}</tbody></table></div>
+  <div class="card flush"><h2 class="pad">要人处理的（{len(now)}）<span class="muted small">　分支 {escape(branch or checkout)}</span></h2>
+  {attention_table(project, checkout, now, local=local, empty="没有要人处理的事")}
+  {f'<div class="pad">{actions}</div>' if now or elsewhere else ''}</div>
+  {folded}
 </section>'''
-    return layout(project, '待人处理', body, local=local, active='/attention', page='attention', operator=operator)
+    return layout(project, '待人处理', body, local=local, active='/attention', page='attention', operator=operator,
+                  data=dict(checkout=checkout))
 
 
 RELEASE_TODAY = {'same': '内容未变', 'changed': '之后改过', 'removed': '已不在场景目录'}
@@ -189,7 +247,7 @@ DISPOSITION_LABELS = {'human': '由人验收', 'shelved': '搁置'}
 
 
 def release_card(project, checkout, item, *, local):
-    """一次上线：名称、时间、登记人、分支与说明；上线时各状态的条数；这些场景与现在检出的差别；本机带删除。"""
+    """一次上线：名称、时间、登记人、分支与说明；上线时各状态的条数；这些场景与现在场景的差别；本机带删除。"""
     detail = item['detail']
     marks = [f'<span class="chip">{escape(item["at"])}</span>', f'<span class="chip">登记人 {escape(item["by"])}</span>']
     if item['branch']:
@@ -212,7 +270,7 @@ def release_card(project, checkout, item, *, local):
             f'{note}'
             f'<p>上线时 {detail["total"]} 条已确认场景（{states or "无"}），SOP 规则 {detail["rules"]} 条'
             f'{f"；该分支上的处置：{disposed}" if disposed else ""}。{without}</p>'
-            f'<p class="muted">现在这个检出里：{today or "无"}。<a href="{escape(link)}">在工作台看这次上线的场景</a></p>{remove}</article>')
+            f'<p class="muted">现在的场景里：{today or "无"}。<a href="{escape(link)}">在工作台看这次上线的场景</a></p>{remove}</article>')
 
 
 def releases(project, checkout, items, *, branch, local, operator=None):
@@ -221,7 +279,7 @@ def releases(project, checkout, items, *, branch, local, operator=None):
     form = ''
     if local:
         form = f'''<div class="card"><h2>登记上线</h2>
-  <p class="muted">登记的是检出 {escape(checkout)} 现在的场景目录：先切到上线的那份代码（通常是合并后的主分支）再登记。草稿不进上线记录。</p>
+  <p class="muted">登记的是分支 {escape(branch or checkout)} 现在的场景：先切到上线的那份代码（通常是合并后的主分支）再登记。草稿不进上线记录。</p>
   <form id="release-add" class="stack" data-checkout="{escape(checkout)}">
     <label class="field"><span>名称</span><input name="name" required maxlength="80" placeholder="需求名或版本号，一个产品里不重复"></label>
     <label class="field"><span>上线的分支</span><input name="branch" maxlength="200" value="{escape(branch or '')}" placeholder="记下这个分支上的处置；分支已删除也可以填"></label>
@@ -251,7 +309,7 @@ def note_card(item, *, local, days):
     where = NOTE_SCOPES[item['scope']] + (f" {item['target']}" if item['target'] else '')
     marks = [f'<span class="chip">{escape(where)}</span>']
     if item['disputes']:
-        marks.append('<span class="pill fail">已报告不符，待人更新</span>')
+        marks.append('<span class="pill fail" title="执行会话照着这条备注操作时发现与真实页面不符；确认原文仍对、按实际改写，或删除">执行时发现与实际不符，请确认或改写</span>')
     if not item['confirmed_by']:
         marks.append(f'<span class="pill warn">未经人确认 · 下发到 {local_date(item["until"])}</span>' if item['delivered']
                      else f'<span class="pill not-run">未经人确认 · 超过 {days} 天，已停止下发</span>')
@@ -361,26 +419,3 @@ def inbox(project, items, questions, *, local, operator=None):
 </section>'''
     return layout(project, '收件箱与待答复', body, local=local, active='/inbox', page='inbox', operator=operator)
 
-
-def atlas(project, checkout, entries, *, local, operator=None):
-    blocks = []
-    for item in entries:
-        if item.get('problem'):
-            blocks.append(f'<article class="card"><h2>{escape(item["entry"])}</h2><p class="finding">{escape(item["problem"])}</p></article>')
-            continue
-        if not item['exists']:
-            blocks.append(f'<article class="card"><h2>{escape(item["entry"])}</h2><p class="muted">还没有交互地图</p></article>')
-            continue
-        stale = {s['page']: s['files'] for s in item['stale'] or []}
-        rows = []
-        for page in item['document']['pages']:
-            controls = '、'.join(escape(next((t['text'] for t in c['name']), c['id'])) for c in page.get('controls', [])[:12])
-            mark = f' <span class="pill warn">已过期：{escape("、".join(stale[page["id"]]))}</span>' if page['id'] in stale else ''
-            title = ' / '.join(t['text'] for t in page.get('title', [])) or page['id']
-            rows.append(f'<tr><td class="mono">{escape(page["id"])}</td><td>{escape(title)}{mark}</td>'
-                        f'<td class="mono">{escape(page.get("route") or "")}</td><td>{controls}</td></tr>')
-        blocks.append(f'<article class="card flush"><h2 class="pad">{escape(item["entry"])}</h2><table><thead><tr><th>页面</th><th>标题</th><th>路由</th><th>控件</th></tr></thead>'
-                      f'<tbody>{"".join(rows)}</tbody></table></article>')
-    body = f'''<section class="page">{page_head('交互地图', '地图只说明怎么操作，不提供预期。')}
-{"".join(blocks) or '<div class="card"><p class="muted">没有声明 atlas 的 Web 入口</p></div>'}</section>'''
-    return layout(project, '交互地图', body, local=local, active='/atlas', page='atlas', operator=operator)

@@ -41,7 +41,7 @@ GROUPS = {
     '沉淀': {'distill': '把独立通过的场景沉淀为测试，登记进守护索引'},
     '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'merge': '合并用例到场景文件', 'ask': '向测试同学提问',
              'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '查看草稿、处理批注、同意与确认'},
-    '其他': {'atlas': '交互地图', 'fixtures': '前置数据配方与测试数据现状', 'identity': '身份使用计数',
+    '其他': {'fixtures': '前置数据配方与测试数据现状', 'identity': '身份使用计数',
              'attention': '待人处理', 'note': '产品备注', 'change': '运行中的临时改动', 'report': '导出报告与证据'},
 }
 
@@ -99,6 +99,10 @@ def scene_board(context, active=None, scope=None):
     project, checkout = context.project, context.checkout
     directory = checkout.scenarios_dir(project)
     found = scenarios.scan(directory, set(project.entries)) if directory else dict(files={}, scenarios={})
+    # 已经不用人处理的卡住项先自动关闭（场景这一版有了结论、或本检出的场景内容改了），再推导状态。
+    from . import ledger
+    ledger.close_moot_holds(context.store, checkout.name,
+                            found['scenarios'] if directory and not scenarios.invalid_files(found) else None)
     view = status.viewer(context)
     index, problem = guards.read(context) if directory else ({}, None)
     with context.store.records() as db:
@@ -1051,19 +1055,6 @@ def cmd_draft(args):
     return 0
 
 
-def cmd_atlas(args):
-    from . import atlas
-    context = load(args)
-    if args.action == 'prepare':
-        emit(atlas.prepare(context, args.entry, mode=args.mode))
-    elif args.action == 'submit':
-        emit(atlas.submit(context, args.entry, work_id=args.work))
-    else:
-        entries = [args.entry] if args.entry else list(atlas.web_entries(context.project))
-        emit(dict(ok=True, atlas={entry: atlas.stale(context, entry) for entry in entries}))
-    return 0
-
-
 def cmd_fixtures(args):
     from . import ledger, progress, runs
     context = load(args)
@@ -1452,13 +1443,6 @@ def parser():
     p.add_argument('--reject', action='store_true', help='resolve：不采纳')
     p.add_argument('--note')
     p.set_defaults(handler=cmd_draft)
-
-    p = common(sub.add_parser('atlas'))
-    p.add_argument('action', choices=('prepare', 'submit', 'stale'))
-    p.add_argument('--entry', help='Web 入口名称')
-    p.add_argument('--mode', choices=('full', 'stale'), default='full')
-    p.add_argument('--work', type=int)
-    p.set_defaults(handler=cmd_atlas)
 
     p = common(sub.add_parser('fixtures'))
     p.add_argument('action', choices=('run', 'exec', 'state'),

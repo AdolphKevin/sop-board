@@ -567,20 +567,12 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
                       for name, entry in entries.items() if web_entry(entry)}
         (directory / 'identities.json').write_text(dumps(dict(entries=identities)), encoding='utf-8')
         env_lines['SOP_BOARD_IDENTITIES'] = str(directory / 'identities.json')
-        maps = atlas_excerpt(context, entries)
-        if maps:
-            (directory / 'atlas.json').write_text(dumps(dict(entries=maps)), encoding='utf-8')
-            env_lines['SOP_BOARD_ATLAS'] = str(directory / 'atlas.json')
     env_lines.update(SOP_BOARD_RUN=str(work_id), SOP_BOARD_CHECKOUT=checkout.name, SOP_BOARD_ENVIRONMENT=environment.get('name') or '')
     # 每个值按 shell 单引号规则引用：地址或环境名里有 shell 字符时，set -a; . ./run.env 照原文取回。
     (directory / 'run.env').write_text(''.join(f"{name}={shlex.quote(str(value))}\n" for name, value in sorted(env_lines.items())),
                                        encoding='utf-8')
     write_brief(directory, work_id, scope, entries, browser_problems, project.fixtures is not None, environment, invalid_files,
                 selected_dispositions, held, resolved, skipped, project.scenario_timeout)
-    if (directory / 'atlas.json').exists():
-        with (directory / 'brief.md').open('a', encoding='utf-8') as brief:
-            brief.write('\n## 交互地图\n\n- atlas.json 是仓库中的交互地图（SOP_BOARD_ATLAS）：按其中的页面、控件与定位方式经 browser do 操作；'
-                        'stale 列出的页面已过期，以实际页面为准。地图不提供预期。找不到时只读探测，并在结果 note 写明地图缺口。\n')
     from . import definitions, notes
     try:
         # 本机的产品级定义随准备发布到共享副本，供新成员加入时预填；失败不影响这次准备。
@@ -606,24 +598,6 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
     (directory / 'prompt.md').write_text(prompt, encoding='utf-8')
     from .redaction import clean_task_output
     clean_task_output(directory, ())
-
-
-def atlas_excerpt(context, entries):
-    """本轮 Web 入口在仓库中的交互地图（含过期页面），供执行者经 browser do 按页面与控件操作。"""
-    from . import atlas
-    result = []
-    for name, entry in entries.items():
-        if not (web_entry(entry) and isinstance(entry.get('atlas'), dict) and entry['atlas'].get('path')):
-            continue
-        target, _ = atlas.paths(context.project, context.checkout, name)
-        if not target.is_file():
-            continue
-        document = json.loads(target.read_text(encoding='utf-8'))
-        stale = atlas.stale(context, name) or []
-        result.append(dict(entry=name, pages=document['pages'],
-                           index=[dict(id=page['id'], title=page['title']) for page in document['pages']],
-                           stale=stale))
-    return result
 
 
 # ---- 提交 ----

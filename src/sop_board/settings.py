@@ -82,7 +82,7 @@ def locked(items):
                 return checkout + f" 的身份 {item['identity']} 的浏览器正在使用"
             if item['kind'] == 'launch':
                 return f"启动 #{item['id']}（{item['work_kind']}）正在运行（{checkout}）"
-            label = {'run': '运行', 'distill': '沉淀', 'merge': '合并', 'author': '编写', 'draft': '草稿', 'atlas': '交互地图'}.get(item['work_kind'], '工作')
+            label = {'run': '运行', 'distill': '沉淀', 'merge': '合并', 'author': '编写', 'draft': '草稿'}.get(item['work_kind'], '工作')
             return f"{label} #{item['id']}（{item['work_kind']}）已准备，还没提交或放弃（{checkout}）"
         raise APIError(409, 'settings-locked', [dict(field='occupants', problem=describe(item)) for item in items], occupants=items)
 

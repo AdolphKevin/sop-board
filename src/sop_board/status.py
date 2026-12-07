@@ -190,8 +190,10 @@ class Book:
                 for item in self.holds.get((key, fingerprint), []) if item['resolved_at'] is None]
 
     def resolved_holds(self, key, fingerprint):
+        """人解决的卡住项（每个类别最近一条），下一次执行带上解决说明；看板自动关闭的不算。"""
         latest = {}
-        items = (item for item in self.holds.get((key, fingerprint), []) if item['resolved_at'] is not None)
+        items = (item for item in self.holds.get((key, fingerprint), [])
+                 if item['resolved_at'] is not None and not item['hold'].get('auto'))
         for item in sorted(items, key=lambda item: item['hold']['resolved_seq']):
             latest[item['hold']['cause']] = item
         return latest

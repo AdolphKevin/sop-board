@@ -23,11 +23,10 @@ entries:
     # 每个身份是 ego 里一份资料上的任务空间；资料由人在 ego 窗口里建立，名称照此填写。
     identities: [{id: merchant, label: 商家, profile: sop-demo-merchant, limits: {logins_per_day: 2, codes_per_day: 2}},
                  {id: merchant2, label: 第二个商家账号, profile: sop-demo-merchant2, limits: {logins_per_day: 2, codes_per_day: 2}}]
-    atlas: {repos: [app], languages: [zh], path: app:atlas}
 # 环境：“本机”由看板按检出拉起（adapter）；test 是测试者在终端启动的演示测试环境，看板只用它的入口地址、不启停它。
 environments:
   本机:
-    about: 看板按检出拉起的演示商城
+    about: 看板在本机启动的演示商城
     adapter:
       env: [python3, env.py]
       ports: [28080]
@@ -38,7 +37,7 @@ environments:
   test:
     about: 演示测试环境：测试者用 test_env.py 在终端启动，商城 28480，已修好预埋缺陷
     addresses: {APP_URL: "http://127.0.0.1:28480", WEB_URL: "http://127.0.0.1:28480"}
-snapshot_exclude: {app: [docs/, tests/, atlas/]}
+snapshot_exclude: {app: [docs/, tests/]}
 agents: {default: {runner: claude}}
 fixtures:
   environment: 演示 SQLite（每个检出一份，位于数据目录 env/<检出>/shop.sqlite3）

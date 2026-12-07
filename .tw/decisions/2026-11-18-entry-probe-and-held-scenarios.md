@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/probes.py", "self:src/sop_board/gate.py", "self:src/
 source: ["self:docs/reference.md", "使用者决定（2026-11-18，原已定决策 30 第二段 A）"]
 status: "accepted"
 tags: ["已定决策 30", "决策 30", "入口探测", "probe", "entry-unhealthy", "env probe", "原因类别", "cause", "suspect_defect", "疑似缺陷", "卡住", "held", "再选", "盲选", "连续三次", "待人处理", "格式 9"]
-related: ["decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2026-11-18-verdict-registration-and-resume.md", "decisions/2026-11-14-unattended-hardening.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "rules/not-executed-vs-blocked.md"]
+related: ["decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2026-11-18-verdict-registration-and-resume.md", "decisions/2026-11-14-unattended-hardening.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "rules/not-executed-vs-blocked.md", "rules/held-attention-closes-when-moot.md"]
 ---
 # 入口探测先排除不健康的入口，卡住的场景转待人处理、不再自动选取
 
@@ -17,7 +17,7 @@ related: ["decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2
 - **卡住的场景不再盲选**：前置数据、场景本身、入口能力、等人处理四类在提交时自动生成一条待人处理，带场景键与当时的指纹，同一场景同一类别只留一条。条目解决之前，自动范围（`--scope pending|all`）不选这条场景；条目解决（写明怎么处理的）或场景内容变了才再选，解决说明进入之后同指纹的运行材料。环境与外部依赖两类会自己恢复，先自动重试，同一内容连续三次仍没有结论才转待人处理，准备时被探测排除也算一次。点名的场景键照常执行并提示。
 - **卡住不改变状态与计数**：`status --json` 另列卡住的场景，疑似缺陷排最前，由使用者分拣是登记失败还是继续等前置。待人处理与结果在同一个业务事务里登记。
 
-连续计数与条目规则见 docs/reference.md 的“准备”“待人处理”。
+连续计数与条目规则见 docs/reference.md 的“准备”“待人处理”。2026-12-07 起，同一内容后来有了通过或失败的结论、或本机本检出的场景内容改了的卡住项由看板自动关闭，本机看板也能标为已处理，见 rules/held-attention-closes-when-moot.md。
 
 ## 备选
 

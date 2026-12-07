@@ -141,6 +141,14 @@ def add(context, name, *, note=None, human_accepted=False, branch=None):
                 drafts=sorted(key for key, scene in found['scenarios'].items() if scene['status'] == 'draft'))
 
 
+def left_behind(db, release):
+    """一次上线时没有通过的场景：上线记录里保存的编号、所在文件、标题、当时的状态与处置，按编号排序。
+    取自登记时的快照，之后的结果、改动与处置都不影响。"""
+    return [dict(row, disposition=json.loads(row['disposition']) if row['disposition'] else None) for row in db.all(
+        "SELECT scenario, file, title, state, disposition FROM release_scenes WHERE release=? AND state <> 'pass' ORDER BY scenario",
+        (release,))]
+
+
 def _require(db, product, release):
     row = db.one('SELECT * FROM releases WHERE product=? AND id=?', (product, release))
     if row is None:

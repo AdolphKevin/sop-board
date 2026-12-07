@@ -15,7 +15,7 @@ related: ["decisions/2026-11-10-v10-rewrite.md", "decisions/2026-11-12-distill-o
 - **现行场景集**：`docs/sop/` 按能力分文件，只写端到端业务流程，正反向都有，目标约 60 条。新需求直接改受影响的现行文件，被取代的场景直接删除，历史在 Git。
 - **本仓先验收再写测试**：开发期间不写测试；现行场景集经独立真实入口验收通过后，按 regression-distill 沉淀为根目录 `tests/` 下的 pytest，索引写在 `docs/sop/regression.yaml`。演示项目 `examples/demo-shop/` 入仓，验收前一条命令生成。
 - **沉淀时机**：状态为通过、已有经真实入口的 Agent 独立通过、索引里没有当前指纹条目的场景显示“待沉淀”，由人在会话里或点看板“沉淀”按钮触发。沉淀出的是项目自己的测试，由项目 CI 运行；看板只在 `regression.yaml` 里记索引（decisions/2026-11-12-distill-only-when-passing.md）。
-- **保留**：用例上传与合并（会话直接编辑仓库里的用例与场景文件，疑问在对话里问或用 `ask` 挂到看板）、SOP 编写与草稿、交互地图（入口 `atlas.path` 指定的目录）、数据配方与身份。会话可用 `inbox add` 上传用例或 SOP。
+- **保留**：用例上传与合并（会话直接编辑仓库里的用例与场景文件，疑问在对话里问或用 `ask` 挂到看板）、SOP 编写与草稿、交互地图（入口 `atlas.path` 指定的目录；2026-12-07 删除，见 decisions/2026-12-07-board-shows-conclusions-and-human-work.md）、数据配方与身份。会话可用 `inbox add` 上传用例或 SOP。
 - **删除**：问题台账与决定记录（问题即失败场景加缺陷链接，决定写进仓库知识或场景来源）、旧方案与设计文档、执行计划与连续运行、只读巡检 patrol、Jira 联动。
 
 ## 备选

@@ -101,7 +101,7 @@ def board(app, request):
                   inflight=inflight_view(derived['inflight'].summary()),
                   guard_index=guard_index_view(derived['guard_index'], local=request.local),
                   product=dict(name=store.product_name(), shared=bool(store.shared)),
-                  checkouts=[dict(name=c.name, kind=c.kind) for c in app.checkouts()],
+                  checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()],
                   labels=status.LABELS, counts=counts, total=derived['total'], files=files, items=items, held=derived['held'],
                   stats=dict(agent_confirm_rate=stats['agent_confirm_rate'], agent_review_coverage=stats['agent_review_coverage']),
                   configured=app.project.configured, problems=public_problems(app.project.problems, local=request.local))
@@ -357,42 +357,120 @@ def disposition_clear_api(app, request):
     return json_response(dispositions.change(context, request.json_field('keys'), clear=True))
 
 
+RUNS_PAGE = 20
+
+
+def run_detail(app, db, row, *, local):
+    """一次运行或沉淀的详情：范围、进度（已裁决、进行中、尚未裁决）、登记与未执行；本机另有会话、操作者与服务停启。"""
+    from . import progress
+    item = dict(id=row['id'], kind=row['kind'], status=row['status'], launch=row['launch'],
+                started_at=local_time(row['created_at']), ended_at=local_time(row['ended_at']) if row['ended_at'] else None,
+                scope=[s['scenario'] for s in json.loads(row['scope'])])
+    summary = json.loads(row['result']) if row['result'] else {}
+    if row['kind'] == 'run':
+        item['environment'] = summary.get('environment')
+        work = dict(row)
+        data = progress.observe(app.store, work)
+        item.update(progress.view(work, local=local, data=data), unadjudicated=progress.unadjudicated(work, data))
+        for entry in item['progress']['in_progress']:
+            entry['started_at'] = local_time(entry['started_at'])
+    item['recorded'] = len(summary.get('recorded', []))
+    item['voided'] = summary.get('voided', [])
+    item['not_executed'] = [n['scenario'] for n in summary.get('not_executed', [])]
+    if local:
+        item.update(session=row['session'], operator=row['operator'])
+        item['service_events'] = [dict(service=e['service'], action=e['action'], ok=bool(e['ok']), operator=e['operator'],
+                                       at=local_time(e['at']), note=e['note'], scenarios=json.loads(e['scenarios']))
+                                  for e in db.execute('SELECT * FROM service_events WHERE work=? ORDER BY id', (row['id'],))]
+    return item
+
+
+def launch_detail(app, db, row, *, local):
+    """一次无头会话启动的详情：启动状态、各次会话（时间按本机时区）、问题与日志末尾，加上它产生的每个运行的详情。"""
+    from .launcher import state
+    item, runs = state(db, row, local=local, store=app.store)
+    for key in ('started_at', 'ended_at'):
+        if item.get(key):
+            item[key] = local_time(item[key])
+    for attempt in item.get('attempts', []):
+        for key in ('started_at', 'ended_at', 'retry_at'):
+            if attempt.get(key):
+                attempt[key] = local_time(attempt[key])
+    item['runs'] = [run_detail(app, db, run, local=local) for run in runs]
+    return item
+
+
+def run_counts(runs):
+    """各运行的裁决计数之和，列表上一行写得下的结果。"""
+    total = dict(adjudicated=0, total=0, in_progress=0, unadjudicated=0, recorded=0, not_executed=0, voided=0)
+    counts = {}
+    for run in runs:
+        for state, number in (run.get('progress') or {}).get('counts', {}).items():
+            counts[state] = counts.get(state, 0) + number
+        total['adjudicated'] += (run.get('progress') or {}).get('adjudicated', 0)
+        total['total'] += (run.get('progress') or {}).get('total', 0)
+        total['in_progress'] += len((run.get('progress') or {}).get('in_progress', []))
+        total['unadjudicated'] += len(run.get('unadjudicated') or [])
+        total['recorded'] += run['recorded']
+        total['not_executed'] += len(run['not_executed'])
+        total['voided'] += len(run['voided'])
+    return dict(total, counts=counts)
+
+
 @route('GET', '/api/runs', 'lan')
 def runs_api(app, request):
-    from . import progress
-    from .launcher import state
+    """运行记录：每行一次执行（一次无头会话启动连同它产生的运行，或会话自己准备的一次运行），新到旧每页 20 条。
+    before 是上一页最后一行的开始时间；还有更早的记录时返回 next。各次会话、日志、尚未裁决的场景与服务停启经 /api/runs/detail 取。"""
     context = context_for(app, request.query.get('checkout'))
+    before = request.query.get('before') or None
+    clause = ' AND {column} < ?' if before else ''
+    sql = ("SELECT 'launch' AS type, id, started_at AS at FROM launches WHERE checkout=?" + clause.format(column='started_at')
+           + " UNION ALL SELECT 'run' AS type, id, created_at AS at FROM local_work WHERE checkout=? AND kind IN ('run', 'distill') "
+           "AND launch IS NULL" + clause.format(column='created_at') + ' ORDER BY at DESC, id DESC LIMIT ?')
+    params = (context.checkout.id, *([before] if before else []), context.checkout.id, *([before] if before else []), RUNS_PAGE + 1)
+    items = []
     with app.store.local() as db:
-        launches = [state(db, row, local=request.local, store=app.store)[0]
-                    for row in db.execute('SELECT * FROM launches WHERE checkout=? ORDER BY id DESC LIMIT 50', (context.checkout.id,))]
-        works = []
-        rows = [dict(row) for row in db.execute(
-            "SELECT * FROM local_work WHERE checkout=? AND kind IN ('run','distill') ORDER BY id DESC LIMIT 50", (context.checkout.id,))]
-        for row in rows:
-            item = dict(id=row['id'], kind=row['kind'], status=row['status'], launch=row['launch'],
-                        created_at=local_time(row['created_at']), ended_at=local_time(row['ended_at']) if row['ended_at'] else None,
-                        scope=[s['scenario'] for s in json.loads(row['scope'])])
-            summary = json.loads(row['result']) if row['result'] else {}
-            if row['kind'] == 'run':
-                item['environment'] = summary.get('environment')
-                work = dict(row)
-                data = progress.observe(app.store, work)
-                item.update(progress.view(work, local=request.local, data=data),
-                            unadjudicated=progress.unadjudicated(work, data))
-            item['recorded'] = len(summary.get('recorded', []))
-            item['voided'] = summary.get('voided', [])
-            item['not_executed'] = [n['scenario'] for n in summary.get('not_executed', [])]
-            if request.local:
-                item.update(session=row['session'], operator=row['operator'], dir=row['dir'])
-                item['service_events'] = [dict(service=e['service'], action=e['action'], ok=bool(e['ok']), operator=e['operator'],
-                                               at=local_time(e['at']), note=e['note'], scenarios=json.loads(e['scenarios']))
-                                          for e in db.execute('SELECT * FROM service_events WHERE work=? ORDER BY id', (row['id'],))]
-            works.append(item)
-    for launch in launches:
-        for key in ('started_at', 'ended_at'):
-            if launch.get(key):
-                launch[key] = local_time(launch[key])
-    return json_response(dict(ok=True, local=request.local, checkout=context.checkout.name, launches=launches, runs=works))
+        rows = [dict(row) for row in db.execute(sql, params)]
+        for entry in rows[:RUNS_PAGE]:
+            if entry['type'] == 'launch':
+                row = db.execute('SELECT * FROM launches WHERE id=?', (entry['id'],)).fetchone()
+                detail = launch_detail(app, db, row, local=request.local)
+                item = dict(type='launch', id=detail['id'], kind=detail['kind'], agent=detail['agent'], environment=detail.get('environment'),
+                            status=detail['status'], exit_code=detail.get('exit_code'), unsubmitted=bool(detail.get('unsubmitted')),
+                            problem=detail.get('problem'), started_at=detail['started_at'], ended_at=detail.get('ended_at'),
+                            requested_by=detail['requested_by'], scenarios=len(detail['scope']),
+                            sessions=len(detail.get('attempts') or []), runs=[dict(id=r['id'], status=r['status']) for r in detail['runs']],
+                            **run_counts(detail['runs']))
+            else:
+                row = db.execute('SELECT * FROM local_work WHERE id=?', (entry['id'],)).fetchone()
+                detail = run_detail(app, db, dict(row), local=request.local)
+                item = dict(type='run', id=detail['id'], kind=detail['kind'], environment=detail.get('environment'), status=detail['status'],
+                            started_at=detail['started_at'], ended_at=detail['ended_at'], scenarios=len(detail['scope']),
+                            requested_by=detail.get('operator'), **run_counts([detail]))
+            item['at'] = entry['at']
+            items.append(item)
+    return json_response(dict(ok=True, local=request.local, checkout=context.checkout.name,
+                              checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()],
+                              items=items, next=rows[RUNS_PAGE - 1]['at'] if len(rows) > RUNS_PAGE else None))
+
+
+@route('GET', '/api/runs/detail', 'lan')
+def runs_detail_api(app, request):
+    """运行记录一行点开时的详情：type=launch 是一次无头会话启动（连同它的运行），type=run 是会话自己准备的运行。"""
+    number = request.query.get('id', '')
+    kind = request.query.get('type')
+    if not number.isdigit() or kind not in ('launch', 'run'):
+        reject(422, 'invalid-arguments', 'id', '须给出 type=launch|run 与编号')
+    with app.store.local() as db:
+        if kind == 'launch':
+            row = db.execute('SELECT * FROM launches WHERE id=?', (int(number),)).fetchone()
+            if row is None:
+                reject(404, 'launch-not-found', 'launch', '启动不存在')
+            return json_response(dict(ok=True, type=kind, item=launch_detail(app, db, row, local=request.local)))
+        row = db.execute("SELECT * FROM local_work WHERE id=? AND kind IN ('run', 'distill')", (int(number),)).fetchone()
+        if row is None:
+            reject(404, 'run-not-found', 'run', f'运行不存在：#{number}')
+        return json_response(dict(ok=True, type=kind, item=run_detail(app, db, dict(row), local=request.local)))
 
 
 @route('GET', r'/api/launches/([0-9]+)/log', 'local')
@@ -421,7 +499,11 @@ def report_page(app, request):
     active = active_filters(request)
     file = request.query.get('file') or None
     scope = request.query.get('scope') or None
-    markdown, evidence, _, _ = reports.build(context, file=file, local=request.local, active=active, scope=scope)
+    try:
+        scenes, derived = reports.collect(context, file=file, active=active, scope=scope)
+    except ValueError as error:
+        reject(404, 'scenario-file-not-found', 'file', str(error))
+    markdown = reports.render(context, scenes, derived, file=file, local=request.local)
     if request.query.get('download'):
         return Response(200, markdown.encode(), 'text/markdown; charset=utf-8',
                         [('Content-Disposition', f"attachment; filename*=UTF-8''{quote(context.checkout.name)}-report.md")])
@@ -433,7 +515,8 @@ def report_page(app, request):
         from . import releases
         shipped = releases.load(db, app.store.product).listing()
     environments = list(app.project.environments) + [name for name in recorded if name not in app.project.environments]
-    return html_response(page(app.project.name, context.checkout.name, markdown, evidence, local=request.local,
+    return html_response(page(app.project.name, context.checkout.name, markdown, set(scenes), local=request.local,
+                              branch=checkout_store.branch_of(app.project, context.checkout),
                               operator=operator_for(request), file=file, active=active, branches=branches,
                               environments=environments, scope=scope, releases=shipped))
 
@@ -487,14 +570,31 @@ def attention_page(app, request):
     from . import ledger
     from .pages import attention as page
     context = context_for(app, request.query.get('checkout'))
-    scenes = scenarios.scan(context.checkout.scenarios_dir(app.project), set(app.project.entries))['scenarios'] \
-        if app.project.configured else {}
+    directory = context.checkout.scenarios_dir(app.project) if app.project.configured else None
+    found = scenarios.scan(directory, set(app.project.entries)) if directory else dict(files={}, scenarios={})
+    scenes = found['scenarios']
+    ledger.close_moot_holds(app.store, context.checkout.name, scenes if directory and not scenarios.invalid_files(found) else None)
     from . import notes
     with app.store.records() as db:
         items = ledger.open_attention(db, app.store, local=request.local, checkout=context.checkout.name, scenes=scenes)
         waiting = notes.awaiting(db, app.store)
+    items = [dict(item, created_at=local_time(item['created_at'])) for item in items]
     return html_response(page(app.project.name, context.checkout.name, items, local=request.local, operator=operator_for(request),
-                              notes=waiting))
+                              notes=waiting, branch=checkout_store.branch_of(app.project, context.checkout),
+                              branches={c.name: checkout_store.branch_of(app.project, c) for c in app.checkouts()}))
+
+
+@route('POST', '/api/attention/resolve', 'local')
+def attention_resolve_api(app, request):
+    """本机看板勾选一条或多条待人处理标为已处理；卡住的场景须写明怎么处理的。"""
+    from . import config, ledger
+    context = context_for(app, request.json_field('checkout'))
+    ids = request.json_field('ids')
+    if not isinstance(ids, list):
+        reject(422, 'attention-invalid', 'ids', '须给出待人处理编号')
+    note = request.json_field('note')
+    return json_response(ledger.attention_resolve_many(app.store, ids, by=config.require_operator(),
+                                                       note=note if isinstance(note, str) else None, checkout=context.checkout))
 
 
 @route('GET', r'/p/([^/]+)/notes', 'lan')
@@ -540,7 +640,7 @@ def attach(app):
     pass
 
 
-# ---- 收件箱、答复、草稿审阅、SOP 原文、交互地图 ----
+# ---- 收件箱、答复、草稿审阅、SOP 原文 ----
 
 @route('GET', r'/p/([^/]+)/inbox', 'lan')
 def inbox_page(app, request):
@@ -687,7 +787,7 @@ def sop_api(app, request):
                 part.update(rule=sop_rules.reference(path.name, rule[1]), inflight_elsewhere=inflight_people(people))
         documents.append(dict(name=path.name, sections=parts))
     return json_response(dict(ok=True, checkout=context.checkout.name,
-                              checkouts=[dict(name=c.name, kind=c.kind) for c in app.checkouts()], documents=documents))
+                              checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()], documents=documents))
 
 
 @route('GET', '/api/inflight', 'lan')
@@ -702,10 +802,3 @@ def inflight_api(app, request):
     result['others'] = inflight_people(result['others'])
     return json_response(result)
 
-
-@route('GET', r'/p/([^/]+)/atlas', 'lan')
-def atlas_page(app, request):
-    from . import atlas
-    from .pages import atlas as page
-    context = context_for(app, request.query.get('checkout'))
-    return html_response(page(app.project.name, context.checkout.name, atlas.summary(context), local=request.local, operator=operator_for(request)))

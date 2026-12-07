@@ -234,7 +234,7 @@ def register_hold(db, store, checkout, work, item, seq, *, by):
             text += '（身份使用次数告警 ' + '、'.join(warnings) + '）'
     if active:
         db.execute('UPDATE attention SET text=?, hold=? WHERE id=?',
-                   (text, dumps(dict(active['hold'], suspect_defect=suspect)), active['id']))
+                   (text, dumps(dict(active['hold'], suspect_defect=suspect, trigger_seq=seq)), active['id']))
     else:
         hold = dict(fingerprint=fingerprint, cause=cause, suspect_defect=suspect, trigger_seq=seq, resolved_seq=None)
         insert_attention(db, store, checkout.name, CAUSE_KINDS[cause], text, by=by, scenarios=[key], work=work, hold=hold)
@@ -254,25 +254,114 @@ def attention_add(store, checkout_name, kind, text, *, by, scenarios=(), work=No
 
 
 def attention_resolve(store, item_id, *, by, note=None, checkout=None):
+    result = attention_resolve_many(store, [item_id], by=by, note=note, checkout=checkout)
+    return dict(ok=True, attention=item_id, **({'duplicate': True} if result['duplicate'] else {'resolved_by': by}))
+
+
+def attention_resolve_many(store, ids, *, by, note=None, checkout=None):
+    """一次解决一条或多条待人处理（看板勾选多条时同一份说明）。先核对全部编号与说明，有一条不合格整批不解决。"""
     from .errors import reject
     from .redaction import business_text
     from .store import dumps, loads, now
+    if not ids or not all(type(item) is int for item in ids):
+        reject(422, 'attention-invalid', 'attention', '须给出待人处理编号')
+    note = note.strip() if _text(note) else None
+    resolved, duplicate = [], []
     with store.records_tx() as db:
         db.lock_sequence()
-        row = db.one('SELECT * FROM attention WHERE id=? AND product=?', (item_id, store.product))
-        if row is None:
-            reject(404, 'attention-not-found', 'attention', f'待人处理不存在：#{item_id}')
-        hold = loads(row['hold'])
-        if hold and not _text(note):
-            reject(422, 'attention-invalid', 'note', '解决场景绑定的待人处理须填写非空说明（--note）')
-        if row['resolved_at'] is not None:
-            return dict(ok=True, attention=item_id, duplicate=True)
-        if hold:
-            hold['resolved_seq'] = db.next_seq()
-            note = business_text(store.project, checkout, note.strip())
-        db.execute('UPDATE attention SET resolved_by=?, resolved_at=?, note=?, hold=? WHERE id=?',
-                   (by, now(), note, dumps(hold) if hold else None, item_id))
-    return dict(ok=True, attention=item_id, resolved_by=by)
+        rows = []
+        for item_id in dict.fromkeys(ids):
+            row = db.one('SELECT * FROM attention WHERE id=? AND product=?', (item_id, store.product))
+            if row is None:
+                reject(404, 'attention-not-found', 'attention', f'待人处理不存在：#{item_id}')
+            if row['hold'] and row['resolved_at'] is None and note is None:
+                reject(422, 'attention-invalid', 'note', f'#{item_id} 是卡住的场景：解决时须写明怎么处理的（--note），下一次执行会带上这段说明')
+            rows.append(row)
+        at = now()
+        for row in rows:
+            if row['resolved_at'] is not None:
+                duplicate.append(row['id'])
+                continue
+            hold = loads(row['hold'])
+            text = note
+            if hold:
+                hold['resolved_seq'] = db.next_seq()
+                text = business_text(store.project, checkout, note)
+            db.execute('UPDATE attention SET resolved_by=?, resolved_at=?, note=?, hold=? WHERE id=?',
+                       (by, at, text, dumps(hold) if hold else None, row['id']))
+            resolved.append(row['id'])
+    return dict(ok=True, resolved=resolved, duplicate=duplicate, resolved_by=by)
+
+
+AUTO_RESOLVER = 'sop-board'
+
+
+def moot_holds(store, checkout_name, scenes):
+    """已经不用人处理的卡住项：[(条目, 关闭说明)]，只读。
+
+    - 场景这一版（同一指纹）在最近一次卡住之后有了通过或失败的结论（Agent 或人工，任何机器与分支）：卡住已没有意义。
+      最近一次卡住取 trigger_seq 与这台机器这个检出上同一类别受阻记录的较晚者，结论之后又受阻的不关闭；
+    - 本机这个检出产生的条目，场景内容改了或场景已不在场景目录：改过的场景本来就重新进入自动选取。
+    scenes 是这个检出当前的全部场景（编号 → 场景）；场景目录有不合格文件时传 None，只按结论关闭。
+    """
+    from .store import loads
+    with store.records() as db:
+        holds_open = [dict(row, hold=loads(row['hold']), key=loads(row['scenarios'])[0]) for row in db.all(
+            'SELECT id, machine, checkout, scenarios, hold FROM attention '
+            'WHERE product=? AND resolved_at IS NULL AND hold IS NOT NULL', (store.product,))]
+        if not holds_open:
+            return []
+        keys = sorted({item['key'] for item in holds_open})
+        latest = {}
+        for row in db.all(f"SELECT scenario, fingerprint, seq, kind, status, executed_at FROM results "
+                          f"WHERE product=? AND status IN ('pass', 'fail') AND scenario IN ({', '.join('?' * len(keys))})",
+                          (store.product, *keys)):
+            found = latest.get((row['scenario'], row['fingerprint']))
+            if found is None or row['seq'] > found['seq']:
+                latest[(row['scenario'], row['fingerprint'])] = dict(row)
+        blocked = {}
+        for row in db.all(f"SELECT machine, checkout, scenario, fingerprint, cause, MAX(seq) AS seq FROM results "
+                          f"WHERE product=? AND kind='agent' AND status='blocked' AND scenario IN ({', '.join('?' * len(keys))}) "
+                          f"GROUP BY machine, checkout, scenario, fingerprint, cause", (store.product, *keys)):
+            blocked[(row['machine'], row['checkout'], row['scenario'], row['fingerprint'], row['cause'])] = row['seq']
+    from .status import LABELS, MANUAL
+    from .time_format import local_time
+    closing = []
+    for item in holds_open:
+        hold = item['hold']
+        conclusion = latest.get((item['key'], hold['fingerprint']))
+        mine = item['machine'] == store.machine['id'] and item['checkout'] == checkout_name
+        triggered = max(hold.get('trigger_seq') or 0,
+                        blocked.get((item['machine'], item['checkout'], item['key'], hold['fingerprint'], hold['cause']), 0))
+        if conclusion and conclusion['seq'] > triggered:
+            label = (f"人工复测{MANUAL[conclusion['status']]}" if conclusion['kind'] == 'manual'
+                     else f"Agent {LABELS[conclusion['status']]}")
+            closing.append((item, f"场景这一版后来有了结论（{label}，{local_time(conclusion['executed_at'])}），看板自动关闭"))
+        elif mine and scenes is not None and item['key'] not in scenes:
+            closing.append((item, '场景已不在场景目录，看板自动关闭'))
+        elif mine and scenes is not None and scenes[item['key']]['fingerprint'] != hold['fingerprint']:
+            closing.append((item, '场景内容改过了，改过的场景重新进入自动选取，看板自动关闭'))
+    return closing
+
+
+def close_moot_holds(store, checkout_name, scenes):
+    """自动关闭 moot_holds 找出的卡住项，返回关闭的编号。关闭人记 sop-board，说明写明原因；
+    hold.auto 标记自动关闭，下一次执行不把它当作人的处理说明带上。"""
+    from .store import dumps, now
+    closing = moot_holds(store, checkout_name, scenes)
+    if not closing:
+        return []
+    closed = []
+    with store.records_tx() as db:
+        db.lock_sequence()
+        at = now()
+        for item, note in closing:
+            hold = dict(item['hold'], resolved_seq=db.next_seq(), auto=True)
+            changed = db.execute('UPDATE attention SET resolved_by=?, resolved_at=?, note=?, hold=? WHERE id=? AND resolved_at IS NULL',
+                                 (AUTO_RESOLVER, at, note, dumps(hold), item['id']))
+            if changed.rowcount:
+                closed.append(item['id'])
+    return closed
 
 
 # ---- 身份使用计数 ----

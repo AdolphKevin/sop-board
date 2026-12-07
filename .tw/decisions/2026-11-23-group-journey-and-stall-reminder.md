@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/runs.py", "self:src/sop_board/progress.py", "self:sr
 source: ["self:docs/reference.md", "使用者决定（2026-11-23，原已定决策 31 的原则与第一段）"]
 status: "accepted"
 tags: ["已定决策 31", "决策 31", "第一段", "一趟体验", "分组", "groups.md", "run begin", "停滞提醒", "scenario-timeout", "单场景超时", "进度", "in_progress", "衡量", "往返次数", "真实用户", "界面知识"]
-related: ["decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2026-11-23-board-operated-browser-and-product-notes.md", "decisions/2026-12-01-primary-value-environments-and-facts.md"]
+related: ["decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2026-11-23-board-operated-browser-and-product-notes.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-12-07-board-shows-conclusions-and-human-work.md"]
 ---
 # 一趟体验开始一组场景，逐条裁决，停滞提醒取代单场景超时
 
@@ -52,7 +52,7 @@ cw2 在 2026-11-22～23 的一次统一重跑（启动 218～309，Codex 执行�
 
 - 同一趟开始的场景，耗时各自从开始算到裁决，彼此重叠，不能相加成轮次用时。
 - 一直在进行却没人裁决的场景，只要别的场景还在不断裁决就不会触发停滞提醒，提交时列在未裁决里。
-- 交互地图的现有代码保留，不再投入。界面知识要点（只记变化慢的事实，例如哪个身份用哪个标签页、哪些页面在 iframe 里，带观察日期，只作提示）等量出找路占往返的比例后再定。
+- 交互地图的现有代码保留，不再投入（2026-12-07 已删除）。界面知识要点（只记变化慢的事实，例如哪个身份用哪个标签页、哪些页面在 iframe 里，带观察日期，只作提示）等量出找路占往返的比例后再定。
 - 本机进度文件结构改过一次，没有兼容旧进度的代码；业务记录库格式不变。
 
 ## 放弃过的做法

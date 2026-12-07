@@ -1,10 +1,9 @@
 """项目配置中的真实入口声明。"""
-from pathlib import Path
 import re
 
 
 FIELDS = {'surface', 'operate', 'observe', 'evidence', 'isolation', 'address_env', 'credential_env',
-          'atlas', 'identities', 'profile', 'probe', 'probe_timeout'}
+          'identities', 'profile', 'probe', 'probe_timeout'}
 PROBE_TIMEOUT = 10
 
 
@@ -34,8 +33,7 @@ def public_problems(problems, *, local):
     return result
 
 
-def validate_entries(entries, repos=None):
-    """repos 为 None 时（如读取运行目录的 entries.json）不核对 atlas 的仓库别名是否登记。"""
+def validate_entries(entries):
     problems = []
     if not isinstance(entries, dict) or not entries:
         return [dict(field='entries', problem='至少声明一个验收入口')]
@@ -76,40 +74,6 @@ def validate_entries(entries, repos=None):
                 problems.append(dict(field=field + '.identities', problem='identities 只用于 Web 入口'))
             else:
                 validate_identities(entry['identities'], field + '.identities', problems)
-        if 'atlas' in entry:
-            atlas = entry['atlas']
-            def problem(key, message):
-                problems.append(dict(field=field + '.atlas' + key, problem=message))
-            if entry.get('surface') != 'web':
-                problem('', 'atlas 只用于 Web 入口')
-            if not isinstance(atlas, dict):
-                problem('', '应为含 repos 的对象')
-                continue
-            for extra in atlas.keys() - {'repos', 'languages', 'path'}:
-                problem('.' + str(extra), '格式外字段')
-            # 地图文件放在 path（仓库别名:仓内目录）下：<path>/<入口>.json。
-            value = atlas.get('path')
-            alias, separator, relative = value.partition(':') if isinstance(value, str) else ('', '', '')
-            if (not separator or not alias or not relative.strip() or Path(relative).is_absolute()
-                    or '..' in Path(relative).parts or not Path(relative).parts or '\0' in relative
-                    or repos is not None and alias not in repos):
-                problem('.path', '须为已登记仓库别名:仓内目录，不能是仓库根目录')
-            elif repos is not None:
-                where = repos[alias] / relative
-                if (where.is_symlink() or not where.resolve().is_relative_to(repos[alias]) or where.resolve() == repos[alias]
-                        or where.exists() and not where.is_dir()):
-                    problem('.path', '须为仓库内普通目录，不能越界或是符号链接')
-            aliases = atlas.get('repos')
-            if not isinstance(aliases, list) or not aliases or not all(isinstance(v, str) and v.strip() for v in aliases):
-                problem('.repos', '应为非空仓库别名数组')
-            elif repos is not None and any(alias not in repos for alias in aliases):
-                problem('.repos', '仓库别名未登记')
-            if 'languages' in atlas:
-                languages = atlas['languages']
-                if (not isinstance(languages, list) or not languages
-                        or not all(isinstance(v, str) and v.strip() for v in languages)
-                        or len(set(languages)) != len(languages)):
-                    problem('.languages', '应为不重复的非空文字数组')
     conflicts = {}
     for name, entry in entries.items():
         if isinstance(entry, dict) and entry.get('surface') == 'web':

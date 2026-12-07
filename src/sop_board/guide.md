@@ -53,7 +53,6 @@ entries:
     evidence: ["截图"]
     isolation: "按同手册第 4 节"
     identities: [{id: merchant, label: 商家, profile: shop-merchant, limits: {logins_per_day: 5}}]   # 可选：profile 是 ego 资料的名称或编号（可共用）；real: true 表示真实账号；不写 identities 时在入口上写 profile，供 default 身份
-    atlas: {repos: [app], languages: [zh], path: app:atlas}  # 可选：交互地图，path 为地图文件所在的仓内目录
 scenario_timeout: 900                     # 可选：停滞提醒（进行中的场景多久没有新裁决），1～86400 秒
 environments:                               # 至少一个环境：名称 → 声明
   本机:                                      # 名称固定：看板按检出拉起的环境，只有它声明 adapter
@@ -73,7 +72,7 @@ environments:                               # 至少一个环境：名称 → �
     about: 团队测试环境
     addresses: {APP_URL: "https://api.test.example.com", WEB_URL: "https://shop.test.example.com"}   # 入口的 address_env → 地址
     credentials: {APP_TOKEN: TEST_APP_TOKEN}   # 可选：这个环境的账号不同时，凭据变量改取哪个环境变量的值
-snapshot_exclude: {app: [docs/test-cases/, tests/, atlas/]}   # 可选：不影响产品运行的材料（如交互地图目录）
+snapshot_exclude: {app: [docs/test-cases/, tests/]}   # 可选：不影响产品运行的材料
 agents: {run: {runner: claude, model: sonnet}, default: {runner: codex}}   # 可选：看板启动无头会话用哪个代理
 fixtures:                                   # 可选：前置数据配方与测试数据现状
   environment: 本机测试库

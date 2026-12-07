@@ -25,4 +25,4 @@
 
 ## 只看本迭代
 
-`sop-board status --scope current`、`scenario list --scope current`、`report --scope current` 只列本迭代的场景；`--scope release:<上线编号>` 列现在的内容在那次上线记录里的场景；不写是全部。`status --json` 的 `iteration` 给出本迭代新增、口径变更与已上线各多少条。工作台有上线记录时缺省显示本迭代，左栏“范围”可切换。
+`sop-board status --scope current`、`scenario list --scope current`、`report --scope current` 只列本迭代的场景；`--scope release:<上线编号>` 列现在的内容在那次上线记录里的场景；不写是全部。`status --json` 的 `iteration` 给出本迭代新增、口径变更与已上线各多少条。工作台有上线记录时缺省显示本迭代，左栏“本迭代 / 全部”可切换。

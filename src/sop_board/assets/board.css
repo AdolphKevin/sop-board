@@ -145,7 +145,32 @@ input.search { padding-left: 30px; background: var(--panel) url("data:image/svg+
 .filter.active { background: var(--text); border-color: var(--text); color: #fff; }
 .filter.active .count { color: rgba(255, 255, 255, .7); }
 .sidebar-top { display: flex; align-items: center; gap: 8px; }
-.sidebar-top .field.compact { flex: 1; min-width: 0; }
+.sidebar-top .icon-button { margin-left: auto; }
+/* 范围：本迭代 / 全部 两段切换（从上线记录页进入时多出“上线 #n ×”一段） */
+.segmented { display: inline-flex; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); overflow: hidden; }
+.segmented[hidden] { display: none; }
+.segmented button { border: 0; border-radius: 0; padding: 5px 12px; font-size: 12.5px; background: transparent; white-space: nowrap; }
+.segmented button + button { border-left: 1px solid var(--line); }
+.segmented button.active { background: var(--text); color: #fff; }
+.segmented .count { color: var(--faint); font-variant-numeric: tabular-nums; }
+.segmented button.active .count { color: rgba(255, 255, 255, .7); }
+/* 搜索框旁的「筛选」：分支、环境收在这里 */
+.search-row { display: flex; align-items: center; gap: 8px; }
+.search-row .search { flex: 1; min-width: 0; }
+.more-filters { position: relative; flex: none; }
+.more-filters > summary { list-style: none; cursor: pointer; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--panel); font-size: 13px; color: var(--text-2); user-select: none; }
+.more-filters > summary::-webkit-details-marker { display: none; }
+.more-filters > summary:hover, .more-filters[open] > summary { background: var(--sunken); }
+.more-filters-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 10px; width: 260px; padding: 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(16, 24, 40, .12); }
+.active-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.active-filters[hidden] { display: none; }
+/* 顶栏：看哪个分支 */
+.version-switch { display: flex; align-items: center; min-width: 0; }
+.version-switch[hidden] { display: none; }
+.version-name { color: var(--text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.version-switch select { height: 28px; max-width: 260px; padding: 0 26px 0 9px; font-size: 12.5px; }
 .icon-button { flex: none; width: 30px; height: 30px; padding: 0; font-size: 15px; line-height: 1; color: var(--muted); }
 .icon-button:hover { color: var(--text); }
 .tree-tools { display: flex; justify-content: flex-end; margin: -2px 0 -4px; }
@@ -330,20 +355,48 @@ p.stopped-services { margin: 6px 0; color: var(--blocked); font-size: 13px; }
 .todo .reason { color: var(--muted); font-size: 12.5px; margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- 普通页面 ---- */
-body.plain main { max-width: 1180px; margin: 0 auto; }
-.page { padding: 24px 28px 48px; display: grid; gap: 16px; }
+/* 普通页面用满宽：列表与表格的内容列随窗口变宽，窄列不换行，长文字缺省几行、点开展开。 */
+body.plain main { margin: 0 auto; }
+.page { padding: 24px 32px 48px; display: grid; gap: 16px; min-width: 0; }
+.page > * { min-width: 0; }
 .page-head h1 { font-size: 21px; font-weight: 650; margin-bottom: 4px; }
 .page-head p { color: var(--muted); margin: 0; }
 .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .toolbar .field.compact { width: 280px; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
-th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; background: var(--sunken); }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; background: var(--sunken); white-space: nowrap; }
 th, td { padding: 9px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: #fafbfc; }
 .card .table-wrap { margin: 0 -18px -16px; }
-pre.report { margin: 0; white-space: pre-wrap; font: 12.5px/1.6 var(--mono); }
+.card.flush .table-wrap { margin: 0; }
+td.nowrap, th.nowrap, .nowrap { white-space: nowrap; }
+td.grow { width: 100%; min-width: 280px; }
+th.pick, td.pick { width: 28px; padding-right: 0; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.clamp.clamped { cursor: pointer; }
+.clamp.open { display: block; -webkit-line-clamp: unset; }
+/* 待人处理 */
+.attention-marks { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
+.attention-resolve { display: grid; gap: 10px; max-width: 760px; }
+details.folded > summary { cursor: pointer; font-weight: 600; }
+details.folded[open] > summary { border-bottom: 1px solid var(--line-soft); }
+/* 运行记录：一行一次执行，点开看详情 */
+.runs-table tr.run-row { cursor: pointer; }
+.runs-table tr.run-row.open td { background: var(--sunken); }
+.runs-table tr.run-detail-row > td { background: #fafbfc; }
+.run-detail { display: grid; gap: 8px; }
+.run-block { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.run-block:first-child { border-top: 0; padding-top: 0; }
+pre.log-tail { margin: 0; max-height: 240px; overflow: auto; padding: 8px 10px; background: var(--sunken); border-radius: var(--radius-sm);
+  font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 报告：Markdown 渲染成页面，表格按内容宽度，最宽到整栏 */
+.report-view table { width: auto; max-width: 100%; margin: 0 0 12px; }
+.report-view td:first-child { white-space: nowrap; }
+.toolbar form.inline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.toolbar form.inline label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.toolbar form.inline select { width: auto; }
 ul.links { margin: 0; padding-left: 18px; }
 .problems { color: var(--fail); font-size: 13px; }
 .questions { display: grid; gap: 12px; }
