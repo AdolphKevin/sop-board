@@ -1497,26 +1497,38 @@
   }
 
   // 别处也在改这条规则或场景：先列出谁在哪里改的，再取各版内容（线上的那一版、别处的各版），收起显示。
-  function inflightBlock(people, target) {
-    if (!people?.length) return null;
+  // 对方各版与线上的那一版：读 /api/inflight，每版一个可展开的小节。
+  function inflightVersions(target) {
     const versions = el('div', {class: 'versions'}, el('p', {class: 'muted'}, '正在读取对方的内容…'));
-    const block = el('section', {class: 'block inflight'}, el('h3', {}, '别处也在改'),
-      el('p', {}, '下面这些分支上的内容与这里不同，还没有合并进线上分支；合并分支前由人决定取哪一版。'), versions);
     api('/api/inflight?' + query({target})).then(data => {
       const version = (label, item) => el('details', {}, el('summary', {}, label), inflightContent(data.kind, item));
       versions.replaceChildren(
         ...data.others.map(other => version(inflightWho(other), other)),
         ...(data.online ? [version(`线上的那一版（分支 ${data.online.source.branch} · 提交 ${data.online.source.commit}，${data.online.source.committed_at}）`, data.online)] : []));
     }).catch(error => versions.replaceChildren(el('p', {class: 'finding'}, error.message)));
-    return block;
+    return versions;
+  }
+
+  function inflightBlock(people, target) {
+    if (!people?.length) return null;
+    return el('section', {class: 'block inflight'}, el('h3', {}, '别处也在改'),
+      el('p', {}, '下面这些分支上的内容与这里不同，还没有合并进线上分支；合并分支前由人决定取哪一版。'), inflightVersions(target));
+  }
+
+  // 概况里两边都改了的规则：点开时才读对方那版与线上的那一版。
+  function inflightRuleDetails(rule) {
+    const details = el('details', {}, el('summary', {}, '展开对方那版与线上的那一版'));
+    details.addEventListener('toggle', () => {
+      if (details.open && details.children.length === 1) details.append(inflightVersions(rule));
+    });
+    return details;
   }
 
   // 工作台概况里的口径存疑：还有几条等人决定、几条已决定等写回业务 SOP。
   function doubtsOverview(counts) {
     if (!counts || !(counts.open || counts.decided)) return null;
     return el('section', {class: 'block'}, el('h3', {}, '口径存疑'),
-      el('p', {}, [counts.open ? `${counts.open} 条等人决定` : null, counts.decided ? `${counts.decided} 条已决定、等写回业务 SOP` : null]
-        .filter(Boolean).join('，') + '。',
+      el('p', {}, `${counts.open || 0} 条等人决定，${counts.decided || 0} 条已决定、等写回业务 SOP。`,
         el('a', {href: `/p/${encodeURIComponent(board.data.project)}/rules#doubts`}, '到“线上口径”页处理')));
   }
 
@@ -1530,7 +1542,8 @@
     const branches = people => [...new Set(people.map(p => p.branch))].join('、');
     const crossing = [
       ...data.both.map(item => el('li', {}, `两边都改了${item.kind === 'rule' ? '规则' : '场景'} `,
-        item.kind === 'rule' ? item.target : scene(item.target), `（${item.title}）：分支 ${branches(item.others)}`)),
+        item.kind === 'rule' ? item.target : scene(item.target), `（${item.title}）：分支 ${branches(item.others)}`,
+        item.kind === 'rule' ? inflightRuleDetails(item.target) : null)),
       ...data.theirs_rule.map(item => el('li', {}, `分支 ${branches(item.others)} 改了规则 ${item.rule}，这里在这条规则下新增或改过场景：`,
         ...list(item.scenarios.map(scene)))),
       ...data.mine_rule.map(item => el('li', {}, `这里改了规则 ${item.rule}，分支 ${branches(item.scenarios)} 在这条规则下新增或改过场景：`,
@@ -1539,7 +1552,7 @@
       el('ul', {class: 'plain'}, data.others.map(group => el('li', {},
         `${group.by || '未署名'} · ${group.machine} · 分支 ${group.branch}：规则 ${group.rules} 条、场景 ${group.scenarios} 条（${group.at}）`))),
       crossing.length ? [el('p', {}, '与这里的改动相交：'), el('ul', {class: 'plain'}, crossing),
-        el('p', {class: 'muted'}, '相交的规则在“业务 SOP”页、场景在各自的详情里可展开对方那版；合并分支前运行 sop-board inflight conflicts。')]
+        el('p', {class: 'muted'}, '两边都改了的规则在这里或“业务 SOP”页展开对方那版，场景在各自的详情里展开；合并分支前运行 sop-board inflight conflicts。')]
         : el('p', {class: 'muted'}, '与这里的改动没有相交。'));
   }
 
