@@ -245,7 +245,7 @@ def cmd_status(args):
     project = context.project
     result = dict(ok=True, project=project.name, operator=config.operator(), checkout=context.checkout.public(local=True),
                   configured=project.configured, problems=project.problems, notices=project.recovery_notices(),
-                  daemon=dict(daemon.describe(project), command=project.serve_command()), held=[])
+                  daemon=dict(daemon.wait_restart(project), command=project.serve_command()), held=[])
     try:
         with context.store.records():
             pass
@@ -703,7 +703,7 @@ def cmd_check(args):
                                        missing_address_env={} if e['local'] else missing_addresses(project, e['addresses']))
                                   for e in project.environments.values()]
     if project.configured and storage_ok:
-        state = daemon.describe(project)
+        state = daemon.wait_restart(project)
         if not state['running']:
             step('环境', False, f'看板守护进程没有运行：先运行 sop-board serve --project {project.name}')
         elif project.local is None:
@@ -960,7 +960,7 @@ def cmd_browser(args):
     context = load(args)
     body = dict(checkout=context.checkout.name, identity=args.identity if args.action == 'status' else (args.identity or 'default'))
     if args.action == 'status':
-        result = daemon.call(context.project, 'POST', '/local/browser/status', body) if daemon.describe(context.project)['running'] \
+        result = daemon.call(context.project, 'POST', '/local/browser/status', body) if daemon.wait_restart(context.project)['running'] \
             else dict(ok=True, checkout=context.checkout.name, ego=browsers.ego_info(), browsers=[], daemon='未运行')
         emit(result)
         return 0
