@@ -269,7 +269,7 @@ def validate_scope(context, requested, *, environment, session=None, launch=None
     with context.store.local() as db:
         scope = without_taken(scope, taken_scenarios(db, context.checkout, environment), requested, session=session, launch=launch)
     if not scope:
-        raise APIError(409, 'nothing-to-run', [dict(field='scope', problem='没有需要执行的场景：其余场景都在本检出别的 prepared 运行里')]
+        raise APIError(409, 'nothing-to-run', [dict(field='scope', problem='没有需要执行的场景：其余场景都在本分支别的 prepared 运行里')]
                        + invalid_files(found), held=excluded_holds(derived, requested))
     return found, derived, scope
 
@@ -309,7 +309,7 @@ def without_taken(scope, taken, requested, *, session=None, launch=None):
             work = taken[key]
             sessions = json.loads(work['result'] or '{}').get('sessions') or [work['session']]
             own = same_session(work, session, launch)
-            owner = '本会话自己准备的运行' if own else '本检出的运行'
+            owner = '本会话自己准备的运行' if own else '本分支的运行'
             way = (f"继续执行并 run submit，或 run abandon --run {work['id']} 后重新准备" if own
                    else '等它提交或放弃，或换别的场景')
             problems.append(dict(field='scope', problem=f"{key} 已在{owner} #{work['id']} 里（由会话 {sessions[0]} "
@@ -377,7 +377,7 @@ def prepare(context, requested, *, session=None, launch=None, identities=None, w
     with store.local_tx() as db:
         scope = without_taken(scope, taken_scenarios(db, checkout, chosen_env['name']), requested, session=executor, launch=launch)
         if not scope:
-            raise APIError(409, 'nothing-to-run', [dict(field='scope', problem='没有需要执行的场景：其余场景都在本检出别的 prepared 运行里')],
+            raise APIError(409, 'nothing-to-run', [dict(field='scope', problem='没有需要执行的场景：其余场景都在本分支别的 prepared 运行里')],
                            held=excluded_holds(derived, requested))
         cursor = db.execute("INSERT INTO local_work(kind,checkout,status,session,operator,launch,dir,scope,branch,result,"
                             "created_at) VALUES ('run',?,'prepared',?,?,?,'',?,?,?,?)",

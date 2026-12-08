@@ -1,6 +1,6 @@
 ---
 name: sop-board
-description: 只用于已接入 Flow Board 的产品仓库（含 worktree），或使用者明确要接入 Flow Board 时：经 sop-board CLI 写业务 SOP、生成与审阅验收场景、合并用例、执行与复测 Flow Board 场景（含缺陷修好后的重新执行）、安排分步实现的 Flow Board 验收、把通过的场景沉淀成测试并登记守护索引、接入共享库，以及草稿批注、向测试同学提问、前置数据、待人处理、场景历史、处置、上线登记、别的分支在改的规则与场景，以及记录库升级。Use only in repositories connected to Flow Board, or to connect one—SOP authoring, scenario drafting and review, case merging, running and re-running Flow Board scenarios, distilling passed scenarios into indexed tests, joining the shared record database.
+description: 只用于已接入 Flow Board 的产品仓库（含 worktree），或使用者明确要接入 Flow Board 时：经 sop-board CLI 写业务 SOP、生成与审阅验收场景、合并用例、执行与复测 Flow Board 场景（含缺陷修好后的重新执行）、安排分步实现的 Flow Board 验收、把通过的场景沉淀成测试并登记守护索引、接入共享库，以及草稿批注、向测试同学提问、前置数据、待人处理、场景历史、处置、上线登记、别的分支在改的规则与场景、线上口径与口径存疑，以及记录库升级。Use only in repositories connected to Flow Board, or to connect one—SOP authoring, scenario drafting and review, case merging, running and re-running Flow Board scenarios, distilling passed scenarios into indexed tests, joining the shared record database.
 ---
 
 # sop-board 会话入口
@@ -9,7 +9,7 @@ Agent 工作只有一条路径：在产品仓库的检出目录运行 `sop-board
 
 ## 每次都适用
 
-1. **先看状态**：在当前目录运行 `sop-board status --json`。项目和检出（main 或 git worktree）按当前目录自动识别，直接沿用识别结果。返回 `project-not-found` 时，这个仓库没接入 Flow Board：就此停下，回到使用者原来的请求按普通开发完成，回答里不提 Flow Board，也不提议接入。使用者明确要把项目接入 Flow Board 时，才按 `sop-board guide` 登记；`init` 之后就能 `serve`，使用者可在本机设置页补全配置，会话也可按 guide 直接编写配置与适配脚本。`attention` 中有待人处理事项时一并报告；`inflight` 的 `both`、`theirs_rule`、`mine_rule` 有内容（别的分支也在改本检出动过的规则或场景）时，按 [references/inflight.md](references/inflight.md) 一并报告。返回 `product-unbound`、`database-authentication`，或使用者要接入共享库时，按 [references/shared.md](references/shared.md) 引导；返回 `database-unreachable` 时照输出报告（连的哪台主机），等使用者处理。返回 `database-version` 时照输出报告两边的版本，按 [业务记录库升级](references/shared.md#业务记录库升级) 处理。
+1. **先看状态**：在当前目录运行 `sop-board status --json`。项目和检出（main 或 git worktree）按当前目录自动识别，直接沿用识别结果。返回 `project-not-found` 时，这个仓库没接入 Flow Board：就此停下，回到使用者原来的请求按普通开发完成，回答里不提 Flow Board，也不提议接入。使用者明确要把项目接入 Flow Board 时，才按 `sop-board guide` 登记；`init` 之后就能 `serve`，使用者可在本机设置页补全配置，会话也可按 guide 直接编写配置与适配脚本。`attention` 中有待人处理事项时一并报告；`inflight` 的 `both`、`theirs_rule`、`mine_rule` 有内容（别的分支也在改本检出动过的规则或场景）时，按 [references/inflight.md](references/inflight.md) 一并报告；`doubts.open` 或 `doubts.decided` 不为 0（有口径存疑等人决定或等写回）时，按 [references/rules.md](references/rules.md) 一并报告。返回 `product-unbound`、`database-authentication`，或使用者要接入共享库时，按 [references/shared.md](references/shared.md) 引导；返回 `database-unreachable` 时照输出报告（连的哪台主机），等使用者处理。返回 `database-version` 时照输出报告两边的版本，按 [业务记录库升级](references/shared.md#业务记录库升级) 处理。
 2. **守护进程**：`env`、`browser`、`run prepare`、`run launch`、`distill submit` 依赖看板守护进程。`daemon.running` 为 false 或命令返回 `daemon-not-running` 时，先运行 `printenv CODEX_SANDBOX`：
    - 没有输出：在后台启动 `daemon.command`（形如 `sop-board serve <项目>`，使用者已允许），再次 status 确认运行中后继续。
    - 有输出（本会话的命令在 Codex 沙箱里运行）：看板由使用者在自己的终端启动。沙箱里启动的看板连同它调用的浏览器和启动的执行会话都受沙箱限制：调用不了 ego 浏览器，启动的会话读不到客户端的登录凭据。把这个原因和 `daemon.command` 告诉使用者，本轮停在这里；使用者说已启动后，再次 status 确认 `daemon.running` 再继续。使用者点名要你启动看板时也这样处理。
@@ -34,6 +34,7 @@ Agent 工作只有一条路径：在产品仓库的检出目录运行 `sop-board
 | 指定本轮执行代理，查询场景或取证历史、按分支或环境筛选，登记由人验收或搁置 | [references/run.md](references/run.md) |
 | 分支上线后登记上线、查看上线记录，只看本迭代的场景，补验上线遗留 | [references/release.md](references/release.md) |
 | 查看别的分支正在改哪些规则与场景，合并分支前核对两边都改过的口径 | [references/inflight.md](references/inflight.md) |
+| 查线上代码实现的口径（线上分支上的规则与它的变更经过），判断一个现象是不是缺陷、新需求与现有口径冲不冲突，提出口径存疑、转达使用者的决定、按决定写回 SOP | [references/rules.md](references/rules.md) |
 | 沉淀回归测试、查看哪些场景已沉淀（守护索引） | [references/guard.md](references/guard.md) |
 | 前置数据、身份计数、待人处理、检出与环境（服务状态）、导出报告 | [references/support.md](references/support.md) |
 | 告诉执行者怎样操作这个产品（登录方式、数据在哪看、已知噪声、可临时改的测试对象），处理执行会话提出或报告不符的备注，让执行者拿到测试数据现状（现状命令） | [references/support.md](references/support.md#产品备注) |

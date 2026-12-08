@@ -371,6 +371,9 @@ tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: #fafbfc; }
 .card .table-wrap { margin: 0 -18px -16px; }
 .card.flush .table-wrap { margin: 0; }
+/* 卡片中间的表格（后面还有内容）：不贴边 */
+.card .table-wrap.inline { margin: 0 0 14px; }
+#rule-detail > h3 { margin-top: 18px; }
 td.nowrap, th.nowrap, .nowrap { white-space: nowrap; }
 td.grow { width: 100%; min-width: 280px; }
 th.pick, td.pick { width: 28px; padding-right: 0; }
@@ -430,11 +433,15 @@ ul.links { margin: 0; padding-left: 18px; }
 .evidence-elsewhere { padding: 10px; border: 1px dashed var(--muted); border-radius: 6px; margin: 0; }
 .board-problem { margin: 8px 16px; }
 
-/* 别处在改：别的机器或检出里还没上线的改动 */
+/* 别处在改：别的机器或检出里相对线上分支进行中的改动 */
 .tag.inflight { background: #fdf0e3; color: #a4500b; }
 .block.inflight { box-shadow: inset 3px 0 0 #d97706, var(--shadow); }
 .block.inflight details + details { margin-top: 6px; }
 .block.inflight details > summary { cursor: pointer; color: var(--text-2); }
 .block.inflight .version { display: grid; gap: 10px; margin: 10px 0 4px; }
 .block.inflight .version .block { box-shadow: none; }
+
+/* 口径存疑：规则上还没写回的疑问 */
+.tag.doubt { background: #fdecec; color: #b42318; }
+.block.doubt { box-shadow: inset 3px 0 0 #d92d20, var(--shadow); }
 pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4px; padding: 10px 12px; background: var(--notrun-bg); border-radius: 6px; font-size: 12.5px; }

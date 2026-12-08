@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-from . import checkouts, config, dispositions, gitops, scenarios, status
+from . import checkouts, config, dispositions, doubts, gitops, scenarios, status
 from .errors import APIError
 from .store import Store
 
@@ -37,7 +37,9 @@ GROUPS = {
              'run': '准备、提交、启动执行会话', 'mark': '登记人工复测结论',
              'launch': '查看或停止本机无头会话', 'disposition': '设置、撤销或查看本分支的场景处置',
              'scenario': '按场景查询当前状态与取证历史', 'release': '登记上线，查看上线记录',
-             'inflight': '查看别的分支与检出正在改的规则与场景，合并分支前列出两边都改过的'},
+             'inflight': '查看别的分支与检出正在改的规则与场景，合并分支前列出两边都改过的',
+             'rule': '查线上口径：线上分支上的业务规则、变更经过、谁正在改、验证它的场景',
+             'doubt': '口径存疑：提出、查看、转达人的决定、写回后关闭'},
     '沉淀': {'distill': '把独立通过的场景沉淀为测试，登记进守护索引'},
     '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'merge': '合并用例到场景文件', 'ask': '向测试同学提问',
              'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '查看草稿、处理批注、同意与确认'},
@@ -95,7 +97,7 @@ def scene_board(context, active=None, scope=None):
 
     scope 是查看范围（current、all、release:<上线编号>，见 status.scope_of）：给了本迭代或某次上线时，返回的场景与状态只含范围内的；
     不给时是全部，执行、标注与处置这些按场景编号操作的命令都不给。"""
-    from . import guards, inflight, releases, sop_rules
+    from . import guards, inflight, online, sop_rules
     project, checkout = context.project, context.checkout
     directory = checkout.scenarios_dir(project)
     found = scenarios.scan(directory, set(project.entries)) if directory else dict(files={}, scenarios={})
@@ -109,14 +111,16 @@ def scene_board(context, active=None, scope=None):
         book = status.Book(db, view, active)
         reviews = status.draft_reviews(db, context.store.product, found['scenarios'])
         registered, others = inflight.load(db, view)
-        shipped = releases.rule_versions(db, view.product) if book.releases.items else dict(versions=set(), meanings=set(), latest={})
-    others = inflight.live(others, book.releases, shipped)
+    # 进行中的改动以线上分支为比较的底；没有声明线上分支时不登记，声明了但这次读不到时不动已登记的。
+    base, note, reason = online.baseline(project, checkout.paths[project.scenario_repo]) if directory else (None, None, None)
+    unreadable = base is None and bool(directory and project.online_branch)
+    others = inflight.live(others, base)
     # 本检出进行中的改动随内容同步到业务记录库，别处据此知道谁在改哪条规则与场景；有不合格的文件时先不动已登记的。
     rules = sop_rules.scan(directory)
-    mine = inflight.current(rules, found['scenarios'], book.releases, shipped)
-    if directory and not scenarios.invalid_files(found) and inflight.stale(mine, registered, view.branch):
+    mine = registered if unreadable else inflight.current(rules, found['scenarios'], base, view.branch)
+    if directory and not unreadable and not scenarios.invalid_files(found) and inflight.stale(mine, registered, view.branch):
         inflight.sync(context.store, view, mine, registered, by=config.operator())
-    changes = inflight.View(mine, others, found['scenarios'], rules, book.names)
+    changes = inflight.View(mine, others, found['scenarios'], rules, book.names, base=base, note=note, reason=reason)
     selected = status.scope_of(book, scope)
     overview = status.iteration(book, found['scenarios'])
     if selected['kind'] != 'all':
@@ -258,7 +262,7 @@ def cmd_status(args):
         leftover = {k for k, v in derived['items'].items() if v['leftover'] and not v['disposition']}
         result.update(product=dict(id=store.product, name=store.product_name(), shared=bool(store.shared)),
                       scope=derived['scope'], iteration=derived['iteration'], releases=derived['releases'],
-                      inflight=derived['inflight'].summary(), shipped_queue=sorted(leftover),
+                      inflight=derived['inflight'].summary(), doubts=doubts.counts_for(store), shipped_queue=sorted(leftover),
                       machine=store.machine['name'], branch=checkouts.branch_of(project, context.checkout),
                       environments=project.public_environments(),
                       latest={k: dict(status=v['state'], branch=v['branch'], environment=v['environment'], at=v['at'])
@@ -323,6 +327,8 @@ def cmd_status(args):
               f"本迭代 {spread['new'] + spread['changed']} 条（新增 {spread['new']}、口径变更 {spread['changed']}），已上线 {spread['shipped']} 条")
     for line in inflight_lines(result['inflight']):
         print(line)
+    if result['doubts']['open'] or result['doubts']['decided']:
+        print(f"口径存疑：{result['doubts']['open']} 条等人决定，{result['doubts']['decided']} 条已决定待写回（sop-board doubt list）")
     print('环境：' + ('、'.join(e['name'] + ('（看板拉起）' if e['local'] else '') + (f"：{e['about']}" if e['about'] else '')
                               for e in result['environments']) or '没有声明'))
     sources = {}
@@ -370,9 +376,9 @@ def cmd_status(args):
 
 
 def inflight_lines(summary):
-    """status 的文字输出里“别处在改”的几行；别处没有在改时为空。"""
+    """status 的文字输出里“别处在改”的几行；别处没有在改时为空。没有比较的底（线上分支）时写明原因。"""
     if not summary['others']:
-        return []
+        return ['别处在改：不知道。' + summary['note']] if summary['note'] else []
     lines = ['别处在改：' + '；'.join(
         f"{group['machine']} · {group['checkout']}（分支 {status.branch_label(group['branch'])}"
         + (f"，{group['by']}" if group['by'] else '') + f"）规则 {group['rules']} 条、场景 {group['scenarios']} 条" for group in summary['others'])]
@@ -388,6 +394,8 @@ def inflight_lines(summary):
                      + (f" 等 {len(item['scenarios'])} 条" if len(item['scenarios']) > 8 else ''))
     if summary['both'] or summary['theirs_rule'] or summary['mine_rule']:
         lines.append('  三版内容：sop-board inflight conflicts')
+    if summary['note']:
+        lines.append('  ' + summary['note'])
     return lines
 
 
@@ -402,6 +410,38 @@ def cmd_inflight(args):
         emit(inflight.show(context, args.target))
     else:
         emit(inflight.conflicts_for(context, branch=args.branch))
+    return 0
+
+
+def cmd_rule(args):
+    """线上口径：读线上分支上的业务规则，与当前检出在哪个分支无关。"""
+    from . import online
+    context = load(args)
+    if getattr(args, 'fetch', False):
+        online.refresh(context.project, force=True)
+    if args.action == 'list':
+        emit(online.catalog(context, sop=getattr(args, 'sop', None)))
+    elif args.action == 'search':
+        emit(online.search(context, ' '.join(args.words), limit=args.limit))
+    else:
+        emit(online.show(context, args.ref))
+    return 0
+
+
+def cmd_doubt(args):
+    context = load(args, require=False)
+    if args.action == 'list':
+        state = getattr(args, 'state', 'pending')
+        emit(doubts.listing(context, state=None if state == 'all' else state, rule=getattr(args, 'rule', None)))
+    elif args.action == 'show':
+        emit(doubts.show(context, args.id))
+    elif args.action == 'raise':
+        emit(doubts.raise_doubt(context, title=args.title, text=args.text, by=signer(args), via='cli', rule=getattr(args, 'rule', None)))
+    elif args.action == 'decide':
+        # 决定只由人做：命令用于转达使用者在对话里说的决定，署名写做决定的人。
+        emit(doubts.decide(context.store, args.id, args.text, by=signer(args)))
+    else:
+        emit(doubts.close(context.store, args.ids, by=signer(args), note=getattr(args, 'note', None)))
     return 0
 
 
@@ -1029,7 +1069,7 @@ def cmd_sop(args):
     else:
         if not args.file:
             return fail('file-required', [dict(field='file', problem='请用 --file 给出 SOP 文件')], 2)
-        emit(authoring.sop_submit(context, args.file, by=signer(args), work_id=args.work))
+        emit(authoring.sop_submit(context, args.file, by=signer(args), work_id=args.work, settles=args.settles or []))
     return 0
 
 
@@ -1296,7 +1336,7 @@ def parser():
     p.add_argument('--project', '-p')
     p.add_argument('--data', help='项目数据目录所在的根目录（缺省 ~/.sop-board）')
     p.add_argument('--port', type=int, default=8787)
-    p.add_argument('--lan', action='store_true', help='同时在内网地址上开放（内网只能查看、复测标注、答复、批注与同意草稿、上传）')
+    p.add_argument('--lan', action='store_true', help='同时在内网地址上开放（内网只能查看、复测标注、答复、批注与同意草稿、上传、查线上口径、提出与署名决定口径存疑，并开放 MCP 入口）')
     p.add_argument('--after-pid', type=int, help=argparse.SUPPRESS)  # restart 由旧守护进程启动新进程时使用
     p.set_defaults(handler=cmd_serve)
 
@@ -1433,7 +1473,42 @@ def parser():
     p.add_argument('--file', help='submit：场景目录下的 SOP Markdown')
     p.add_argument('--work', type=int)
     p.add_argument('--as', dest='as_name', metavar='姓名', help='别人确认时写他的姓名')
+    p.add_argument('--settles', type=int, action='append', metavar='存疑编号',
+                   help='submit：这份 SOP 写回了这条口径存疑的决定，提交成功后关闭它（可重复）')
     p.set_defaults(handler=cmd_sop)
+
+    rule = actions('rule', cmd_rule)
+
+    def rule_action(name, help):
+        p = action(rule, name, help)
+        p.add_argument('--fetch', action='store_true', help='先重新读取线上分支（缺省每 5 分钟读取一次；刚合并完想马上看到时用）')
+        return p
+    p = rule_action('list', '线上口径的目录：各份 SOP 的规则引用与标题')
+    p.add_argument('--sop', metavar='文件', help='只列这份 SOP（文件名，可不带 .md）')
+    p = rule_action('search', '按业务词找线上口径，按相关程度排序')
+    p.add_argument('words', nargs='+', metavar='业务词')
+    p.add_argument('--limit', type=int, help='最多列出几条（缺省 8，最多 20）')
+    p = rule_action('show', '一条口径：线上原文与出处、变更经过、别的分支正在改成什么、验证它的场景与结论、还没写回的存疑')
+    p.add_argument('ref', metavar='规则引用', help='<SOP 文件>.md#R<n>')
+
+    doubt = actions('doubt', cmd_doubt)
+    p = action(doubt, 'list', '口径存疑（缺省列待决定与已决定待写回的）')
+    p.add_argument('--state', choices=('pending', 'open', 'decided', 'closed', 'all'), default='pending')
+    p.add_argument('--rule', metavar='规则引用', help='只列挂在这条规则上的')
+    action(doubt, 'show', '一条口径存疑').add_argument('id', type=int, metavar='存疑编号')
+    p = action(doubt, 'raise', '提出一条口径存疑，交给人决定')
+    p.add_argument('--title', required=True, help='一句话写明存疑的点')
+    p.add_argument('--text', required=True, help='看到的现象、原来的预期，以及为什么与口径对不上或口径没写到')
+    p.add_argument('--rule', metavar='规则引用', help='<SOP 文件>.md#R<n>；没有规则覆盖这个业务点时不写')
+    p.add_argument('--as', dest='as_name', metavar='姓名', help='别人提出时写他的姓名')
+    p = action(doubt, 'decide', '转达人的决定（决定只由人做；署名写做决定的人）')
+    p.add_argument('id', type=int, metavar='存疑编号')
+    p.add_argument('--text', required=True, help='决定原文：维持现有口径并澄清，或口径改成什么')
+    p.add_argument('--as', dest='as_name', metavar='姓名', help='做决定的人不是本机操作者时写他的姓名')
+    p = action(doubt, 'close', '决定已写回业务 SOP 之后关闭（sop submit --settles 会一并关闭）')
+    p.add_argument('ids', type=int, nargs='+', metavar='存疑编号')
+    p.add_argument('--note', help='写到了哪里')
+    p.add_argument('--as', dest='as_name', metavar='姓名')
 
     p = common(sub.add_parser('draft'))
     p.add_argument('action', choices=('annotations', 'resolve', 'approve', 'confirm'))

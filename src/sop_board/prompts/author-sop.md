@@ -1,6 +1,6 @@
 # 编写业务 SOP（工作 #$work）
 
-资料副本在 $directory/sources/（清单与摘要见 sources.json），别的分支与检出正在改的规则与场景（连内容）在 $directory/inflight.json。把 SOP 写成场景目录 $target 下的 Markdown 文件，新 SOP 与随之改正的已有 SOP 分别运行 `sop-board sop submit --file <该文件> --work $work`。同一工作可登记多份文件，每份的确认资料都取这次的 sources.json；有新资料时重新 `sop prepare`。
+资料副本在 $directory/sources/（清单与摘要见 sources.json），别的分支与检出正在改的规则与场景（连内容）在 $directory/inflight.json，还没写回的口径存疑在 $directory/doubts.json。把 SOP 写成场景目录 $target 下的 Markdown 文件，新 SOP 与随之改正的已有 SOP 分别运行 `sop-board sop submit --file <该文件> --work $work`。同一工作可登记多份文件，每份的确认资料都取这次的 sources.json；有新资料时重新 `sop prepare`。
 
 ## 依据
 
@@ -15,6 +15,14 @@
 - 每条交叉规则都到 $target 下的场景文件（`.yaml`）里找出验证它的已有场景：`refs` 指向该规则的，以及起点、步骤或预期落在该规则上的。场景文件在这项工作里只读；记下场景编号（如 `SOP-12-P01`）。SOP 原文里提到的用例编号不是场景编号。
 - 要改的已有规则在 inflight.json 里（别处也在改这条规则）时，把对方的分支、改的人与对方那版原文连同问题一起给使用者，由使用者定口径。新规则的编号避开 inflight.json 里别处新增的规则编号。
 - 登记后向使用者列出全部交叉，每条一行：已有 SOP 与规则编号、口径是否改变、验证它的已有场景编号；口径改变的，写明其中哪些场景的预期要随之修改（生成场景时修改）。没有交叉时说明核对过哪些 SOP 与场景文件。
+
+## 口径存疑
+
+doubts.json 列出还没写回的口径存疑，决定只由人做：
+
+- `state` 为 `decided`：`decision` 是人的决定。它涉及这次要写或要改的规则时，按决定写进对应规则（没有规则覆盖的，新增一条规则），提交这份 SOP 时带 `--settles <编号>`，命令在提交成功后关闭它。
+- `state` 为 `open`：还没有人决定。它涉及这次要写或要改的规则时，把存疑的标题、说明与提出人告诉使用者并取得决定；使用者说出决定后先运行 `sop-board doubt decide <编号> --text <决定原文>`（决定是别人做的，加 `--as <做决定的人>`），再按上一条写回。
+- 与这次工作无关的存疑保持原样，登记后的报告里列出它们的编号。
 
 ## 结构
 

@@ -177,7 +177,7 @@ def validate_distill_scope(context, scope):
         running = db.execute("SELECT id FROM local_work WHERE checkout=? AND kind='distill' AND status='prepared'",
                              (context.checkout.id,)).fetchone()
     if running:
-        reject(409, 'distill-prepared', 'work', f"检出 {context.checkout.name} 已有进行中的沉淀 #{running['id']}："
+        reject(409, 'distill-prepared', 'work', f"本分支已有进行中的沉淀 #{running['id']}："
                    f"先 sop-board distill submit；交不了（例如准备范围里的场景都改了）时 sop-board distill abandon --work {running['id']}")
     return found, derived, keys
 
@@ -206,7 +206,7 @@ def distill_prepare(context, scope, *, session):
         running = db.execute("SELECT id FROM local_work WHERE checkout=? AND kind='distill' AND status='prepared'",
                              (context.checkout.id,)).fetchone()
         if running:
-            reject(409, 'distill-prepared', 'work', f"检出 {context.checkout.name} 已有进行中的沉淀 #{running['id']}："
+            reject(409, 'distill-prepared', 'work', f"本分支已有进行中的沉淀 #{running['id']}："
                    f"先 sop-board distill submit；交不了（例如准备范围里的场景都改了）时 sop-board distill abandon --work {running['id']}")
         # 准备范围连同准备时的指纹：submit 只接收这个范围里、内容没变的场景。
         scope = [dict(scenario=k, fingerprint=scenes[k]['fingerprint']) for k in keys]

@@ -284,8 +284,10 @@ def sop_prepare(context, sources):
         shutil.copyfile(path, target)
         listing.append(dict(id=f'S{index}', name=path.name, path=str(target), sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
     (directory / 'sources.json').write_text(dumps(listing), encoding='utf-8')
-    from . import inflight
+    from . import doubts, inflight
     (directory / 'inflight.json').write_text(dumps(inflight.material(context)), encoding='utf-8')
+    # 还没写回的口径存疑：已决定的按决定改 SOP，待决定的先问使用者。
+    (directory / 'doubts.json').write_text(dumps(doubts.material(context)), encoding='utf-8')
     target_dir = context.checkout.scenarios_dir(context.project)
     prompt = Template(files('sop_board').joinpath('prompts', 'author-sop.md').read_text(encoding='utf-8')).substitute(
         work=work_id, directory=directory, target=target_dir, headings='、'.join(SOP_HEADINGS))
@@ -324,9 +326,13 @@ def sop_check(text, name, directory):
     return problems
 
 
-def sop_submit(context, file, *, by, work_id=None):
-    """一次编写工作可分别提交多份 SOP（新 SOP 与随之改正的已有 SOP），结果累计为 files 清单。"""
+def sop_submit(context, file, *, by, work_id=None, settles=()):
+    """一次编写工作可分别提交多份 SOP（新 SOP 与随之改正的已有 SOP），结果累计为 files 清单。
+    settles 是这份 SOP 写回了决定的口径存疑编号：提交前核对它们都已有人的决定，提交成功后关闭。"""
     work = load_work(context, 'author', work_id)
+    if settles:
+        from . import doubts
+        doubts.require_decided(context.store, settles)
     path = Path(file).expanduser().resolve()
     target_dir = context.checkout.scenarios_dir(context.project).resolve()
     if not path.is_file() or not path.is_relative_to(target_dir) or path.suffix != '.md':
@@ -348,7 +354,11 @@ def sop_submit(context, file, *, by, work_id=None):
     submitted.append(dict(file=path.name, confirmed_by=by, confirmed_at=confirmed_at))
     works.finish(context.store, work, checkout=context.checkout.name, branch=branch_of(context.project, context.checkout),
                  result=dict(files=submitted))
-    return dict(ok=True, work=work['id'], file=str(path), confirmed_by=by, files=submitted)
+    result = dict(ok=True, work=work['id'], file=str(path), confirmed_by=by, files=submitted)
+    if settles:
+        from . import doubts
+        result['settled'] = doubts.close(context.store, settles, by=by, note=f'随 {path.name} 写回（sop submit）')['closed']
+    return result
 
 
 def sop_files(context):

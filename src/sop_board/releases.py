@@ -55,37 +55,6 @@ def load(db, product):
     return Index(releases, scenes)
 
 
-def rule_versions(db, product):
-    """上线过的规则版本：versions 是（规则引用, 原文摘要）的集合，meanings 是（规则引用, 口径摘要）的集合，
-    latest 是每条规则最近一次上线时的原文摘要。"""
-    versions, meanings, latest = set(), set(), {}
-    for row in db.all('SELECT r.sop, r.rule, r.digest, r.text FROM release_rules r JOIN releases l ON l.id = r.release '
-                      'WHERE l.product=? ORDER BY l.seq', (product,)):
-        ref = sop_rules.reference(row['sop'], row['rule'])
-        versions.add((ref, row['digest']))
-        meanings.add((ref, sop_rules.meaning(row['text'])))
-        latest[ref] = row['digest']
-    return dict(versions=versions, meanings=meanings, latest=latest)
-
-
-def latest_content(db, product, kind, target):
-    """一条规则或场景最近一次上线时的那一版（带是哪次上线）；没上线过返回 None。"""
-    if kind == 'rule':
-        sop, _, rule = target.partition('#')
-        row = db.one('SELECT r.title, r.digest, r.text AS content, l.id, l.name, l.at FROM release_rules r JOIN releases l ON l.id = r.release '
-                     'WHERE l.product=? AND r.sop=? AND r.rule=? ORDER BY l.seq DESC LIMIT 1', (product, sop, rule))
-    else:
-        row = db.one('SELECT s.title, s.fingerprint AS digest, s.content, s.file, l.id, l.name, l.at FROM release_scenes s '
-                     'JOIN releases l ON l.id = s.release WHERE l.product=? AND s.scenario=? ORDER BY l.seq DESC LIMIT 1', (product, target))
-    if row is None:
-        return None
-    item = dict(title=row['title'], digest=row['digest'], release=dict(id=row['id'], name=row['name'], at=row['at']),
-                content=row['content'] if kind == 'rule' else json.loads(row['content']))
-    if kind != 'rule':
-        item['file'] = row['file']
-    return item
-
-
 def _text(value, field, limit, *, required):
     if value is None and not required:
         return None
@@ -98,6 +67,7 @@ def add(context, name, *, note=None, human_accepted=False, branch=None):
     """登记一次上线：保存当前检出里每条已确认场景的那一版、当时的状态与所取的结论、上线分支上的处置，以及每条 SOP 规则的原文。"""
     from . import config, scenarios
     from .cli import scene_board
+    from .status import branch_label
     name = _text(name, 'name', 80, required=True)
     note = _text(note, 'note', 2000, required=False)
     branch = _text(branch, 'branch', 200, required=False)
@@ -110,7 +80,7 @@ def add(context, name, *, note=None, human_accepted=False, branch=None):
     branch = branch or book.viewer.branch
     scenes = {key: scene for key, scene in found['scenarios'].items() if scene['status'] != 'draft'}
     if not scenes:
-        reject(409, 'release-empty', 'scenarios', '当前检出没有已确认的场景')
+        reject(409, 'release-empty', 'scenarios', f'分支 {branch_label(book.viewer.branch)} 上没有已确认的场景')
     store = context.store
     rules = sop_rules.scan(context.checkout.scenarios_dir(context.project))
     by, at = config.require_operator(), now()

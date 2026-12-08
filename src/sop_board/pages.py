@@ -7,11 +7,11 @@ from html import escape
 import json
 from urllib.parse import quote
 
-from .status import LABELS, ORDER, SCOPES
+from .status import LABELS, ORDER, SCOPES, branch_label
 
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E"
         "%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
-NAV = (('', '工作台'), ('/sop', '业务 SOP'), ('/inbox', '收件箱与待答复'),
+NAV = (('', '工作台'), ('/sop', '业务 SOP'), ('/rules', '线上口径'), ('/inbox', '收件箱与待答复'),
        ('/runs', '运行记录'), ('/attention', '待人处理'), ('/notes', '产品备注'), ('/releases', '上线记录'), ('/report', '报告'))
 
 
@@ -156,7 +156,7 @@ def report(project, checkout, markdown, keys, *, local, operator=None, file=None
     html = re.sub(r'<(strong)>([^<]+)</\1>', link, html)
     body = f'''
 <section class="page">
-  {page_head('报告', f'分支 {escape(branch or checkout)} 上要关注的结论；全部场景在工作台看。点场景编号到工作台看详情与证据。')}
+  {page_head('报告', f'分支 {escape(branch_label(branch))} 上要关注的结论；全部场景在工作台看。点场景编号到工作台看详情与证据。')}
   <div class="toolbar"><a class="button primary" href="?{escape(urlencode(dict(query, download=1)))}">下载 Markdown</a>{picker}{zip_hint}</div>
   <div class="markdown report-view">{html}</div>
 </section>'''
@@ -179,7 +179,7 @@ def notes_hint(project, waiting):
 
 def attention_table(project, checkout, items, *, local, empty, branches=None):
     """待人处理表：编号、种类、内容（卡住的场景链接回详情，标出疑似缺陷）、登记人与时间；本机每行可勾选。
-    branches 是本机各检出名 → 分支，用来写别处卡住的条目卡在哪个分支。"""
+    branches 是本机各检出名 → 分支，用来写别处卡住的条目卡在哪个分支（页面只写分支名）。"""
     board = f'/p/{quote(project)}?checkout={quote(checkout)}'
     branches = branches or {}
     rows = []
@@ -190,7 +190,7 @@ def attention_table(project, checkout, items, *, local, empty, branches=None):
             key = item['scenarios'][0]
             marks.append(f'<a class="mono" href="{escape(board)}#{quote(key, safe="")}">{escape(key)}</a>')
             if not item['active']:
-                where = (f'分支 {branches.get(item["checkout"]) or item["checkout"]}' if item['here']
+                where = (f'分支 {branch_label(branches.get(item["checkout"]))}' if item['here']
                          else f'{item["machine"]} 的机器上')
                 marks.append(f'<span class="muted">卡在{escape(where)}</span>')
             if hold['suspect_defect']:
@@ -233,7 +233,7 @@ def attention(project, checkout, items, *, local, operator=None, notes=None, bra
 <section class="page">
   {page_head('待人处理', lead)}
   {notes_hint(project, notes) if notes else ''}
-  <div class="card flush"><h2 class="pad">要人处理的（{len(now)}）<span class="muted small">　分支 {escape(branch or checkout)}</span></h2>
+  <div class="card flush"><h2 class="pad">要人处理的（{len(now)}）<span class="muted small">　分支 {escape(branch_label(branch))}</span></h2>
   {attention_table(project, checkout, now, local=local, empty="没有要人处理的事")}
   {f'<div class="pad">{actions}</div>' if now or elsewhere else ''}</div>
   {folded}
@@ -279,7 +279,7 @@ def releases(project, checkout, items, *, branch, local, operator=None):
     form = ''
     if local:
         form = f'''<div class="card"><h2>登记上线</h2>
-  <p class="muted">登记的是分支 {escape(branch or checkout)} 现在的场景：先切到上线的那份代码（通常是合并后的主分支）再登记。草稿不进上线记录。</p>
+  <p class="muted">登记的是分支 {escape(branch_label(branch))} 现在的场景：先切到上线的那份代码（通常是合并后的主分支）再登记。草稿不进上线记录。</p>
   <form id="release-add" class="stack" data-checkout="{escape(checkout)}">
     <label class="field"><span>名称</span><input name="name" required maxlength="80" placeholder="需求名或版本号，一个产品里不重复"></label>
     <label class="field"><span>上线的分支</span><input name="branch" maxlength="200" value="{escape(branch or '')}" placeholder="记下这个分支上的处置；分支已删除也可以填"></label>
@@ -419,3 +419,186 @@ def inbox(project, items, questions, *, local, operator=None):
 </section>'''
     return layout(project, '收件箱与待答复', body, local=local, active='/inbox', page='inbox', operator=operator)
 
+
+# ---- 线上口径与口径存疑 ----
+
+DOUBT_PILLS = {'open': 'warn', 'decided': 'not-run', 'closed': 'pass'}
+
+
+def rule_link(project, ref, label=None):
+    return f'<a href="/p/{quote(project)}/rules?rule={quote(ref, safe="")}">{escape(label or ref)}</a>'
+
+
+def source_note(source):
+    """出处：读的是线上分支的哪个提交、什么时候取得的。"""
+    fetched = f'取得于 {escape(source["fetched_at"])}' if source['fetched_at'] else '还没有成功取得过，读的是本机已有的内容'
+    note = (f'<p class="muted small">出处：线上分支 <strong>{escape(source["branch"])}</strong> · 提交 <span class="mono">{escape(source["commit"])}</span>'
+            f'（{escape(source["committed_at"])}）· {fetched} · <button type="button" class="link" data-rules-refresh>重新读取</button></p>')
+    if source.get('fetch_error'):
+        note += f'<p class="error-bar">没有取到线上分支的最新内容，下面是上一次取到的：{escape(source["fetch_error"])}</p>'
+    return note
+
+
+def doubt_card(project, item, *, local):
+    """一条口径存疑：状态、挂在哪条规则上、谁提的、内容与决定；没写回的带决定表单，本机另带“已写回”的关闭按钮。"""
+    marks = [f'<span class="pill {DOUBT_PILLS[item["state"]]}">{escape(item["label"])}</span>',
+             f'<span class="chip">{rule_link(project, item["rule"])}</span>' if item['rule'] else '<span class="chip">没有规则覆盖</span>']
+    if item.get('rule_changed'):
+        marks.append('<span class="chip" title="提出之后线上这条规则改过：决定与写回时对照现在的原文">提出之后线上原文改过</span>')
+    decision = closed = form = ''
+    if item['decision']:
+        decision = (f'<p class="note-text"><strong>决定</strong>（{escape(item["decided_by"])}，{escape(item["decided_at"])}）：'
+                    f'{escape(item["decision"])}</p>')
+        if item['earlier_decisions']:
+            past = ''.join(f'<p class="note-text muted">{escape(old["by"])}，{escape(old["at"])}：{escape(old["decision"])}</p>'
+                           for old in reversed(item['earlier_decisions']))
+            decision += f'<details><summary class="muted small">此前的决定（{len(item["earlier_decisions"])}，已被改写）</summary>{past}</details>'
+    if item['state'] == 'closed':
+        note = f'：{escape(item["closed_note"])}' if item['closed_note'] else ''
+        closed = f'<p class="muted small">{escape(item["closed_by"])} 写回业务 SOP，{escape(item["closed_at"])}{note}</p>'
+    else:
+        fields = (f'<label class="field"><span>{"改决定" if item["decision"] else "决定"}</span><textarea name="decision" rows="3" required '
+                  f'maxlength="4000" placeholder="维持现有口径并澄清，或口径改成什么">{escape(item["decision"] or "")}</textarea></label>'
+                  f'{signer_line()}<div class="form-actions"><button class="primary" type="submit">提交决定</button>'
+                  f'<span class="message" role="status"></span></div>')
+        form = f'<form class="doubt-decide stack" data-doubt="{item["id"]}">{fields}</form>'
+        if item['decision']:
+            form = f'<details><summary class="muted small">改决定</summary>{form}</details>'
+            if local:
+                form += (f'<div class="note-actions"><button type="button" data-doubt-close="{item["id"]}" '
+                         f'title="决定已经写进业务 SOP 之后关闭；写回由会话用 sop-board sop submit --settles 一并完成">已写回业务 SOP，关闭</button>'
+                         f'<span class="message" role="status"></span></div>')
+    return (f'<article class="note-card" id="doubt-{item["id"]}"><header><span class="mono">#{item["id"]}</span>'
+            f'<strong>{escape(item["title"])}</strong>{"".join(marks)}</header>'
+            f'<p class="note-text clamp">{escape(item["text"])}</p>'
+            f'<p class="muted small">{escape(item["raised_by"])} {escape(item["raised_via"])}，{escape(item["raised_at"])}</p>'
+            f'{decision}{closed}{form}</article>')
+
+
+def doubt_form(rule=None):
+    where = (f'<input type="hidden" name="rule" value="{escape(rule)}">' if rule else
+             '<label class="field"><span>规则引用</span><input name="rule" maxlength="300" '
+             'placeholder="&lt;SOP 文件&gt;.md#R&lt;n&gt;；没有规则覆盖这个业务点时不填"></label>')
+    return f'''<form class="doubt-raise stack">
+    {where}
+    <label class="field"><span>一句话</span><input name="title" required maxlength="120" placeholder="存疑的点"></label>
+    <label class="field"><span>说明</span><textarea name="text" rows="4" required maxlength="4000"
+      placeholder="看到的现象、原来的预期，以及为什么与口径对不上或口径没写到"></textarea></label>
+    {signer_line()}
+    <div class="form-actions"><button class="primary" type="submit">提出口径存疑</button><span class="message" role="status"></span></div>
+  </form>'''
+
+
+def rule_detail(project, detail, *, local):
+    """一条口径：线上原文、变更经过、别的分支正在改成什么、验证它的场景与结论、还没写回的存疑与提出表单。"""
+    rule, ref = detail.get('rule'), detail['ref']
+    parts = []
+    if rule is None:
+        parts.append(f'<h2>{escape(ref)}</h2><p class="muted">线上分支 {escape(detail["source"]["branch"])} 上还没有这条规则，下面是分支上正在新增的内容。</p>')
+    else:
+        cites = '、'.join(rule_link(project, item['ref'], item['ref'] + (' ' + item['title'] if item['title'] else '')) for item in rule['cites'])
+        cited = '、'.join(rule_link(project, item['ref'], item['ref'] + ' ' + item['title']) for item in rule['cited_by'])
+        parts.append(f'<h2>{escape(ref)}</h2><p class="muted small">所属 SOP：{escape(rule["sop_title"])}（{escape(rule["sop"])}）</p>'
+                     f'<div class="markdown">{rule["html"]}</div>'
+                     f'{f"<p class=small>引用的规则：{cites}</p>" if cites else ""}{f"<p class=small>被这些规则引用：{cited}</p>" if cited else ""}')
+        changes = ''.join(
+            f'<li>{escape(change["at"])} <strong>{escape(change["label"])}</strong> <span class="muted small">提交 {escape(change["commit"])}：'
+            f'{escape(change["subject"])}</span>'
+            + (f'<details><summary class="muted small">改之前的原文</summary><p class="note-text">{escape(change["before"])}</p></details>'
+               if change['before'] else '') + '</li>' for change in detail['history'])
+        parts.append(f'<h3>变更经过</h3><p class="muted small">合并进线上分支的时间，新到旧。</p><ul class="plain">{changes or "<li>没有读到提交历史</li>"}</ul>')
+    changing = ''.join(
+        f'<li>分支 <strong>{escape(change["branch"])}</strong>，{escape(change["by"] or "未署名")}（{escape(change["machine"])}），{escape(change["at"])}'
+        f'<details><summary class="muted small">改成的内容</summary><p class="note-text">{escape(change["text"])}</p></details></li>'
+        for change in detail['changing'])
+    parts.append(f'<h3>别的分支正在改（还没合并进线上分支）</h3><ul class="plain">{changing or "<li class=muted>没有</li>"}</ul>')
+    scenes = ''.join(
+        f'<tr><td class="mono"><a href="/p/{quote(project)}?scope=all#{quote(item["id"], safe="")}">{escape(item["id"])}</a></td>'
+        f'<td>{escape(item["title"])}</td><td>{escape(item["label"])}</td>'
+        f'<td class="muted small">{escape(" · ".join(part for part in (item["branch"], item["environment"] and "环境 " + item["environment"], item["at"]) if part))}</td></tr>'
+        for item in detail['scenarios'])
+    parts.append('<h3>验证这条口径的场景</h3><p class="muted small">状态是线上这一版场景内容上最新的结论。</p>'
+                 + (f'<div class="table-wrap inline"><table><thead><tr><th>场景</th><th>标题</th><th>状态</th><th>结论出处</th></tr></thead>'
+                    f'<tbody>{scenes}</tbody></table></div>' if scenes else '<p class="muted">没有场景引用这条规则</p>'))
+    if detail['unreadable']:
+        files = '、'.join(f'{escape(item["file"])}（{escape(item["problem"])}）' for item in detail['unreadable'])
+        parts.append(f'<p class="error-bar">线上有读不了的场景文件，里面的场景没有列出：{files}</p>')
+    cards = ''.join(doubt_card(project, item, local=local) for item in detail['doubts'])
+    parts.append(f'<h3>还没写回的口径存疑（{len(detail["doubts"])}）</h3><div class="note-list">{cards or "<p class=muted>没有</p>"}</div>'
+                 f'<details><summary>对这条口径提出存疑</summary>{doubt_form(ref)}</details>')
+    return f'<div class="card" id="rule-detail">{"".join(parts)}</div>'
+
+
+def rules(project, *, catalog, results, query, detail, problem, doubts, counts, addresses, lan, local, operator=None):
+    """线上口径页。目录视图：搜索与目录在前，口径存疑（待决定、待写回、已写回）在后；带 rule 时只看这一条口径和它的存疑。"""
+    lead = ('线上代码所实现的业务规则，取自线上分支上的业务 SOP。核对疑似缺陷、整理新需求时以这里为准；'
+            '口径没写到、有歧义或应当调整时提出口径存疑，由人决定，决定写回业务 SOP 后关闭。')
+    home = f'/p/{quote(project)}/rules'
+    blocks = []
+    if catalog is not None:
+        blocks.append(source_note(catalog['source']))
+    if problem:
+        blocks.append(f'<p class="error-bar">{escape(problem)}</p>')
+    pending = counts['open'] + counts['decided']
+    search = (f'<form class="search-row" method="get" action="{home}">'
+              f'<input class="search" type="search" name="q" value="{escape(query)}" placeholder="搜索业务词，多个词用空格分开（如：额度 锁定）">'
+              f'<button type="submit">搜索</button></form>')
+    if detail is not None:
+        # 一条口径：搜索留着，目录与全部存疑各给一个回去的链接。
+        blocks.append(f'<div class="card">{search}<p class="small"><a href="{home}">← 口径目录</a>　'
+                      f'<a href="{home}#doubts">全部口径存疑（{pending} 条还没写回）</a></p></div>')
+        blocks.append(rule_detail(project, detail, local=local))
+    else:
+        if catalog is not None:
+            if results is not None:
+                if results['results']:
+                    head = (f'没有整体相关的口径，下面 {len(results["results"])} 条只命中了部分字眼' if results['partial']
+                            else f'找到 {results["matched"]} 条相关口径，按相关程度列出前 {len(results["results"])} 条')
+                else:
+                    head = '没有找到相关的线上口径：换成更短的业务词再找；仍然找不到，很可能没有规则覆盖这个业务点'
+                missing = f'<p class="muted small">线上口径里没有出现的字眼：{escape("、".join(results["missing"]))}</p>' if results['missing'] else ''
+                rows = ''.join(
+                    f'<li>{rule_link(project, item["ref"], item["title"])} <span class="muted small">{escape(item["sop_title"])}</span>'
+                    + (f' <span class="pill warn">存疑 {item["doubts"]}</span>' if item['doubts'] else '')
+                    + f'<p class="muted small">{escape(item["snippet"])}</p></li>' for item in results['results'])
+                listing = f'<p>{head}　<a href="{home}">看目录</a></p>{missing}<ul class="plain">{rows}</ul>'
+            else:
+                listing = ''.join(
+                    f'<details{" open" if len(catalog["sops"]) == 1 else ""}><summary>{escape(sop["title"])} '
+                    f'<span class="muted small">{escape(sop["name"])} · {len(sop["rules"])} 条</span></summary><ul class="plain">'
+                    + ''.join(f'<li>{rule_link(project, rule["ref"], rule["title"])}'
+                              + (f' <span class="pill warn">存疑 {rule["doubts"]}</span>' if rule['doubts'] else '') + '</li>' for rule in sop['rules'])
+                    + '</ul></details>' for sop in catalog['sops'])
+                if catalog['incoming']:
+                    listing += ('<details><summary>线上还没有、分支上正在新增的规则 '
+                                f'<span class="muted small">{len(catalog["incoming"])} 条</span></summary><ul class="plain">'
+                                + ''.join(f'<li>{rule_link(project, item["ref"], item["title"])} <span class="muted small">'
+                                          f'分支 {escape(item["branch"])}，{escape(item["by"] or "未署名")}</span></li>' for item in catalog['incoming'])
+                                + '</ul></details>')
+            waiting = (f'<p class="small"><a href="#doubts">口径存疑：{counts["open"]} 条等人决定，{counts["decided"]} 条已决定、等写回业务 SOP</a></p>'
+                       if pending else '')
+            blocks.append(f'<div class="card" id="catalog"><h2>线上口径（{catalog["total"]} 条规则）</h2>{search}{waiting}{listing}</div>')
+        open_items = [item for item in doubts if item['state'] == 'open']
+        decided = [item for item in doubts if item['state'] == 'decided']
+        closed = [item for item in doubts if item['state'] == 'closed']
+        cards = lambda items: ''.join(doubt_card(project, item, local=local) for item in items)   # noqa: E731
+        how = ('决定须署名。已决定的由开发者的会话写回业务 SOP（sop-board sop submit --settles &lt;编号&gt;），写回后关闭。'
+               if local else '决定须署名。已决定的由开发者的会话写回业务 SOP，写回后关闭。')
+        blocks.append(f"""<div class="card" id="doubts"><h2>口径存疑</h2>
+  <p class="muted">{how}</p>
+  <h3>待决定（{counts["open"]}）</h3><div class="note-list">{cards(open_items) or '<p class="muted">没有等人决定的存疑</p>'}</div>
+  <h3>已决定，待写回（{counts["decided"]}）</h3><div class="note-list">{cards(decided) or '<p class="muted">没有</p>'}</div>
+  {f'<details class="folded"><summary>已写回（{counts["closed"]}）</summary><div class="note-list">{cards(closed)}</div></details>' if closed else ''}
+  <details{' open' if not doubts else ''}><summary>提出口径存疑</summary>{doubt_form()}</details></div>""")
+        if addresses:
+            listed = '、'.join(f'<span class="mono">{escape(address)}</span>' for address in addresses)
+            connect = (f'把 MCP 服务地址 {listed} 加到自己的 agent 客户端，agent 就能查线上口径、提出口径存疑：</p>'
+                       f'<ul class="plain small"><li>Claude Code：<span class="mono">claude mcp add --transport http flow-board {escape(addresses[0])}</span></li>'
+                       f'<li>Codex：<span class="mono">codex mcp add flow-board --url {escape(addresses[0])}</span></li></ul><p class="muted small">'
+                       '口径存疑只由人决定：agent 可以查、可以提，不能决定。')
+        else:
+            connect = '看板带 --lan 启动后，团队成员的 agent 可以经 MCP 查线上口径、提出口径存疑。' if not lan else ''
+        if connect:
+            blocks.append(f'<div class="card"><h2>给团队成员的 agent 接入</h2><p class="muted">{connect}</p></div>')
+    body = f'<section class="page">{page_head("线上口径", lead)}{"".join(blocks)}</section>'
+    return layout(project, '线上口径', body, local=local, active='/rules', page='rules', operator=operator)

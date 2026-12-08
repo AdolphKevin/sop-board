@@ -57,6 +57,8 @@
   // 工作台的筛选（分支、环境）与范围（scope）放在地址里，随请求一起带给接口。
   const FILTER_FIELDS = ['branch', 'environment', 'scope'];
   // 筛选说明：筛选后状态、计数与历史只用符合条件的结论。
+  // 页面只用分支称呼代码版本；不在分支上时写“无分支”（与服务端 status.NO_BRANCH 一致）。
+  const branchName = branch => branch || '（无分支）';
   const filterText = filters => [filters?.branch ? `分支 ${filters.branch}` : null,
     filters?.environment ? `环境 ${filters.environment}` : null].filter(Boolean).join('、');
   // 状态所取记录的分支、环境与时间。
@@ -112,7 +114,7 @@
         about: textField('业务说明'),
         adapter: objectField('看板拉起这个环境（adapter，只用于名为“本机”的环境）', {
           env: {...commandField('环境启动命令'), required: true}, worktree: commandField('建立工作树命令'), cleanup: commandField('清理工作树命令'),
-          ports: linesField('基础端口', {numbers: true}), port_step: numberField('检出端口步长'), ready_timeout: numberField('就绪时限（秒）'),
+          ports: linesField('基础端口', {numbers: true}), port_step: numberField('各分支端口间隔'), ready_timeout: numberField('就绪时限（秒）'),
           service_timeout: numberField('服务停启时限（秒）'), services: mapField('服务列表', objectField('服务', {
             about: textField('业务说明', {required: true}), stoppable: boolField('允许停启'),
           }), '服务名称'),
@@ -279,10 +281,10 @@
   }
 
   function occupantText(item) {
-    if (item.kind === 'environment') return `检出 ${item.checkout} 的环境正在运行`;
-    if (item.kind === 'browser') return `检出 ${item.checkout} 的身份 ${item.identity} 的浏览器正在使用`;
+    if (item.kind === 'environment') return `分支 ${item.branch} 的环境正在运行`;
+    if (item.kind === 'browser') return `分支 ${item.branch} 的身份 ${item.identity} 的浏览器正在使用`;
     const label = {work: '工作', launch: '启动'}[item.kind] || item.kind;
-    return `${label} #${item.id}（检出 ${item.checkout}）`;
+    return `${label} #${item.id}（分支 ${item.branch}）`;
   }
 
   function settingsExtras() {
@@ -359,7 +361,8 @@
     };
     Object.entries(content.repos || {}).forEach(([a, p]) => add(a, p));
     const rest = settingsEditor(objectField('', {
-      scenarios: objectField('场景目录', {repo: textField('场景仓库别名', {required: true}), path: textField('仓内目录', {required: true})}),
+      scenarios: objectField('场景目录', {repo: textField('场景仓库别名', {required: true}), path: textField('仓内目录', {required: true}),
+        online_branch: textField('线上分支（线上口径取自这个分支，如 main；不填没有线上口径）')}),
       snapshot_exclude: mapField('快照排除目录', linesField('仓内相对路径'), '仓库别名'),
     }), Object.fromEntries(Object.entries(content).filter(([key]) => !['repos', 'identities'].includes(key))), () => '', form.fields);
     host.append(items, el('button', {type: 'button', onclick: () => add()}, '添加仓库'), rest.host);
@@ -527,13 +530,18 @@
         `上线 #${data.scope.release}`, el('span', {'aria-hidden': 'true'}, '×'))] : []));
   }
 
-  // 顶栏的分支切换：非开发人员不知道“检出”，只写分支名；同一分支在几个检出里时后面加检出名区分，
-  // 不在分支上时写检出名；只有一个检出时只显示分支名，不能切换。
+  // 顶栏的分支切换：页面不出现“检出”，选项只写分支名（不在分支上写“无分支”）；
+  // 几项写法相同时依次加（2）（3）区分。只有一项时只显示分支名，不能切换。
   function fillCheckouts(checkouts, current) {
     const host = $('#version-switch'), select = $('#checkout'), name = $('#version-name');
     if (!host || !select || !name || !checkouts?.length) return;
-    const shared = branch => checkouts.filter(c => c.branch === branch).length > 1;
-    const label = c => !c.branch ? `${c.name}（不在分支上）` : shared(c.branch) ? `${c.branch}（${c.name}）` : c.branch;
+    const seen = {};
+    const labels = new Map(checkouts.map(c => {
+      const text = branchName(c.branch);
+      seen[text] = (seen[text] || 0) + 1;
+      return [c.name, seen[text] > 1 ? `${text}（${seen[text]}）` : text];
+    }));
+    const label = c => labels.get(c.name);
     const only = checkouts.length < 2;
     host.hidden = false;
     select.hidden = only;
@@ -1447,7 +1455,7 @@
       message);
   }
 
-  // ---- 别处在改：别的机器或检出里还没上线的改动，内容与这里不同 ----
+  // ---- 别处在改：别的机器或检出里相对线上分支进行中的改动，内容与这里不同 ----
 
   const inflightWho = item => `${item.by || '未署名'} · ${item.machine} · 分支 ${item.branch}（${item.change}，${item.at}）`;
 
@@ -1457,24 +1465,34 @@
     return el('div', {class: 'version'}, el('p', {}, el('strong', {}, version.title || '')), ...contentSections(version.content || {}));
   }
 
-  // 别处也在改这条规则或场景：先列出谁在哪里改的，再取各版内容（已上线的那一版、别处的各版），收起显示。
+  // 别处也在改这条规则或场景：先列出谁在哪里改的，再取各版内容（线上的那一版、别处的各版），收起显示。
   function inflightBlock(people, target) {
     if (!people?.length) return null;
     const versions = el('div', {class: 'versions'}, el('p', {class: 'muted'}, '正在读取对方的内容…'));
     const block = el('section', {class: 'block inflight'}, el('h3', {}, '别处也在改'),
-      el('p', {}, '下面这些分支上的内容与这里不同，还没有上线；合并分支前由人决定取哪一版。'), versions);
+      el('p', {}, '下面这些分支上的内容与这里不同，还没有合并进线上分支；合并分支前由人决定取哪一版。'), versions);
     api('/api/inflight?' + query({target})).then(data => {
       const version = (label, item) => el('details', {}, el('summary', {}, label), inflightContent(data.kind, item));
       versions.replaceChildren(
         ...data.others.map(other => version(inflightWho(other), other)),
-        ...(data.shipped ? [version(`已上线的那一版（上线 #${data.shipped.release.id} ${data.shipped.release.name}，${data.shipped.release.at}）`, data.shipped)] : []));
+        ...(data.online ? [version(`线上的那一版（分支 ${data.online.source.branch} · 提交 ${data.online.source.commit}，${data.online.source.committed_at}）`, data.online)] : []));
     }).catch(error => versions.replaceChildren(el('p', {class: 'finding'}, error.message)));
     return block;
   }
 
-  // 工作台概况里的“别处在改”：各检出在改多少，以及与本检出相交的地方。
+  // 工作台概况里的口径存疑：还有几条等人决定、几条已决定等写回业务 SOP。
+  function doubtsOverview(counts) {
+    if (!counts || !(counts.open || counts.decided)) return null;
+    return el('section', {class: 'block'}, el('h3', {}, '口径存疑'),
+      el('p', {}, [counts.open ? `${counts.open} 条等人决定` : null, counts.decided ? `${counts.decided} 条已决定、等写回业务 SOP` : null]
+        .filter(Boolean).join('，') + '。',
+        el('a', {href: `/p/${encodeURIComponent(board.data.project)}/rules#doubts`}, '到“线上口径”页处理')));
+  }
+
+  // 工作台概况里的“别处在改”：别的分支在改多少，以及与这里相交的地方。
   function inflightOverview(data) {
-    if (!data?.others?.length) return null;
+    // 没有比较的底（没有声明线上分支，或读不到）时写明不知道的原因。
+    if (!data?.others?.length) return data?.note ? el('section', {class: 'block inflight'}, el('h3', {}, '别处在改'), el('p', {class: 'muted'}, '不知道。' + data.note)) : null;
     const scene = key => board.data.items[key]
       ? el('a', {href: '#' + encodeURIComponent(key), onclick: event => { event.preventDefault(); select(key, {fromHash: true}); }}, key) : key;
     const list = values => values.flatMap((value, index) => index ? ['、', value] : [value]);
@@ -1576,28 +1594,28 @@
       e.about ? `：${e.about}` : '')));
   }
 
-  // 本检出各服务的状态与业务说明，只在本机页面显示（内网接口不返回 environment）。
+  // 当前分支的本机环境里各服务的状态与业务说明，只在本机页面显示（内网接口不返回 environment）。
   function servicesBlock(environment) {
     if (!config.local || !environment?.services?.length) return null;
     const ENV = {ready: '就绪', starting: '启动中', failed: '启动失败', stopped: '未运行'};
     const tone = {running: 'pass', stopped: 'skip', absent: 'not-run', crashed: 'fail', unreported: 'blocked', down: 'skip'};
-    return el('section', {class: 'block services'}, el('h3', {}, `本检出的服务（环境“${environment.name || '本机'}”${ENV[environment.state] || environment.state}）`),
+    return el('section', {class: 'block services'}, el('h3', {}, `分支 ${branchName(board.data.branch)} 的服务（环境“${environment.name || '本机'}”${ENV[environment.state] || environment.state}）`),
       el('ul', {class: 'service-list'}, environment.services.map(s => el('li', {},
         pill(tone[s.state] || 'skip', s.label), el('span', {class: 'mono'}, ' ' + s.name), el('span', {class: 'muted'}, `（${s.about}）`),
         s.stoppable ? el('span', {class: 'tag'}, '可停') : null))));
   }
 
-  // 环境当前属于哪个检出、在用的运行与身份、排队的会话，只在本机页面显示。
+  // 环境当前由哪个分支上的哪些运行与身份在用、排队的会话，只在本机页面显示。
   function occupancyBlock(environment) {
     if (!config.local || !environment?.holder) return null;
     const {holder, waiting = []} = environment;
     const runs = holder.runs || [];
     const owner = runs.length
-      ? el('p', {}, `环境属于检出 ${holder.checkouts.join('、')}：` + runs.map(r => `运行 #${r.run}` + (r.identities.length ? `（${r.identities.join('、')}）` : '')).join('；'))
+      ? el('p', {}, `环境正由分支 ${holder.branches.join('、')} 使用：` + runs.map(r => `运行 #${r.run}` + (r.identities.length ? `（${r.identities.join('、')}）` : '')).join('；'))
       : el('p', {class: 'muted'}, '环境空闲：没有运行在用。');
     const queue = waiting.length
       ? el('ol', {class: 'queue-list'}, waiting.map(w => el('li', {},
-          `检出 ${w.checkout} · 会话 ${w.session}` + (w.identities.length ? ` · 身份 ${w.identities.join('、')}` : '')
+          `分支 ${w.branch} · 会话 ${w.session}` + (w.identities.length ? ` · 身份 ${w.identities.join('、')}` : '')
           + ` · 已等 ${w.waited} 秒` + (w.waiting ? '' : '（暂时断开，保留位置）'))))
       : el('p', {class: 'muted'}, '没有排队的会话。');
     return el('section', {class: 'block occupancy'}, el('h3', {}, `环境“${environment.name || '本机'}”的占用与排队`), owner, queue);
@@ -1621,7 +1639,7 @@
     const urgent = Object.entries(items).filter(([, item]) => !item.disposition && !item.leftover && ['fail', 'blocked', 'changed'].includes(item.state));
     const releases = board.data.releases || [], spread = board.data.iteration;
     pane.replaceChildren(el('div', {class: 'overview'},
-      el('div', {}, el('h1', {}, `${board.data.branch || board.data.checkout} · ${releases.length ? board.data.scope.label + ' ' : ''}${total} 条场景`),
+      el('div', {}, el('h1', {}, `${branchName(board.data.branch)} · ${releases.length ? board.data.scope.label + ' ' : ''}${total} 条场景`),
         el('p', {class: 'muted'}, `产品 ${board.data.product.name}` + (board.data.product.shared ? '（共享库' + (board.data.product.database ? ' ' + board.data.product.database : '') + '）' : '（本机）')
           + ` · 本机 ${board.data.machine}`),
         filterText(board.data.filters) ? el('p', {}, `筛选：${filterText(board.data.filters)}，状态、计数与统计只用符合条件的结论。`) : null,
@@ -1639,6 +1657,7 @@
       servicesBlock(board.data.environment),
       occupancyBlock(board.data.environment),
       inflightOverview(board.data.inflight),
+      doubtsOverview(board.data.doubts),
       el('section', {class: 'block'}, el('h3', {}, `需要处理（${urgent.length}）`),
         urgent.length ? el('ul', {class: 'todo'}, urgent.map(([key, item]) => el('li', {},
           el('div', {class: 'row selectable', onclick: () => select(key, {fromHash: true})},
@@ -1707,7 +1726,8 @@
       answer ? el('span', {class: `dot ${answer[0]}`, title: answer[1]}) : el('span', {class: 'dot hollow'}),
       el('span', {class: 'stitle', title: label || shortTitle(section.title)}, label || shortTitle(section.title)),
       section.inflight_elsewhere?.length ? el('span', {class: 'tag inflight',
-        title: '别处也在改这条规则：' + section.inflight_elsewhere.map(inflightWho).join('；')}, '别') : null);
+        title: '别处也在改这条规则：' + section.inflight_elsewhere.map(inflightWho).join('；')}, '别') : null,
+      section.doubts ? el('span', {class: 'tag doubt', title: `这条规则有 ${section.doubts} 条口径存疑还没写回，改它之前先到“线上口径”页看人的决定`}, '疑') : null);
   }
 
   function renderDocFilters() {
@@ -1840,6 +1860,9 @@
       answer ? el('div', {class: `banner ${answer[0]}`}, pill(answer[0], answer[1])) : null,
       body,
       ...sections.filter(s => s.inflight_elsewhere?.length).map(s => inflightBlock(s.inflight_elsewhere, s.rule)),
+      ...sections.filter(s => s.doubts).map(s => el('section', {class: 'block doubt'}, el('h3', {}, '口径存疑'),
+        el('p', {}, `${s.rule} 有 ${s.doubts} 条口径存疑还没写回。改这条规则之前先看人的决定：`,
+          el('a', {href: `${location.pathname.replace(/\/sop$/, '/rules')}?rule=${encodeURIComponent(s.rule)}`}, '到“线上口径”页查看')))),
       el('div', {class: 'pager'}, nav(-1, '← 上一节'), nav(1, '下一节 →'))));
     pane.scrollTop = 0;
     renderMermaid(body);
@@ -2100,6 +2123,56 @@
     });
   }
 
+  // 线上口径页：提出口径存疑、署名决定；本机另可在决定写回业务 SOP 之后关闭。成功后重新载入页面。
+  async function startRules() {
+    // 缺省每 5 分钟读取一次线上分支；刚合并完想马上看到时点“重新读取”。
+    for (const button of document.querySelectorAll('[data-rules-refresh]')) {
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        button.textContent = '正在读取…';
+        try { await post('/api/rules/refresh', {}); location.reload(); }
+        catch (error) { button.disabled = false; button.textContent = '没有读到：' + error.message; }
+      });
+    }
+    const field = (form, name) => form.elements.namedItem(name)?.value.trim() || '';
+    for (const form of document.querySelectorAll('form.doubt-raise')) {
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const message = form.querySelector('.message');
+        const by = requireName(message);
+        if (!by) return;
+        message.textContent = '正在提交…';
+        try {
+          const result = await post('/api/doubt', {rule: field(form, 'rule') || null, title: field(form, 'title'), text: field(form, 'text'), by});
+          location.hash = 'doubt-' + result.doubt;
+          location.reload();
+        } catch (error) { message.textContent = '没有提交：' + error.message; }
+      });
+    }
+    for (const form of document.querySelectorAll('form.doubt-decide')) {
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const message = form.querySelector('.message');
+        const by = requireName(message);
+        if (!by) return;
+        message.textContent = '正在保存…';
+        try {
+          await post('/api/doubt/decide', {id: Number(form.dataset.doubt), decision: field(form, 'decision'), by});
+          location.reload();
+        } catch (error) { message.textContent = '没有保存：' + error.message; }
+      });
+    }
+    for (const button of document.querySelectorAll('[data-doubt-close]')) {
+      button.addEventListener('click', async () => {
+        const id = Number(button.dataset.doubtClose), message = button.parentElement.querySelector('.message');
+        const note = window.prompt(`口径存疑 #${id} 的决定已经写进业务 SOP？可以写一句写到了哪里（可不填）：`, '');
+        if (note === null) return;
+        try { await post('/api/doubt/close', {ids: [id], note}); location.reload(); }
+        catch (error) { message.textContent = '没有关闭：' + error.message; }
+      });
+    }
+  }
+
   // 长文字缺省只显示几行，点一下展开或收起（只在确实被截断时）。
   function setupClamp() {
     for (const block of document.querySelectorAll('.clamp:not(.clamped)')) {
@@ -2123,6 +2196,6 @@
   setupTreeToggle();
   setupClamp();
   const start = {workbench: startWorkbench, sop: startSop, runs: startRuns, inbox: startInbox, settings: startSettings,
-    notes: startNotes, releases: startReleases, attention: startAttention}[config.page];
+    notes: startNotes, releases: startReleases, attention: startAttention, rules: startRules}[config.page];
   if (start) start().catch(error => $('main').prepend(el('p', {class: 'error-bar'}, error.message)));
 })();

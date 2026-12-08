@@ -54,36 +54,40 @@ def section_problems(values, section):
 
 
 def occupants(app):
+    """各节正被谁占用；设置页只写分支名，不写检出（检出移除后分支不明，写“无分支”）。"""
+    from .checkouts import branch_of
+    from .status import branch_label
+    branches = {c.id: branch_label(branch_of(app.project, c)) for c in app.checkouts()}
+    where = lambda checkout_id: branches.get(checkout_id, branch_label(None))
     result = {key: [] for key in SECTIONS}
     with app.store.local() as db:
-        for row in db.execute("SELECT e.checkout,c.name,e.state FROM environments e JOIN checkouts c ON c.id=e.checkout WHERE e.state IN ('starting','ready')"):
-            item = dict(kind='environment', checkout=row['name'], state=row['state'])
+        for row in db.execute("SELECT e.checkout,e.state FROM environments e WHERE e.state IN ('starting','ready')"):
+            item = dict(kind='environment', branch=where(row['checkout']), state=row['state'])
             for key in ('environment', 'repositories'):
                 result[key].append(item)
         for table, condition, kind in (('local_work', "status='prepared'", 'work'), ('launches', "status='running'", 'launch')):
-            for row in db.execute(f'SELECT w.id,w.kind,c.name FROM {table} w JOIN checkouts c ON c.id=w.checkout WHERE w.{condition}'):
-                item = dict(kind=kind, id=row['id'], work_kind=row['kind'], checkout=row['name'])
+            for row in db.execute(f'SELECT w.id,w.kind,w.checkout FROM {table} w WHERE w.{condition}'):
+                item = dict(kind=kind, id=row['id'], work_kind=row['kind'], branch=where(row['checkout']))
                 for key in ('repositories', 'shared'):
                     result[key].append(item)
         # ego 任务空间在运行之间一直保留；只有被运行或真人持有时才算占用。
-        for row in db.execute("SELECT b.identity,c.name FROM browser_instances b LEFT JOIN checkouts c ON c.id=b.last_checkout "
-                              "WHERE b.holder IS NOT NULL"):
-            result['verification'].append(dict(kind='browser', identity=row['identity'], checkout=row['name']))
+        for row in db.execute("SELECT identity,last_checkout FROM browser_instances WHERE holder IS NOT NULL"):
+            result['verification'].append(dict(kind='browser', identity=row['identity'], branch=where(row['last_checkout'])))
     return result
 
 
 def locked(items):
     if items:
         def describe(item):
-            checkout = f"检出 {item['checkout']}"
+            branch = f"分支 {item['branch']}"
             if item['kind'] == 'environment':
-                return checkout + ' 的环境正在运行'
+                return branch + ' 的环境正在运行'
             if item['kind'] == 'browser':
-                return checkout + f" 的身份 {item['identity']} 的浏览器正在使用"
+                return branch + f" 的身份 {item['identity']} 的浏览器正在使用"
             if item['kind'] == 'launch':
-                return f"启动 #{item['id']}（{item['work_kind']}）正在运行（{checkout}）"
+                return f"启动 #{item['id']}（{item['work_kind']}）正在运行（{branch}）"
             label = {'run': '运行', 'distill': '沉淀', 'merge': '合并', 'author': '编写', 'draft': '草稿'}.get(item['work_kind'], '工作')
-            return f"{label} #{item['id']}（{item['work_kind']}）已准备，还没提交或放弃（{checkout}）"
+            return f"{label} #{item['id']}（{item['work_kind']}）已准备，还没提交或放弃（{branch}）"
         raise APIError(409, 'settings-locked', [dict(field='occupants', problem=describe(item)) for item in items], occupants=items)
 
 
@@ -271,6 +275,8 @@ def save_section(app, request):
                 return environments.get(config.LOCAL)
             if local_of(before) != local_of(content):
                 locked(owners)
+        elif section == 'repositories':
+            pass    # 整理成登记的写法之后再看改了什么，见下
         elif section != 'verification':
             locked(owners)
         else:
@@ -288,6 +294,14 @@ def save_section(app, request):
             content = repositories(app, before, content)
         candidate = {key: value for key, value in before.items() if key not in SECTIONS[section]}
         candidate.update(content)
+        if section == 'repositories':
+            # 线上分支只决定线上口径读哪个分支，不动仓库、身份与场景目录：只改它的保存，进行中的工作与环境不挡。
+            def placement(value):
+                where = value.get('scenarios')
+                where = {key: item for key, item in where.items() if key != 'online_branch'} if isinstance(where, dict) else where
+                return {key: value.get(key) for key in SECTIONS[section] if key != 'scenarios'}, where
+            if placement(before) != placement(candidate):
+                locked(owners)
         validate(app, before, candidate, section)
         write(app, raw, candidate)
     if section in ('verification', 'environment', 'fixtures') and app.project.shared and app.project.binding():

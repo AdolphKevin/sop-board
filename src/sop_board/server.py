@@ -30,9 +30,11 @@ ASSETS = {'board.css': 'text/css; charset=utf-8', 'board.js': 'text/javascript; 
 MAX_BODY = 64 * 1024 * 1024
 
 
-def route(method, pattern, access):
+def route(method, pattern, access, *, raw_body=False):
+    """登记一条路由。raw_body：正文不按看板接口的 JSON 约定解析，原样放在 request.raw，由路由自己解析（/mcp 按 JSON-RPC 的约定报错）。"""
     def register(handler):
         ROUTES.append((method, re.compile(pattern + r'\Z'), access, handler))
+        handler.raw_body = raw_body
         return handler
     return register
 
@@ -200,7 +202,7 @@ class Handler(BaseHTTPRequestHandler):
                 if match and method == self.command:
                     request = Request(self, match)
                     self.authorize(request, access)
-                    self.read_body(request)
+                    self.read_body(request, parse=not handler.raw_body)
                     self.send(handler(app, request), request)
                     return
             request = Request(self, None)
@@ -247,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             if origin is not None and not same_origin(origin, self.headers.get('Host', '')):
                 reject(403, 'cross-origin', 'Origin', '写入请求必须与看板同源')
 
-    def read_body(self, request):
+    def read_body(self, request, parse=True):
         if request.method not in ('POST', 'PUT', 'DELETE'):
             return
         try:
@@ -262,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
         if len(raw) != length:
             reject(400, 'invalid-request', 'content', '请求正文不完整')
         request.raw = raw
+        if not parse:
+            return
         if not raw:
             request.body = {}
             return

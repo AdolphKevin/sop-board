@@ -24,7 +24,9 @@ Flow Board（命令 `sop-board`）让 AI 像真实用户一样按业务场景验
 | 处置 | 当前分支的验收安排：由 Agent 验（缺省）、由人验收（`human`）、搁置（`shelved`）。由人验收或搁置须登记原因与署名；可以撤销 | 业务记录库 `dispositions`，按产品、场景编号及分支保存 |
 | 守护索引 | 场景沉淀成了哪些测试：每条只有场景键、沉淀时的场景指纹与测试位置（仓库别名、路径、测试名）。随分支走；测试由项目自己的 CI 运行，看板不运行 | 产品仓库 `<scenarios.path>/regression.yaml` |
 | 上线记录 | 分支上线时登记一次的事实：名称、时间、操作者、分支、说明、是否整体经人工验收，以及当时每条已确认场景的那一版（编号、指纹、所在文件与节点、标题与内容、当时的状态与所取的结论、上线分支上的处置）与每条 SOP 规则的原文。不改变任何场景的状态与历史，见“上线记录与迭代范围” | 业务记录库 `releases`、`release_scenes`、`release_rules` |
-| 进行中的改动 | 每个检出里还没上线的改动：改过或新增的 SOP 规则与场景，连内容，没提交的也算。别的检出据此知道谁在改哪条规则与场景，见“别处在改” | 业务记录库 `inflight` |
+| 进行中的改动 | 每个检出相对线上分支进行中的改动：这个分支改过或新增的 SOP 规则与场景，连内容，没提交的也算。别的检出据此知道谁在改哪条规则与场景，见“别处在改” | 业务记录库 `inflight` |
+| 线上口径 | 线上代码所实现的业务规则：场景仓库线上分支（`scenarios.online_branch`）上、与代码同一个提交里的业务 SOP 规则。与上线登记无关，合并进线上分支就是线上；见“线上口径与口径存疑” | 场景仓库的 `origin/<线上分支>`，按需 fetch 后只读，不切分支 |
+| 口径存疑 | 对一条规则（或还没有规则覆盖的业务点）提出的疑问：口径没写到、有歧义，或有人认为应当调整。谁都可以提，只由人决定，决定写回业务 SOP 后关闭 | 业务记录库 `doubts` |
 
 ### 场景状态
 
@@ -88,23 +90,47 @@ Flow Board（命令 `sop-board`）让 AI 像真实用户一样按业务场景验
 
 ### 别处在改
 
-每个检出里还没上线的改动由看板登记到业务记录库，别的检出据此知道谁在改哪条规则与场景：
+每个检出相对线上分支进行中的改动由看板登记到业务记录库，别的检出据此知道谁在改哪条规则与场景：
 
-- **进行中的改动**：场景当前内容（编号 + 指纹）不在任何上线记录里的（含草稿）；SOP 规则当前口径（规则引用 `<SOP 文件>.md#R<n>` + 口径摘要）与上线过的各版都不同的；口径摘要把引用只留规则编号、去掉空白与反引号，只改引用写法（散文改成固定写法、区间展开、加反引号或空格）的规则不算。每项记下种类、对象、标题、内容（规则是原文，场景是标题、四要素与其余内容字段）、相关的规则引用（场景 `refs` 里固定写法的规则引用，或规则原文里引用的其他规则）、所在文件、机器、检出、分支、操作者与时间。没提交的改动也算；删掉的规则与场景不登记；没有上线记录时没有可比的内容，不登记。
-- **同步**：读场景状态的命令与页面（`status`、`scenario`、`inflight`、工作台、业务 SOP 页等）每次读取时把本检出的改动与已登记的比较，不同才写入；场景目录有不合格的文件时不动已登记的。内容回到已上线的样子、随某次上线登记，或检出被移除（`checkout remove`）之后，登记随之消失。
-- **别处**：别的机器，或本机别的检出。只列内容与本检出不同的（同一个分支在两处检出、内容相同的不算）；对方那一版已随某次上线登记的不列。
+- **比较的底是线上分支**：`scenarios.online_branch`（见“线上口径与口径存疑”）上的内容是确认过的业务，线上分支自己不算在改，停在线上分支上的检出不登记。本检出与线上分支不同，是本分支在重新校对这条口径。没有声明线上分支时没有可比的内容，不登记，`note` 写明在哪里填；声明了但这次读不到时保持上一次登记的样子，`note` 写明读不到（原因只在本机给出）。线上分支与分叉处的规则、场景摘要按提交存在 `<数据目录>/online-index/`（一个提交一个文件，留最近用过的 16 个）。
+- **进行中的改动**：场景当前内容（编号 + 指纹，含草稿）、SOP 规则当前口径（规则引用 `<SOP 文件>.md#R<n>` + 口径摘要）与线上分支上的不同，并且是这个分支自己改出来的：内容与分叉处（本检出与线上分支的 merge-base）相同的，只是还没合入线上分支后来的改动，不算。口径摘要把引用只留规则编号、去掉空白与反引号，只改引用写法（散文改成固定写法、区间展开、加反引号或空格）的规则不算。每项记下种类、对象、标题、内容（规则是原文，场景是标题、四要素与其余内容字段）、相关的规则引用（场景 `refs` 里固定写法的规则引用，或规则原文里引用的其他规则）、所在文件、机器、检出、分支、操作者与时间。没提交的改动也算；删掉的规则与场景不登记。
+- **同步**：读场景状态的命令与页面（`status`、`scenario`、`inflight`、工作台、业务 SOP 页等）每次读取时把本检出的改动与已登记的比较，不同才写入；场景目录有不合格的文件时不动已登记的。内容与线上分支相同（合并进了线上分支，或改了回去），或检出被移除（`checkout remove`）之后，登记随之消失。
+- **别处**：别的机器，或本机别的检出。只列内容与本检出不同的（同一个分支在两处检出、内容相同的不算）；对方那一版已经与线上分支相同的不列。
 - **相交**：`both` 是两边都改了、内容不同的规则与场景；`theirs_rule` 是别处改了规则、本检出进行中的场景引用它；`mine_rule` 是本检出改了规则、别处进行中的场景引用它。
 
-每处改动的出处写成 `{machine, checkout, branch, by, at, change}`（下称出处；`change` 为“新增”或“改动”：对象没上线过是新增）。
+每处改动的出处写成 `{machine, checkout, branch, by, at, change}`（下称出处；`change` 为“新增”或“改动”：线上分支上没有这个对象是新增）。
 
-- `status --json` 的 `inflight`：`{mine: {rules, scenarios}, others, both, theirs_rule, mine_rule}`。`others` 按检出汇总：`[{machine, checkout, branch, by, at, rules, scenarios}]`；`both` 每项 `{kind, target, title, others: [出处]}`（`kind` 取 `rule`、`scenario`）；`theirs_rule` 每项 `{rule, title, others: [出处], scenarios: [场景键]}`；`mine_rule` 每项 `{rule, title, scenarios: [{scenario, title, …出处}]}`。文字输出在别处有改动时写一行“别处在改”，相交的逐条列出。
-- `inflight list [--branch <分支>] [--kind rule|scenario]`：`{ok, checkout, changes, mine, others, both, theirs_rule, mine_rule}`，`changes` 每项 `{kind, target, title, file, here, mine, …出处}`：`here` 表示本检出也有这个编号，`mine` 表示本检出也在改它。
-- `inflight show <场景编号 | <SOP 文件>.md#R<n>>`：一条规则或场景的各版内容 `{ok, checkout, kind, target, here, shipped, mine, others}`。`shipped` 是最近一次上线记录里的那一版 `{title, digest, release: {id, name, at}, content}`（场景另带 `file`；没上线过为 null），`mine` 是本检出进行中的那一版 `{title, digest, file, content}`（本检出没在改为 null），`others` 是别处各版 `[{…出处, title, digest, file, content}]`。规则的 `content` 是原文，场景的是内容字段的对象。写法不对返回 `inflight-target-invalid`，对象不存在、别处也没有在改返回 `inflight-target-not-found`。
+- `status --json` 的 `inflight`：`{baseline, note, mine: {rules, scenarios}, others, both, theirs_rule, mine_rule}`。`baseline` 是比较的底 `{branch, commit, committed_at}`；没有时为 null，`note` 写原因（有比较的底时 `note` 为 null）。`others` 按检出汇总：`[{machine, checkout, branch, by, at, rules, scenarios}]`；`both` 每项 `{kind, target, title, others: [出处]}`（`kind` 取 `rule`、`scenario`）；`theirs_rule` 每项 `{rule, title, others: [出处], scenarios: [场景键]}`；`mine_rule` 每项 `{rule, title, scenarios: [{scenario, title, …出处}]}`。文字输出在别处有改动时写一行“别处在改”，相交的逐条列出；没有比较的底时写“别处在改：不知道”与原因。
+- `inflight list [--branch <分支>] [--kind rule|scenario]`：`{ok, checkout, changes, baseline, note, mine, others, both, theirs_rule, mine_rule}`，`changes` 每项 `{kind, target, title, file, here, mine, …出处}`：`here` 表示本检出也有这个编号，`mine` 表示本检出也在改它。
+- `inflight show <场景编号 | <SOP 文件>.md#R<n>>`：一条规则或场景的各版内容 `{ok, checkout, kind, target, here, online, mine, others}`。`online` 是线上分支上的那一版 `{title, digest, content, source: {branch, commit, committed_at}}`（场景另带 `file`；线上没有、没有声明或读不到线上分支时为 null），`mine` 是本检出进行中的那一版 `{title, digest, file, content}`（本检出没在改为 null），`others` 是别处各版 `[{…出处, title, digest, file, content}]`。规则的 `content` 是原文，场景的是内容字段的对象。写法不对返回 `inflight-target-invalid`，对象不存在、别处也没有在改返回 `inflight-target-not-found`。
 - `inflight conflicts [--branch <对方分支>]`：合并分支前用，`{ok, checkout, branch, both, theirs_rule, mine_rule}`；`both` 的每一项是 `inflight show` 的各版内容，`--branch` 只看别处这个分支上的改动。
 - 场景项（`scenario list|show`、工作台）带 `inflight_elsewhere`：别处也在改这条场景的出处数组，没有为 `[]`（工作台的场景项没有时不带这个字段）。
 - `sop prepare` 与 `merge prepare` 把别处进行中的全部改动连内容写进工作目录的 `inflight.json`：`[{kind, target, title, file, refs, here, …出处, content}]`。
 
 合并分支之后不另排重验：内容等于某一方那版的场景沿用那一版已有的结论，内容是新的场景显示未执行。
+
+### 线上口径与口径存疑
+
+给不跟着场景执行的人与他们的 agent 用：测试核对疑似缺陷是产品不符合口径还是自己记的是旧口径，产品与项目经理整理新需求时对照现有口径。命令、看板页面（`/p/<项目>/rules`）与 MCP 入口（§14）读的是同一份内容。
+
+- **线上口径取自线上分支**：`scenarios.online_branch` 声明场景仓库里线上代码所在的分支（如 `main`）。看板读 `origin/<线上分支>` 上场景目录里的业务 SOP 与场景文件，规则只认「业务规则」一节的 `R<n>` 小节（同 §9“业务 SOP”）。读取不切分支、不动工作树，与各检出当前在哪个分支无关。没有声明时返回 409 `online-branch-required`；本机没有 `origin/<线上分支>` 且取不到时返回 409 `online-branch-not-found`。
+- **取得**：每次读取时距上一次 `git fetch origin <线上分支>` 超过 5 分钟就再取一次（超时 30 秒，不询问凭据）；`rule … --fetch`、页面的「重新读取」与 `POST /api/rules/refresh` 立刻再取，两次之间至少隔 15 秒。取不到时用上一次取到的内容，出处里写明没有取到（`fetch_error`：本机写原因，内网只写没有取到）。fetch 进行期间别的读取不等它，照常用上一次取到的内容；要求立刻重新读取的与还从没取到过的等它结束。记录在 `<数据目录>/online-fetch.json`。
+- **出处**：每个回答都带 `source: {branch, commit, committed_at, subject, fetched_at[, fetch_error]}`，转述口径时带上分支与提交时间。
+- **变更经过**：一条规则在线上分支第一父提交链上的各次变化（最近 60 个改过这份 SOP 的提交）：`added` 新增、`meaning` 口径变更（带改之前的原文 `before`）、`wording` 只改了措辞或引用写法、`removed` 删除；回看到了上限、读到的最早一版里已经有这条规则时，最早一条标“更早已有”。时间是合并进线上分支的时间。变更经过按文件路径回看：SOP 文件改名之后，只看得到改名那次提交起的变化（那一次记为新增），规则引用也随文件名变了，挂在旧引用上的口径存疑要对照新引用处理。
+- **别的分支正在改**：取自进行中的改动（“别处在改”）里这条规则的各版：线上分支以外的分支上、口径与线上不同的，同一分支上内容相同的只列一次。线上分支自己不算在改。
+- **验证它的场景**：线上分支上 `refs` 引用这条规则的场景（含草稿），状态取线上这一版场景内容（指纹）上最新的结论；没有结论、但这一版随某次上线登记过的写“已上线”（`shipped`）。线上有读不了的场景文件提到这条规则时，`unreadable: [{file, problem}]` 列出它们：里面的场景没有列出，“没有场景”因此未必是真的没有。
+- **口径存疑**：`rule` 是规则引用（线上、本检出或进行中的改动里存在即可，否则 404 `rule-not-found`），没有规则覆盖时为 null；另有标题（一行，≤120）、说明（≤4000）、提出人、途径（看板、MCP 入口、命令）、提出时线上原文的摘要。状态 `open` 待决定 → `decided` 已决定、待写回 → `closed` 已写回。**决定只由人做**：在看板页面署名提交，或由会话用 `doubt decide --as <做决定的人>` 转达使用者在对话里说的决定；MCP 入口没有决定的工具。署名是自己填的，看板不核验身份，也没有登录：内网上靠的是各人如实署名，谁在什么时候决定过什么都留着。写回之前可以改决定（以最后一次为准，此前各版留在 `earlier_decisions`）；没有人决定的不能关闭，已写回的不能再改决定（409 `doubt-state-invalid`）。提出之后线上这条规则改过的，带 `rule_changed: true`。
+- **写回**：开发者的会话按决定改业务 SOP（维持现有口径并作了澄清的，澄清同样写进规则），`sop submit --settles <存疑编号>…` 在校验通过、追加确认记录之后关闭这些存疑（提交前先核对它们都已有人的决定，不合格时 SOP 不动）。本机看板的「已写回业务 SOP，关闭」与 `doubt close` 用于决定已经另行写进 SOP，或决定是原文已经写明、一个字都不用改的（`--note` 写明原文里回答这个疑问的那句话）。`sop prepare` 把还没写回的存疑写进工作目录的 `doubts.json`。
+- 取一条口径时同时给出它还没写回的存疑：带“待决定”的，在人决定之前不按自己的理解实现；带“已决定，待写回”的，以决定为准。
+
+命令：
+
+- `rule list [--sop <文件>] [--fetch]`：目录 `{ok, source, total, sops: [{name, title, rules: [{ref, title, doubts}]}], incoming, doubts_without_rule}`。`doubts` 是这条规则上还没写回的存疑条数；`incoming` 是线上还没有、分支上正在新增的规则 `[{ref, title, branch, by}]`；`doubts_without_rule` 是没有规则覆盖、还没写回的存疑条数。`--sop` 给的文件不在线上返回 404 `sop-not-found`。
+- `rule search <业务词…> [--limit 8] [--fetch]`：`{ok, source, query, matched, partial, missing, results: [{ref, title, sop_title, snippet, doubts}]}`，按相关程度排序（`--limit` 须为正整数，超过 20 的按 20；查询最长 200 字，否则 422 `invalid-arguments`）。整句对不上时退一步只按出现过的字眼找，`partial` 为 true；`missing` 是线上口径里没有出现的字眼。结果都不相关时，很可能没有规则覆盖这个业务点。
+- `rule show <规则引用> [--fetch]`：`{ok, source, ref, online, rule: {sop, sop_title, number, title, text, cites, cited_by}, history: [{change, label, commit, at, subject, before}], changing: [{by, machine, branch, at, title, text}], scenarios: [{id, title, file, node, node_title, state, label, branch, environment, at}], unreadable, doubts}`。线上还没有、但有分支正在新增的规则也能查：`online` 为 false，没有 `rule` 与 `history`。写法不对返回 422 `rule-ref-invalid`，查不到返回 404 `rule-not-found`（写明那份 SOP 线上有哪些规则）。
+- `doubt list [--state pending|open|decided|closed|all] [--rule <规则引用>]`：`{ok, counts: {open, decided, closed}, doubts}`，缺省列还没写回的（`pending`）。每条 `{id, rule, title, text, state, label, raised_by, raised_via, raised_at, decision, decided_by, decided_at, earlier_decisions: [{decision, by, at}], closed_by, closed_at, closed_note[, rule_changed]}`；`earlier_decisions` 是被改写掉的各版决定，旧到新。
+- `doubt show <编号>`、`doubt raise --title … --text … [--rule <规则引用>] [--as 姓名]`、`doubt decide <编号> --text <决定原文> [--as 做决定的人]`、`doubt close <编号…> [--note 写到了哪里] [--as 姓名]`。输入不合格返回 422 `doubt-invalid`，编号不存在返回 404 `doubt-not-found`。
+- `status --json` 带 `doubts: {open, decided, closed}`；文字输出在有还没写回的存疑时写一行“口径存疑：N 条等人决定，M 条已决定待写回”。
 
 ### 按场景查询
 
@@ -148,7 +174,7 @@ sop-board check
 | --- | --- | --- |
 | `repos` | 是 | 别名 → 绝对路径（可 `~/`）。别名 `[a-z][a-z0-9-]*`；路径须是 Git 根目录、有 origin，数据目录不能在其中 |
 | `identities` | 是 | 别名 → 登记时规范化的 origin 身份（`init` 写入）。仓库的 origin 与登记不一致时配置不合格，防止路径指向了别的仓库 |
-| `scenarios` | 是 | `{repo: <别名>, path: <仓内相对目录>}`，不含 `..`，不能是仓库根 |
+| `scenarios` | 是 | `{repo: <别名>, path: <仓内相对目录>[, online_branch: <分支>]}`，`path` 不含 `..`，不能是仓库根。`online_branch` 是场景仓库里线上代码所在的分支名（如 `main`，不含空白），线上口径取自它（§1“线上口径与口径存疑”）；不写时没有线上口径，其余功能不受影响 |
 | `entries` | 是 | 入口名 → 入口声明，至少一个（见下表） |
 | `environments` | 是 | 环境名 → 环境声明，至少一个；见下文“环境”。顶层不再有 `adapter`：写在顶层时配置不合格，问题写明把它移进 `environments.本机.adapter` |
 | `scenario_timeout` | 否 | 1～86400 的整数秒，缺省 900，见 §5“执行进度” |
@@ -272,8 +298,8 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 
 | 访问级别 | 谁可以调用 | 用于 |
 | --- | --- | --- |
-| `lan` | 任何连接（`--lan` 时监听 0.0.0.0） | 查看工作台与页面、人工复测标注、答复问题、批注草稿、同意草稿场景或撤销自己的同意、上传用例或 SOP |
-| `local` | 只接受实际回环连接 | 工作台的“AI 重跑”“沉淀”按钮、设置和撤销处置、启动日志 |
+| `lan` | 任何连接（`--lan` 时监听 0.0.0.0） | 查看工作台与页面、人工复测标注、答复问题、批注草稿、同意草稿场景或撤销自己的同意、上传用例或 SOP、查线上口径、提出口径存疑与署名决定、MCP 入口（§14） |
+| `local` | 只接受实际回环连接 | 工作台的“AI 重跑”“沉淀”按钮、设置和撤销处置、启动日志、把口径存疑标为已写回 |
 | `token` | 回环连接 + `Authorization: Bearer <daemon.token>` | `/local/*`：CLI 调用的环境、浏览器、distill submit、launch |
 
 写入（POST/PUT/DELETE）有 `Origin` 头时须与 Host 同源；有正文时须为 `application/json`，正文上限 64 MiB。非回环访问返回 `403 local-only`。
@@ -342,11 +368,13 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | | `disposition set <键…> --kind human\|shelved --reason 原因` / `disposition clear <键…>` / `disposition list` | 设置、撤销、查询当前分支处置，见 §1 |
 | | `release add <名称> [--note 说明] [--human-accepted] [--branch 分支]` / `release list` / `release show <上线编号> [--scenario 键]` / `release remove <上线编号>` | 登记上线、查看与删除上线记录，见 §1“上线记录与迭代范围” |
 | | `inflight list [--branch 分支] [--kind rule\|scenario]` / `inflight show <键\|规则引用>` / `inflight conflicts [--branch 分支]` | 别的分支与检出正在改的规则与场景、各版内容、合并分支前两边都改过的清单，见 §1“别处在改” |
+| 口径 | `rule list [--sop 文件] [--fetch]` / `rule search <业务词…> [--limit N] [--fetch]` / `rule show <规则引用> [--fetch]` | 线上口径：线上分支上的业务规则、变更经过、别的分支正在改成什么、验证它的场景；见 §1“线上口径与口径存疑” |
+| | `doubt list [--state] [--rule]` / `doubt show <编号>` / `doubt raise --title … --text … [--rule] [--as]` / `doubt decide <编号> --text … [--as]` / `doubt close <编号…> [--note] [--as]` | 口径存疑：提出、查看、转达人的决定、写回后关闭；见同一节 |
 | 沉淀 | `distill prepare [键…] [--session]`、`distill submit [--report guard.json] [--work N]`、`distill abandon [--work N]` | 见 §8 |
 | 编写 | `inbox add <文件> [--kind cases\|sop] [--as]`、`inbox list [--all]`、`inbox show\|done\|reject <编号> [--note]` | 见 §9 |
 | | `merge prepare [--inbox N]...`、`merge submit [--work N]` | |
 | | `ask --about <inbox:N\|键\|文件名> --text … [--work] [--as]`、`answers [--about] [--unanswered]` | |
-| | `sop prepare --source 文件...`、`sop submit --file <md> [--work] [--as]` | |
+| | `sop prepare --source 文件...`、`sop submit --file <md> [--work] [--as] [--settles 存疑编号]...` | `--settles` 关闭这份 SOP 写回了决定的口径存疑 |
 | | `draft annotations [文件] [--all]`、`draft resolve <批注编号> [--reject] [--note]`、`draft approve <文件> [场景编号…]`、`draft confirm <文件>` | 见 §9“草稿”；`draft approve` 和 `draft confirm` 没有 `--as` |
 | 其他 | `fixtures run <配方> [--param 名=值]... [--run N] [--scenario]`、`fixtures exec --reason … [--run] -- <命令>` | 环境取运行所选的环境，不带运行时为 `本机`；配方或临时写入在该环境不可用，或要用的凭据缺取值时返回 `fixtures-env`，见 §9 |
 | | `fixtures state [<名称>…] [--run N]` | 现在重新取得测试数据现状（只读）：点名时取这几项，带运行不点名时取与本轮入口、场景文件有关的几项，不带运行时取全部；见 §9“测试数据现状” |
@@ -614,9 +642,9 @@ sops:
 
 ### 业务 SOP
 
-- `sop prepare --source <资料>...`（最多 32 份、每份 ≤20 MiB）把资料复制到 `<数据目录>/authoring/<编号>/sources/S<n>/`，写 `sources.json`、`inflight.json`（别处正在改的规则与场景，见 §1）与 `prompt.md`。
+- `sop prepare --source <资料>...`（最多 32 份、每份 ≤20 MiB）把资料复制到 `<数据目录>/authoring/<编号>/sources/S<n>/`，写 `sources.json`、`inflight.json`（别处正在改的规则与场景，见 §1）、`doubts.json`（还没写回的口径存疑，结构同 `doubt list` 的每条，见 §1“线上口径与口径存疑”）与 `prompt.md`。
 - 会话先逐份核对场景目录中已有的 SOP，找出业务交叉（见[标准](standard.md)第 5 节）；新规则改变已有规则口径的，经使用者确认后同时改正已有 SOP（删去其文末确认记录后重新 `sop submit`）。然后在场景目录写 SOP Markdown，二级标题须有：业务目标与范围、角色、业务规则（其下 `###`/`####` 的 `R<n>` 规则小节）、流程图、禁止的副作用、未覆盖范围。规则编号是口径的锚点：一份 SOP 里不重复，新规则接着往后排，已有编号不改、不复用，删掉的编号作废。规则只认「业务规则」一节里的 `R<n>` 小节：别的章节按规则编号起的小标题（如“R6 的依据”）与规则正文里同编号的小标题（如“R33 补充”）不算重复。SOP 里引用别的规则一律写成 `<SOP 文件>.md#R<n>`，一条规则写一个，不写区间与简称；引用紧跟在文字后面时用反引号括起或在前面加空格，否则前面的字会被算进文件名。
-- `sop submit --file <场景目录下的 .md>` 校验六个标题、规则编号不重复、规则引用是固定写法（散文写法如“《某文件》R3”“R4～R6”返回 `sop-invalid`，写明所在的规则与原文）、每个固定写法的引用指向场景目录里存在的 SOP 与它「业务规则」里的编号（不存在的返回 `sop-invalid`，写明哪条规则里的哪个引用；前面的字被算进文件名时给出本来的写法；编号不存在时列出那份 SOP 现有的规则）后在文末追加 `## 确认记录`（确认人、时间、各资料摘要）；正文不能自带该节。
+- `sop submit --file <场景目录下的 .md>` 校验六个标题、规则编号不重复、规则引用是固定写法（散文写法如“《某文件》R3”“R4～R6”返回 `sop-invalid`，写明所在的规则与原文）、每个固定写法的引用指向场景目录里存在的 SOP 与它「业务规则」里的编号（不存在的返回 `sop-invalid`，写明哪条规则里的哪个引用；前面的字被算进文件名时给出本来的写法；编号不存在时列出那份 SOP 现有的规则）后在文末追加 `## 确认记录`（确认人、时间、各资料摘要）；正文不能自带该节。带 `--settles <存疑编号>`（可重复）时，先核对这些口径存疑都已有人的决定（否则 409 `doubt-state-invalid`，SOP 不动），提交成功后把它们关闭，输出另带 `settled`（这次关闭的编号）。
 - 一次 `sop prepare` 后，新 SOP 与随之改正的已有 SOP 分别 `sop submit`，每份各自校验、追加确认记录，资料清单都取这次工作的 `sources.json`。首次提交把工作标为 submitted，后续仍可继续提交；本机与业务记录库的同一条工作结果累计列出各文件的文件名、确认人和时间。
 - 不带 `--work` 时取本检出最近一次 SOP 编写工作；带 `--work <编号>` 时使用指定工作。prepared 和 submitted 都可提交，abandoned 返回 `work-state-invalid`，从未准备过则返回 `work-not-found`。有新资料时重新 `sop prepare`，之后不带编号的提交归入新工作。
 
@@ -730,20 +758,25 @@ fixtures:
 | --- | --- | --- |
 | `GET /` | lan | 跳转到 `/p/<项目>` |
 | `GET /p/<项目>/settings` | local | 七节设置、每节问题数与字段旁的问题、凭据声明来源及是否已设置、共享库测试与产品选择；逐节保存，无需重启。顶栏“设置”只在本机显示，内网直访返回 403 local-only，不带配置内容。接口见 §13 |
-| `GET /p/<项目>?checkout=<名称>#<场景键>` | lan | 场景工作台。顶栏项目名旁写当前分支，本机有多个检出时改为切换（`checkout` 查询参数，选项只写分支名，同一分支在几个检出里时括注检出名，不在分支上时写检出名；工作台、业务 SOP 与运行记录共用）；页面文字不出现“检出”，只在本机的环境占用与设置里出现。左栏依次是：查看范围（`scope` 查询参数，有上线记录时显示“本迭代 n / 全部 n”两段切换，缺省本迭代；从上线记录进入 `release:<编号>` 时另显示“上线 #编号 ×”，点它回到本迭代；见 §1）；搜索（场景编号、标题与 `refs` 里的规则或来源）与旁边的「筛选」菜单，里面是分支（`branch` 查询参数，选项为业务记录里出现过的分支）与环境（`environment` 查询参数，选项为声明的环境加上业务记录里出现过的环境），只有一个选项可选且未筛选的那一项不显示，两项都不显示时没有「筛选」；生效的筛选在搜索下方显示为“分支：X ×”“环境：Y ×”，点 × 清除；筛选后状态、徽标、计数与历史只用符合条件的结论推导，选项随工作台轮询更新，保留当前选择；状态筛选（含待沉淀、待人工复核与计数；有上线遗留时另有“已上线”；失败、待人工复核、未执行、通过在计数为 0 时也显示）与 文件→节点→场景 树；不带 `#场景键` 时右栏是概况，显示声明的环境（名称、业务说明、是否由看板启停）、各状态与徽标计数、最近一次上线与本迭代的条数、别处在改的（按人、机器与分支列出，不写检出名）及与这里相交的规则与场景（§1“别处在改”）、Agent 独立通过的人工确认率与复核覆盖，守护索引不合格时写明问题；右侧标题与徽标、状态与原因（旁边标出状态所取记录的分支、环境与时间）、场景相对上线记录的位置（上线遗留、已上线或口径变更）、别处也在改这条场景时对方的出处与可展开的各版内容、四要素、已沉淀的测试位置（内容改过时标“测试对应旧内容”）、最新结果与证据（截图、视频、文本，压缩包只提供下载）、复测标注（复核的是“最新结果与证据”里显示的那条 Agent 结果，提交时带上它的编号与场景指纹；环境缺省为这条结果的环境，可以改选或留空，使用者没动环境选择时页面不带 `environment`，由服务端从这条结果推导；页面停留期间场景内容变了，提交被拒并提示刷新后重新查看）、本机按钮（声明了多个环境时“AI 重跑”先选环境）、历史（每条标出分支、环境与时间；Agent 结果写明实现者：内网只显示 `--implemented-by` 声明的操作者，本机页面另显示 `--implementer` 声明的会话编号）。草稿场景的详情与 `#review:<文件>`（文件面板）、`#review:<文件>#<节点>`（节点面板）见 §9“草稿” |
+| `GET /p/<项目>?checkout=<名称>#<场景键>` | lan | 场景工作台。顶栏项目名旁写当前分支，本机有多个检出时改为切换（`checkout` 查询参数，选项只写分支名，不在分支上时写“（无分支）”，写法相同的依次加（2）（3）；工作台、业务 SOP 与运行记录共用）；任何页面（含本机的环境占用、服务状态与设置）都不出现“检出”和检出名，只写分支名。左栏依次是：查看范围（`scope` 查询参数，有上线记录时显示“本迭代 n / 全部 n”两段切换，缺省本迭代；从上线记录进入 `release:<编号>` 时另显示“上线 #编号 ×”，点它回到本迭代；见 §1）；搜索（场景编号、标题与 `refs` 里的规则或来源）与旁边的「筛选」菜单，里面是分支（`branch` 查询参数，选项为业务记录里出现过的分支）与环境（`environment` 查询参数，选项为声明的环境加上业务记录里出现过的环境），只有一个选项可选且未筛选的那一项不显示，两项都不显示时没有「筛选」；生效的筛选在搜索下方显示为“分支：X ×”“环境：Y ×”，点 × 清除；筛选后状态、徽标、计数与历史只用符合条件的结论推导，选项随工作台轮询更新，保留当前选择；状态筛选（含待沉淀、待人工复核与计数；有上线遗留时另有“已上线”；失败、待人工复核、未执行、通过在计数为 0 时也显示）与 文件→节点→场景 树；不带 `#场景键` 时右栏是概况，显示声明的环境（名称、业务说明、是否由看板启停）、各状态与徽标计数、最近一次上线与本迭代的条数、别处在改的（按人、机器与分支列出，不写检出名）及与这里相交的规则与场景（§1“别处在改”）、Agent 独立通过的人工确认率与复核覆盖，守护索引不合格时写明问题；右侧标题与徽标、状态与原因（旁边标出状态所取记录的分支、环境与时间）、场景相对上线记录的位置（上线遗留、已上线或口径变更）、别处也在改这条场景时对方的出处与可展开的各版内容、四要素、已沉淀的测试位置（内容改过时标“测试对应旧内容”）、最新结果与证据（截图、视频、文本，压缩包只提供下载）、复测标注（复核的是“最新结果与证据”里显示的那条 Agent 结果，提交时带上它的编号与场景指纹；环境缺省为这条结果的环境，可以改选或留空，使用者没动环境选择时页面不带 `environment`，由服务端从这条结果推导；页面停留期间场景内容变了，提交被拒并提示刷新后重新查看）、本机按钮（声明了多个环境时“AI 重跑”先选环境）、历史（每条标出分支、环境与时间；Agent 结果写明实现者：内网只显示 `--implemented-by` 声明的操作者，本机页面另显示 `--implementer` 声明的会话编号）。草稿场景的详情与 `#review:<文件>`（文件面板）、`#review:<文件>#<节点>`（节点面板）见 §9“草稿” |
 | （左栏，工作台与业务 SOP 页共用） | | 缺省展开：工作台展开全部文件，场景不超过 40 条的文件连节点一起展开；业务 SOP 页只展开当前打开的文档。点名称与点箭头都是展开或收起。树中分组都已展开时按钮显示「全部收起」，否则显示「全部展开」；有筛选或搜索时只作用于当前显示的结果，不改记住的状态，清除后按记住的状态显示。「全部展开 / 全部收起」切换与手动展开收起一样按项目与页面记在浏览器 localStorage；「隐藏左栏」后右栏占满，左侧窄栏里的「显示左栏」恢复，隐藏状态两页共用。左栏右边缘的手柄拖拽调宽，范围 240px 到窗口宽度的 60%，双击恢复 360px；宽度记在 localStorage（`sop-board-sidebar-width`），两页共用、不分项目，刷新、轮询、隐藏再显示后保持，窗口变窄时按新边界显示。文件、节点与场景标题悬停显示全文。这些都只改本浏览器，不向看板写入 |
 | `GET /p/<项目>/runs` | lan | 运行记录：一张表，每行一次执行（一次无头会话启动连同它产生的运行，或会话自己准备的一次运行或沉淀），新到旧先显示 20 条，「加载更早的 20 条」往后翻；点一行才取它的详情 |
 | `GET /p/<项目>/report[?file=&branch=&environment=&scope=&download=1]` | lan | 报告预览（Markdown 渲染成标题、表格与列表，场景编号链接到工作台的场景详情）与 Markdown 下载；场景文件不存在为 404 `scenario-file-not-found` |
 | `GET /p/<项目>/releases` | lan | 上线记录：每次上线的名称、时间、操作者、分支、说明、是否整体经人工验收、上线时各状态的条数与处置条数、SOP 规则条数，以及这些场景与当前检出的差别；本机页面另有登记表单与每条记录的删除，内网只读 |
 | `GET /api/release?id=<上线编号>[&scenario=<场景键>]` | lan | 同 `release show` |
 | `POST /api/release/add`、`/api/release/remove` | local | 登记（`{name, note, human_accepted, branch}`）与删除（`{id}`），行为与输出同 `release add\|remove`；内网请求为 403 `local-only` |
-| `GET /api/inflight?target=<场景键\|规则引用>` | lan | 同 `inflight show`：一条规则或场景的已上线、本检出、别处各版内容，时间按本机时区 |
+| `GET /api/inflight?target=<场景键\|规则引用>` | lan | 同 `inflight show`：一条规则或场景的线上、本检出、别处各版内容，时间按本机时区 |
+| `GET /p/<项目>/rules[?q=<业务词>][?rule=<规则引用>]` | lan | 线上口径。页首写出处（线上分支、提交与提交时间、取得时间）与「重新读取」。目录视图：搜索框与按 SOP 列出的规则目录（规则上有还没写回的存疑时标“存疑 N”，线上还没有、分支上正在新增的规则另列），其后是口径存疑：待决定（每条带决定表单）、已决定待写回（可改决定；本机另有「已写回业务 SOP，关闭」）、已写回（折叠）与提出表单，最后是团队成员的 agent 接入 MCP 的地址与命令。带 `q` 时目录换成搜索结果；带 `rule` 时只看这一条口径：线上原文、变更经过、别的分支正在改成什么、验证它的场景与状态、还没写回的存疑与对这条口径提出存疑的表单。没有声明线上分支或读不到时页面写明原因，口径存疑照常可以看和处理。提出与决定须署名（顶栏署名，同答复与批注） |
+| `GET /api/rules[?q=&limit=&sop=]`、`GET /api/rule?ref=<规则引用>`、`POST /api/rules/refresh` | lan | 同 `rule list`（带 `q` 时同 `rule search`）、`rule show`、立刻重新读取线上分支（返回 `{ok, source}`） |
+| `GET /api/doubts[?state=&rule=]`、`POST /api/doubt`、`POST /api/doubt/decide` | lan | 同 `doubt list`（不带 `state` 时列还没写回的）；提出 `{title, text, rule?, by}`、决定 `{id, decision, by}`，`by` 内网必填，本机缺省为操作者 |
+| `POST /api/doubt/close` | local | 把已决定的存疑标为已写回：`{ids: [编号…], note?}`，署名取本机操作者；内网请求为 403 `local-only` |
+| `POST /mcp`（`GET`、`DELETE` 返回 405） | lan | MCP 入口，见 §14 |
 | `GET /p/<项目>/attention[?checkout=]` | lan | 待人处理。打开时先按 §9 自动关闭不用人处理的卡住项。「要人处理的」列出未解决的普通条目和在所看分支上卡住的场景，标出所看分支；别的分支或机器上卡住的场景折叠在后面。每条写编号、种类、内容（过长时收起，点开看全文）、卡住的场景与疑似缺陷、登记人与时间（写到分钟）。本机每条前有勾选框，勾选后出现说明框与「把选中的 N 条标为已处理」，选中项含卡住的场景时说明必填；内网只读，提示在本机看板或用 `attention resolve` 处理。有等人处理的产品备注时，页首写明有不符报告与未经人确认（其中已停止下发）的条数，链接到备注页 |
 | `POST /api/attention/resolve` | local | 本机待人处理页的标为已处理：`{checkout, ids: [编号…], note}`，署名取本机操作者；规则同 `attention resolve`（§9），一次多条时有一条不合格整批不解决，输出 `{ok, resolved, duplicate, resolved_by}`；内网请求为 403 `local-only` |
 | `GET /p/<项目>/notes` | lan | 产品备注：页首写全产品备注合计字数与上限；「等人处理」列出有不符报告的（先列报告，原文标“原文”）、运行提出未经人确认的（写明下发到哪天，或已超过 7 天、停止下发），其余按整个产品、入口、场景文件分组。每条写挂在哪里、来源与确认。本机每条有「确认」「改写」「删除」（删除前要求确认），署名取本机操作者；内网只读 |
 | `GET /p/<项目>/inbox` | lan | 上传用例/SOP、待答复问题 |
 | `GET /p/<项目>/sop` | lan | 场景目录下的 SOP 原文渲染 |
-| `GET /api/board`、`/api/scenario?key=`、`/api/annotations` | lan | 工作台数据；`/api/board` 与 `/api/scenario` 接受 `branch`、`environment` 查询参数（§1 的筛选），`/api/board` 另接受 `scope`（§1 的查看范围，缺省 `current`）并带 `scope`、`iteration`、`releases` 与 `inflight`（结构同 `status --json`），场景项带 `refs`、`release`、`leftover`，别处也在改时另带 `inflight_elsewhere`，`counts` 含 `shipped`；`/api/scenario` 的 `state` 带 `release`、`leftover`，顶层带 `inflight_elsewhere`。响应带 `filters`、`branches`（业务记录里出现过的分支）与 `environments`（声明的环境 `[{name, about, local}]` 之后接上业务记录里出现过、本机没有声明的环境 `{name, about: null, local: false, declared: false}`）；`/api/board` 另带 `notes: {disputed, unconfirmed, expired}`（等人处理的产品备注条数，概况据此提示去备注页）；每个场景带 `distill`、`review` 徽标、`branch`、`environment` 与 `at`（状态所取记录的分支、环境与时间）和 `guard`（守护索引条目或 null），`counts` 含 `distill`、`review`，顶层 `guard_index` 为索引问题（没有时为 null），`stats` 含 `agent_confirm_rate`、`agent_review_coverage`（numerator、denominator、value）；只在本机响应中另有 `environment`（本检出的本机环境：状态与各服务的名称、业务说明、状态、可停，项目没有声明 `本机` 时为 null；`holder` 为环境当前属于的检出及在用的运行与身份，`waiting` 为排队的等待者：检出、运行、会话与已等秒数），概况页据此显示“本检出的服务”和环境的占用与排队。`/api/scenario` 另有 `not_executed`（当前指纹上最近一次未执行：`run`、`by`、`at`、`finding`，没有为 null），历史每条带 `environment`，Agent 结果带 `stopped_services`（`[{name, about, text: "执行时 stock（库存查询与扣减）已停止"}]`），内网同样返回，变量名照常遮蔽 |
+| `GET /api/board`、`/api/scenario?key=`、`/api/annotations` | lan | 工作台数据；`/api/board` 与 `/api/scenario` 接受 `branch`、`environment` 查询参数（§1 的筛选），`/api/board` 另接受 `scope`（§1 的查看范围，缺省 `current`）并带 `scope`、`iteration`、`releases`、`inflight` 与 `doubts`（结构同 `status --json`；概况在有还没写回的口径存疑时提示并链接到线上口径页），场景项带 `refs`、`release`、`leftover`，别处也在改时另带 `inflight_elsewhere`，`counts` 含 `shipped`；`/api/scenario` 的 `state` 带 `release`、`leftover`，顶层带 `inflight_elsewhere`。响应带 `filters`、`branches`（业务记录里出现过的分支）与 `environments`（声明的环境 `[{name, about, local}]` 之后接上业务记录里出现过、本机没有声明的环境 `{name, about: null, local: false, declared: false}`）；`/api/board` 另带 `notes: {disputed, unconfirmed, expired}`（等人处理的产品备注条数，概况据此提示去备注页）；每个场景带 `distill`、`review` 徽标、`branch`、`environment` 与 `at`（状态所取记录的分支、环境与时间）和 `guard`（守护索引条目或 null），`counts` 含 `distill`、`review`，顶层 `guard_index` 为索引问题（没有时为 null），`stats` 含 `agent_confirm_rate`、`agent_review_coverage`（numerator、denominator、value）；只在本机响应中另有 `environment`（本检出的本机环境：状态与各服务的名称、业务说明、状态、可停，项目没有声明 `本机` 时为 null；`holder` 为在用环境的分支 `branches` 及在用的运行 `runs`（运行、分支与身份），`waiting` 为排队的等待者：分支、运行、会话与已等秒数；分支按显示写法，不在分支上为“（无分支）”），概况页据此显示“分支 X 的服务”和环境的占用与排队。`/api/scenario` 另有 `not_executed`（当前指纹上最近一次未执行：`run`、`by`、`at`、`finding`，没有为 null），历史每条带 `environment`，Agent 结果带 `stopped_services`（`[{name, about, text: "执行时 stock（库存查询与扣减）已停止"}]`），内网同样返回，变量名照常遮蔽 |
 | `GET /api/runs[?checkout=&before=]` | lan | 运行记录一页：`{ok, local, checkout, checkouts, items, next}`。`items` 新到旧至多 20 行，每行 `type` 为 `launch`（一次无头会话启动：类型、执行代理、环境、状态、退出码、是否有未提交、问题、会话次数与它产生的运行的编号和状态）或 `run`（会话自己准备的运行或沉淀：类型、环境、状态、发起人），都带 `id`、开始与结束时间（本机时区）、场景数，以及合计的进度：`adjudicated`、`total`、`counts`（各裁决的条数）、`in_progress`、`unadjudicated`、`recorded`、`not_executed`、`voided`。`next` 为还有更早记录时下一页的 `before`，没有时为 null。`checkouts` 为本机各检出的名称、种类与分支，供页面切换分支 |
 | `GET /api/runs/detail?type=launch\|run&id=<编号>` | lan | 运行记录一行的详情 `{ok, type, item}`：启动另带各次会话（开始、结束、重试时间按本机时区）与它产生的每个运行；运行带范围、§5 的 `progress`（进行中的场景、已裁决与暂记）、尚未裁决的场景、已登记条数、未执行与作废的场景。会话编号、操作者、日志与服务停启只在本机返回。编号不合格为 422 `invalid-arguments`，不存在为 404 `launch-not-found` / `run-not-found` |
 | `GET /evidence/<sha256>/<文件名>` | lan | 证据下载；视频支持 Range；压缩包（含早先的 trace）在工作台只给下载链接。只有图片（png、jpeg、gif、webp）、视频与纯文本类（文本、Markdown、CSV、JSON、NDJSON、YAML）在页面里直接打开；HTML、SVG、XML 等其他类型一律按下载返回（`application/octet-stream`、`attachment`）；所有证据响应都带 `Content-Security-Policy: sandbox`，证据里的脚本不能以看板页面的权限运行 |
@@ -754,7 +787,7 @@ fixtures:
 | `GET /api/draft?file=<草稿>` | lan | 文件面板与节点面板的数据：需求说明、来源、审阅进度、各节点场景的四要素与审阅状态、文件级批注、能否确认；确认命令只在本机响应中 |
 | `POST /api/approve` | lan | 同意草稿场景：`file` 加 `scenario`（单条，可带 `fingerprint`）或 `node`（本组全部待审，可带 `fingerprints`）；`by` 内网必填（`signer-required`），本机缺省为操作者 |
 | `POST /api/unapprove` | lan | 撤销自己的同意：`approval`（同意编号）或 `scenario`（场景编号）；`by` 须与同意人相同 |
-| `GET /p/<项目>/sop`、`GET /api/sop?checkout=<名称>` | lan | 业务 SOP：场景目录下的 Markdown 按 1～3 级标题分节，左树右文；含“答复”小节的节标出已答复 / 待答复；别处也在改、内容与这里不同的规则小节带 `rule`（规则引用）与 `inflight_elsewhere`（出处），页面标出并可展开对方那版与已上线的那一版 |
+| `GET /p/<项目>/sop`、`GET /api/sop?checkout=<名称>` | lan | 业务 SOP：场景目录下的 Markdown 按 1～3 级标题分节，左树右文；含“答复”小节的节标出已答复 / 待答复；别处也在改、内容与这里不同的规则小节带 `rule`（规则引用）与 `inflight_elsewhere`（出处），页面标出并可展开对方那版与线上的那一版；规则上有还没写回的口径存疑时带 `rule` 与 `doubts`（条数），页面标“疑”并链接到线上口径页的这条规则 |
 | `POST /api/launch`、`/api/distill` | local | AI 重跑此场景（`environment` 选环境，规则同 `run launch --env`）、沉淀 |
 | `GET /api/launches/<编号>/log` | local | 启动日志末尾 512 KiB |
 | `/local/health`（restart 交接后另带 `restart`：认回的浏览器与会话、重新拉起的环境）、`/local/stop`、`/local/restart`、`/local/run/acquire`（run prepare 取得环境与身份，带排队）、`/local/env/{up,down,restart,status,service,restore}`、`/local/browser/{lease,release,crashes,open,close,status}`、`/local/distill/submit`、`/local/launch`、`/local/launch/stop` | token | CLI 调用 |
@@ -858,6 +891,9 @@ fixtures:
 | `identity-not-found` / `identity-limit` | 身份未声明 / 计数达上限（已登记待人处理） |
 | `release-invalid` / `release-exists` / `release-empty` / `release-not-found` | 上线登记的名称、说明或分支不合格 / 已有同名的上线记录 / 当前检出没有已确认的场景 / 没有这个编号的上线记录 |
 | `inflight-target-invalid` / `inflight-target-not-found` | `inflight show` 的对象不是场景编号或 `<SOP 文件>.md#R<n>` / 对象不存在，别处也没有在改 |
+| `online-branch-required` / `online-branch-not-found` | 还没有声明线上分支：在设置页“仓库与场景目录”或 config.yaml 的 `scenarios.online_branch` 写线上代码所在的分支 / 场景仓库里没有 `origin/<线上分支>`，也没取到：核对分支名与仓库的远端访问（HTTP 409） |
+| `rule-ref-invalid` / `rule-not-found` / `sop-not-found` | 规则引用不是 `<SOP 文件>.md#R<n>`（422）/ 线上分支上没有这条规则，也没有分支正在新增它，提出存疑时本检出里也没有（404）/ `rule list --sop` 的文件不在线上（404） |
+| `doubt-invalid` / `doubt-not-found` / `doubt-state-invalid` | 口径存疑的姓名、标题、说明、决定、规则引用或状态参数不合格（422）/ 编号不存在（404）/ 关闭还没有人决定的存疑，或改已写回的存疑的决定（409） |
 | `work-in-progress` | `database upgrade` 时这台机器上还有按旧场景键（`<文件>#<编号>`）准备、没提交也没放弃的运行或沉淀；先放弃，升级后重新准备（HTTP 409，`pending` 列出编号与种类） |
 | `local-only` / `token-required` / `cross-origin` / `json-required` | 访问级别或请求格式不符 |
 | `internal-error` | 守护进程未预期错误（HTTP 500） |
@@ -882,7 +918,8 @@ fixtures:
 | `notes` | 产品备注（格式 10）：自增编号、`product`、`scope`（product/entry/file）、`target`、`text`、提出它的 `machine` 与 `run`（人写的为空）、`created_by`、`created_at`、`confirmed_by`、`confirmed_at`、`disputes`（JSON 数组）、`removed_by`、`removed_at`；见 §9 |
 | `dispositions` | 主键 `(product, scenario, branch)`（格式 12 起不含文件名），`product` 引用 `products.id`。各列均为非空文字；其余字段为 `kind`（仅 human/shelved）、`reason`、`by`、`at`（带时区的 ISO 8601 时间）。替换更新同一行，撤销删除该行 |
 | `releases`、`release_scenes`、`release_rules` | 上线记录（格式 12）。`releases`：自增编号、`product`、统一序号 `seq`、`name`（产品内唯一）、`branch`、`note`、`human_accepted`、登记的 `machine` 与 `checkout`、`by`、`at`。`release_scenes`：主键 `(release, scenario)`，`fingerprint`、`file`、`node`、`title`、`content`（JSON：标题、四要素与其余内容字段）、`state`（上线时的状态）、`result`（状态所取的那条记录，可空）、`disposition`（上线分支上的处置，JSON，可空）。`release_rules`：主键 `(release, sop, rule)`，`title`、`digest`（原文的 sha256）、`text`（原文） |
-| `inflight` | 各检出进行中的改动（格式 12）：主键 `(product, machine, checkout, kind, target)`，`kind` 取 rule/scenario，`target` 为规则引用或场景编号，另有 `branch`、`digest`（场景指纹或规则原文摘要）、`base`（最近一次上线时那一版的摘要，没上线过为空）、`title`、`content`、`refs`（JSON 数组）、`file`、`by`、`at`；见 §1“别处在改” |
+| `doubts` | 口径存疑（格式 13）：自增编号、`product`、`rule`（规则引用，可空）、`title`、`text`、`digest`（提出时线上原文的摘要，可空）、`raised_by`、`raised_via`（board/mcp/cli）、`machine`、`raised_at`、`decision`、`decided_by`、`decided_at`、`earlier`（被改写掉的各版决定，JSON `[{decision, by, at}]`，没有时为空）、`closed_by`、`closed_at`、`closed_note`；见 §1“线上口径与口径存疑” |
+| `inflight` | 各检出进行中的改动（格式 12）：主键 `(product, machine, checkout, kind, target)`，`kind` 取 rule/scenario，`target` 为规则引用或场景编号，另有 `branch`、`digest`（场景指纹或规则原文摘要）、`base`（线上分支上那一版的摘要，线上没有为空）、`title`、`content`、`refs`（JSON 数组）、`file`、`by`、`at`；见 §1“别处在改” |
 
 `work.result.adjudications` 按场景键索引，只存已经登记的裁决。每项含 §5 的 `adjudication`、`source`（`probe|verdict|submit`）、登记时分配的 `seq`、原始行的 `row_sha256`（解析 JSON 后按键排序、紧凑 UTF-8 序列化取摘要，探测为 null）与 `independence`；未执行记录另带 `by`。开始时刻、耗时、进行中的场景、暂记裁决和活动时刻只留本机目录。登记时串行读取运行和卡住计数，避免丢更新。绑定或切换业务记录库的现有配置锁须覆盖仍为 prepared 的运行。
 
@@ -968,7 +1005,9 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 - 运行记录（`work.scope`、`work.result`、`work.services`）、待人处理（`attention.scenarios`、`attention.hold`）与提问对象（`questions.about`）里的旧场景键 `<文件>#<编号>` 改成编号。只改整个值就是场景键的文字：文件部分须是业务记录里出现过的场景文件名（结果、批注、处置、草稿同意登记过的，以及运行与沉淀范围里出现过的），说明、发现这些带 `#` 的整段文字原样保留。
 - 创建空的 `releases`、`release_scenes`、`release_rules` 与 `inflight` 表，再将 `meta.format` 更新为 12。
 
-升级前提：一个产品里场景编号不重复（重复的两份文件升级后都不合格，先在产品仓库里改掉其中一个编号）；每台机器上按旧场景键准备、没提交也没放弃的运行与沉淀先放弃（`work-in-progress`），已登记的结论保留。
+格式 12 → 13 创建空的 `doubts` 表，再将 `meta.format` 更新为 13；没有别的改动，没有升级前提。
+
+格式 11 → 12 的升级前提：一个产品里场景编号不重复（重复的两份文件升级后都不合格，先在产品仓库里改掉其中一个编号）；每台机器上按旧场景键准备、没提交也没放弃的运行与沉淀先放弃（`work-in-progress`），已登记的结论保留。
 
 **本机步骤**（每次运行升级命令都执行，幂等；业务库已是当前格式时也执行，所以共用一个共享库的每台机器装上新版后各运行一次）：整理这台机器上本项目的本机状态。
 - 本机运行摘要（`local_work.result`）里没有环境的，是升级前准备的运行，记为“本机”，并去掉 `product_changed`、`allowed_open_fix`。之后它与新准备的“本机”运行一样接续、裁决、提交或放弃。
@@ -996,8 +1035,10 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 
 ## 13. 设置接口
 
+设置页“仓库与场景目录”一节另有“线上分支”（`scenarios.online_branch`，见 §2）。
+
 全部路径仅允许实际回环连接，内网返回 403 `local-only`。写入使用 JSON，沿用同源校验（403 `cross-origin`）。不返回密码及凭据取值。
-每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment（页面标题“环境”）为 environments、可选 scenario_timeout；fixtures 为 fixtures（含数据配方与测试数据现状命令 `state`；现状命令的入口与场景文件清空即不限）；agents 为 agents。验证入口节的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。环境节逐个编辑环境：名称、业务说明，`本机` 的 adapter，其他环境的入口地址（地址变量名 → 取值，页面列出各入口的地址变量名）与凭据来源；保存只改这一节，其他环境与其他节原样保留。环境节可设单场景超时秒数，清空即回到缺省。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。前置数据节的配方与临时写入各有一组可用环境勾选（选项为声明的环境）：一个都不勾表示未声明、只在 `本机` 可用，勾了就写成 `environments` / `adhoc_environments`。省略字段表示删除该字段。
+每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment（页面标题“环境”）为 environments、可选 scenario_timeout；fixtures 为 fixtures（含数据配方与测试数据现状命令 `state`；现状命令的入口与场景文件清空即不限）；agents 为 agents。验证入口节的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。环境节逐个编辑环境：名称、业务说明，`本机` 的 adapter，其他环境的入口地址（地址变量名 → 取值，页面列出各入口的地址变量名）与凭据来源；保存只改这一节，其他环境与其他节原样保留。环境节可设单场景超时秒数，清空即回到缺省。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。仓库与场景目录一节在有已准备未提交的工作、运行中的启动或环境时不能改仓库、场景目录与快照排除（`settings-locked`）；只改线上分支（`scenarios.online_branch`）的保存不受这些占用限制，它只决定线上口径读哪个分支。前置数据节的配方与临时写入各有一组可用环境勾选（选项为声明的环境）：一个都不勾表示未声明、只在 `本机` 可用，勾了就写成 `environments` / `adhoc_environments`。省略字段表示删除该字段。
 
 | 方法与路径 | 请求 | 成功响应 |
 | --- | --- | --- |
@@ -1015,7 +1056,7 @@ repositories.content.repos 可为别名到路径的对象，也可为 `{path, al
 sections 每节含 content、problems（field、problem）、occupants（占用者列表）。local 的 content 含 operator、operator_source、machine、ego（`cli`、`version`，没有 ego-browser 命令时为 null）、local_address、lan_addresses、data、machine_name_sync_pending（业务库中的机器名尚未同步）。shared 的 content 只含无密码连接，另含 password_saved 和 product。
 references 为入口名到 `{count, scenarios}` 的对象（列前五条场景，遍历本机所有检出、按场景键去重）。credentials 每条为 `{name, present, source}`，同名变量按声明来源分别列出，仅表示启动看板的环境里是否有非空值。source 含 kind、field；入口声明的 kind 为 entry，另含 entry；身份声明的 kind 为 identity，另含 entry、identity（account_env）；前置数据声明的 kind 为 fixtures，另含 recipes（使用这组凭据的配方名称列表，凭据统一声明在 fixtures.credential_env）。不返回取值。
 other_problems 为无法归入七节的 `{field, problem}` 列表，包括顶层格式外字段和只有产品绑定却没有连接的问题。notices 列出 config.yaml.prev 与残留临时文件的说明及人工修法；上一份副本本身是正常产物，不计为配置不合格。
-occupants 含 kind、checkout；kind 为 environment、work、launch、browser。工作与启动另含 id、work_kind；环境含 state；浏览器含 identity，只在身份被运行或真人持有时出现（任务空间在运行之间一直保留，不算占用），仅禁止删除这个身份。prepared 的运行、沉淀、合并、编写与草稿，以及运行中的启动，均占用仓库与共享库。
+occupants 含 kind、branch（占用者所在检出的分支，按显示写法；不在分支上或检出已移除为“（无分支）”，设置页不写检出名）；kind 为 environment、work、launch、browser。工作与启动另含 id、work_kind；环境含 state；浏览器含 identity，只在身份被运行或真人持有时出现（任务空间在运行之间一直保留，不算占用），仅禁止删除这个身份。prepared 的运行、沉淀、合并、编写与草稿，以及运行中的启动，均占用仓库与共享库。
 products 的字段与 CLI init 的清单相同：id、name、created_by、created_at、scenarios_with_results、latest_write、local_overlap、hint。设置接口的 created_at、latest_write 使用与看板其他页面相同的本机时间格式 YYYY-MM-DD HH:mm:ss ±HH:mm（latest_write 没有记录时为 null），CLI init 的原始时间格式不变。页面将 ID 等于已绑定产品 ID 的条目标为“当前产品”，不提供加入按钮；其他产品仍可加入以切换产品。
 
 | 错误码 | HTTP 与含义 |
@@ -1038,3 +1079,14 @@ config.yaml 解析失败时，设置读取与保存返回 settings-invalid，保
 保存、接入、换产品、断开不提供崩溃恢复或跨文件、跨库原子性。status/check 指出有连接却未绑定、有绑定却没有连接、目标库无绑定产品等情况并给出设置接口、init --join/--new 或直接编辑配置的修法；不自动恢复副本或清理临时文件。普通步骤异常仍恢复原文件。命令行 init 只在数据库提交成功后写产品绑定。
 
 本机响应与命令输出不包含 password 配置项，不对全文做密码取值替换。只有当前保存在 config.yaml 的密码参与内网文本、报告、文本证据及会话材料的遮蔽；测试连接与未保存的接入候选值不登记，替换或清除后移除旧值。静态资源、verbatim 对等响应、Range 片段及图片、视频等二进制内容保持原字节。密码须为非空文字，不设长度或单行限制，不裁剪空白。
+
+## 14. MCP 入口
+
+团队里不跟着场景执行的人（测试、产品、项目经理）把看板的 MCP 入口加到自己的 agent 客户端，agent 就能查线上口径、看验证它的场景、提出口径存疑（§1“线上口径与口径存疑”）。入口就是带 `--lan` 启动的看板：地址 `http://<看板内网地址>:<端口>/mcp`，线上口径页列出这个地址与接入命令（Claude Code：`claude mcp add --transport http flow-board <地址>`；Codex：`codex mcp add flow-board --url <地址>`）。访问级别 `lan`，没有另外的认证，响应同样经过内网遮蔽（§3）。看板所在的机器要一直开着、内网地址固定，团队才能随时查到。
+
+- **传输**：Streamable HTTP，一个 `POST /mcp` 带一条 JSON-RPC 2.0 消息，响应是 `application/json`（不用 SSE，没有会话）；通知与客户端的响应返回 202；`GET`、`DELETE` 返回 405；不接受批量。带 `Origin` 头的请求（浏览器里的网页才带，agent 客户端不带）须与 Host 同源，并且 `Origin` 的主机是看板自己的地址（localhost、127.0.0.1、::1 或启动时登记的内网地址），否则 403：别的域名经 DNS 重绑定指到看板时过不了这一条。正文不是 UTF-8 JSON 返回 400 `-32700`；`id` 须为字符串或整数，否则 400 `-32600`。
+- **协议版本**：握手式修订 `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`（`initialize` → `notifications/initialized`，协商到客户端请求的版本，不认识时回 `2025-11-25`）与无状态修订 `2026-07-28`。`2026-07-28` 的每个请求在 `params._meta` 带 `io.modelcontextprotocol/protocolVersion` 与 `clientCapabilities`（缺任一项返回 400 `-32602`；只在请求头里写了这个版本、或调用 `server/discover` 而没带的也一样），请求头 `MCP-Protocol-Version`、`Mcp-Method`（`tools/call` 另有 `Mcp-Name`）必须给出并与正文一致，否则 400 `-32020`；实现 `server/discover`，结果带 `resultType: "complete"` 与 `_meta` 里的 `io.modelcontextprotocol/serverInfo`，`tools/list` 与 discover 带 `ttlMs`、`cacheScope`；未知方法（含这个修订里已经没有的 `initialize`、`ping`）返回 404 `-32601`。握手式修订里未知方法返回 200 `-32601`。两种修订里，`_meta` 或请求头给出不支持的版本都返回 400 `-32022` 并列出支持的版本。
+- **能力**：只有 tools。工具的参数按声明核对（字符串、枚举取值、整数范围、必填、没有声明的参数；null 与空字符串算没给），不合格与执行出错（规则不存在、还没声明线上分支等）一样返回 `isError: true` 的文字结果，写明错误码与原因；未知工具返回 200 `-32602`。结果是给 agent 读的 Markdown 文字，每个回答带出处（线上分支、提交、提交时间、取得时间）。
+- **工具**（前六个只读）：`search_rules(query, limit?)` 按业务词找口径；`get_rule(ref)` 一条规则的线上原文、变更经过、别的分支正在改成什么、验证它的场景与结论、还没写回的口径存疑；`list_rules(sop?)` 口径目录；`search_scenarios(query?, rule?, state?, limit?)` 找线上的场景与状态；`get_scenario(id)` 一条场景的起点、步骤、预期、禁止的副作用与状态；`list_doubts(state?, rule?)` 口径存疑与人的决定；`raise_doubt(title, text, by, rule?)` 提出口径存疑，`by` 是提出人的姓名。
+- **没有决定与写回的工具**：口径存疑只由人决定（看板页面署名，或由开发者的会话转达），写回由开发者的会话在产品仓库里完成。也没有上传与执行的工具：用例与 SOP 照旧经收件箱页面上传，场景执行经会话 CLI。
+- `initialize` 与 `server/discover` 的 `instructions` 告诉 agent 怎样用：核对疑似缺陷时先找口径，再分“产品违反线上原文（缺陷）”“产品符合线上原文、预期来自改之前的口径（不是缺陷）”“口径没写到、有歧义或应当调整（提出口径存疑）”三种情况；整理新需求时逐条对照口径并标出与别的分支正在改的内容相撞的地方；带“待决定”存疑的口径在人决定之前不下结论。

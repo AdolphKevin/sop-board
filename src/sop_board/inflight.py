@@ -1,8 +1,9 @@
-"""别处正在改：每个检出相对已上线内容改过或新增的规则与场景（连内容）登记在业务记录库，别的检出据此知道谁在改哪条口径。
+"""别处正在改：每个检出相对线上分支改过或新增的规则与场景（连内容）登记在业务记录库，别的检出据此知道谁在改哪条口径。
 
-- 已上线内容：任何一次上线记录里出现过的场景版本（编号 + 指纹）与规则版本（规则引用 + 原文摘要）。
-  没有上线记录时没有可比的内容，不登记。
-- 登记随检出的内容同步（sync，由 cli.scene_board 调用）：没提交的改动也算；内容回到已上线的样子或已随上线登记时，登记随之消失。
+- 比较的底是线上分支（config.yaml 的 scenarios.online_branch，见 online.baseline）：线上分支上的内容是确认过的业务，它自己不算在改。
+  与线上不同、并且是这个分支自己改出来的才算进行中的改动：内容与分叉处（merge-base）相同的，只是还没合入线上分支后来的改动，不算。
+  没有声明线上分支时没有可比的内容，不登记。
+- 登记随检出的内容同步（sync，由 cli.scene_board 调用）：没提交的改动也算；内容与线上相同（合并进线上分支）之后，登记随之消失。
 - 别处：别的机器，或本机别的检出。内容与本检出相同的不算别处在改（同一个分支在两处检出）。
 - 规则编号是口径的锚点：别处改了规则、本检出在这条规则下新增或改过场景（或反过来），也算相交。
 删掉的规则与场景不登记：从检出的内容分不出“这边删了”与“这边还没合入别人的新增”，合并分支时由 conflicts 按三版列出。
@@ -14,27 +15,28 @@ from .store import dumps, loads, now
 KINDS = {'rule': '规则', 'scenario': '场景'}
 
 
-def current(rules, scenes, index, shipped):
+def current(rules, scenes, base, branch):
     """本检出进行中的改动：{(kind, target): item}。rules 是场景目录里各份 SOP 的规则（sop_rules.scan），scenes 是全部场景，
-    index 是上线记录（releases.Index），shipped 是上线过的规则版本（releases.rule_versions），规则按口径摘要比较。"""
+    base 是比较的底（online.baseline），branch 是本检出所在的分支。规则按口径摘要比较：只改了引用写法的不算。
+    检出停在线上分支上时没有进行中的改动：线上分支上的内容是确认过的，本机落后或超前于远端都不算在改。"""
     items = {}
-    if not index.items:
+    if base is None or branch == base['branch']:
         return items
+    online, fork = base['online'], base['fork'] or dict(rules={}, scenes={})
     for scene in scenes.values():
-        if index.shipped(scene['id'], scene['fingerprint']):
+        # 与线上相同：没在改。与分叉处相同：这个分支没动过它，线上分支后来改了，合入之后就一样。
+        if scene['fingerprint'] in (online['scenes'].get(scene['id']), fork['scenes'].get(scene['id'])):
             continue
-        previous = index.previous(scene['id'])
         items[('scenario', scene['id'])] = dict(
-            kind='scenario', target=scene['id'], digest=scene['fingerprint'], base=previous['fingerprint'] if previous else None,
+            kind='scenario', target=scene['id'], digest=scene['fingerprint'], base=online['scenes'].get(scene['id']),
             title=scene['title'], content=dumps({field: scene[field] for field in releases.CONTENT_FIELDS if field in scene}),
             refs=sop_rules.rule_refs(scene.get('refs')), file=scene['file'])
     for sop, listed in rules.items():
         for rule in listed:
             ref = sop_rules.reference(sop, rule['rule'])
-            # 口径与上线过的某一版相同（只改了引用写法）不算进行中的改动。
-            if (ref, rule['meaning']) in shipped['meanings']:
+            if rule['meaning'] in (online['rules'].get(ref, {}).get('meaning'), fork['rules'].get(ref, {}).get('meaning')):
                 continue
-            items[('rule', ref)] = dict(kind='rule', target=ref, digest=rule['digest'], base=shipped['latest'].get(ref),
+            items[('rule', ref)] = dict(kind='rule', target=ref, digest=rule['digest'], base=online['rules'].get(ref, {}).get('digest'),
                                         title=rule['title'], content=rule['text'], refs=rule['cites'], file=sop)
     return items
 
@@ -52,17 +54,22 @@ def load(db, viewer):
     return own, others
 
 
-def live(others, index, shipped):
-    """别处登记的改动里还没上线的：登记之后那一版随某次上线登记了，就不再是进行中的（那个检出下次刷新时自己删掉）。"""
-    return [row for row in others
-            if not (index.shipped(row['target'], row['digest']) if row['kind'] == 'scenario' else (row['target'], row['digest']) in shipped['versions'])]
+def live(others, base):
+    """别处登记的改动里还在进行的：线上分支自己不算在改；登记的那一版已经与线上相同（合并进了线上分支）的不再列，
+    那个检出下次刷新时自己删掉。没有比较的底时照登记的列。"""
+    if base is None:
+        return others
+    online = base['online']
+    return [row for row in others if row['branch'] != base['branch']
+            and row['digest'] != (online['scenes'].get(row['target']) if row['kind'] == 'scenario'
+                                  else online['rules'].get(row['target'], {}).get('digest'))]
 
 
 def stale(mine, registered, branch):
-    """本检出的改动与登记的不一致（内容、位置或分支变了）。"""
+    """本检出的改动与登记的不一致（内容、位置、分支或线上那一版变了）。"""
     return set(mine) != set(registered) or any(
-        (registered[key]['digest'], registered[key]['file'], registered[key]['branch']) != (item['digest'], item['file'], branch)
-        for key, item in mine.items())
+        (registered[key]['digest'], registered[key]['file'], registered[key]['branch'], registered[key]['base'])
+        != (item['digest'], item['file'], branch, item['base']) for key, item in mine.items())
 
 
 def sync(store, viewer, mine, registered, *, by):
@@ -74,7 +81,7 @@ def sync(store, viewer, mine, registered, *, by):
                        (viewer.product, viewer.machine, viewer.checkout, kind, target))
         for key, item in mine.items():
             old = registered.get(key)
-            if old and (old['digest'], old['file'], old['branch']) == (item['digest'], item['file'], viewer.branch):
+            if old and (old['digest'], old['file'], old['branch'], old['base']) == (item['digest'], item['file'], viewer.branch, item['base']):
                 continue
             db.execute('INSERT INTO inflight(product, machine, checkout, kind, target, branch, digest, base, title, content, refs, file, "by", at) '
                        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(product, machine, checkout, kind, target) DO UPDATE SET '
@@ -98,8 +105,11 @@ def who(row, names):
 class View:
     """本检出与别处的进行中改动，以及两边相交的地方。"""
 
-    def __init__(self, mine, others, scenes, rules, names):
+    def __init__(self, mine, others, scenes, rules, names, *, base=None, note=None, reason=None):
         self.mine, self.others, self.names = mine, others, names
+        # 比较的底（线上分支的哪个提交）；没有时 note 写是没有声明还是读不到，reason 是读不到的原因。
+        self.baseline = {key: base[key] for key in ('branch', 'commit', 'committed_at')} if base else None
+        self.note, self.reason = note, reason
         self.digests = {('scenario', scene['id']): scene['fingerprint'] for scene in scenes.values()}
         self.digests.update({('rule', sop_rules.reference(sop, rule['rule'])): rule['digest'] for sop, items in rules.items() for rule in items})
         # 别处在改、内容与本检出现在不同的规则与场景（本检出没有这条时是别处新增的）。
@@ -146,8 +156,8 @@ class View:
                 for (_, _), rows in sorted(self.differing.items()) for row in rows
                 if (branch is None or row['branch'] == branch) and (kind is None or row['kind'] == kind)]
 
-    def summary(self):
-        """status 用的概要：别处各有多少条在改，以及与本检出相交的地方。"""
+    def summary(self, *, local=True):
+        """status 用的概要：别处各有多少条在改，以及与本检出相交的地方。读不到线上分支的原因只在本机给出。"""
         groups = {}
         for rows in self.differing.values():
             for row in rows:
@@ -156,7 +166,8 @@ class View:
                     at=row['at'], rules=0, scenarios=0))
                 group['rules' if row['kind'] == 'rule' else 'scenarios'] += 1
                 group['at'] = max(group['at'], row['at'])
-        return dict(mine=dict(rules=sum(1 for kind, _ in self.mine if kind == 'rule'),
+        return dict(baseline=self.baseline, note=self.note and self.note + (f'：{self.reason}' if local and self.reason else ''),
+                    mine=dict(rules=sum(1 for kind, _ in self.mine if kind == 'rule'),
                               scenarios=sum(1 for kind, _ in self.mine if kind == 'scenario')),
                     others=sorted(groups.values(), key=lambda group: group['at'], reverse=True),
                     both=[dict(kind=kind, target=target, title=item['title'], others=[who(row, self.names) for row in rows])
@@ -169,14 +180,16 @@ def content(kind, raw):
     return raw if kind == 'rule' else loads(raw, {})
 
 
-def versions(db, product, view, kind, target):
-    """一条规则或场景的三版：已上线（最近一次上线记录里的）、本检出进行中的（没有在改时为 None）、别处的各版。"""
-    shipped = releases.latest_content(db, product, kind, target)
+def versions(db, project, product, view, kind, target):
+    """一条规则或场景的三版：线上分支上的（线上没有时为 None）、本检出进行中的（没有在改时为 None）、别处的各版。"""
+    from . import online
     mine = view.mine.get((kind, target))
     contents = {(row['machine'], row['checkout']): row['content'] for row in db.all(
         'SELECT machine, checkout, content FROM inflight WHERE product=? AND kind=? AND target=?', (product, kind, target))}
-    return dict(kind=kind, target=target, shipped=shipped,
-                mine=dict(title=mine['title'], digest=mine['digest'], file=mine['file'], content=content(kind, mine['content'])) if mine else None,
+    # 读不到线上分支时 mine 是登记的行（cli.scene_board），内容在库里。
+    own = mine and (mine['content'] if 'content' in mine else contents.get((mine['machine'], mine['checkout'])))
+    return dict(kind=kind, target=target, online=online.version(project, kind, target),
+                mine=dict(title=mine['title'], digest=mine['digest'], file=mine['file'], content=content(kind, own)) if mine else None,
                 others=[dict(who(row, view.names), title=row['title'], digest=row['digest'], file=row['file'],
                              content=content(kind, contents.get((row['machine'], row['checkout']))))
                         for row in view.rows(kind, target)])
@@ -193,14 +206,14 @@ def export(db, product, view):
             for (_, _), rows in sorted(view.differing.items()) for row in rows]
 
 
-def conflicts(db, product, view, *, branch=None):
+def conflicts(db, project, product, view, *, branch=None):
     """合并分支用：两边都改了的规则与场景各给三版；另列一方改规则、另一方在规则下新增或改过场景的情况。branch 只看对方这个分支。"""
     def wanted(rows):
         return [row for row in rows if branch is None or row['branch'] == branch]
     both = []
     for kind, target, _, rows in view.both():
         if wanted(rows):
-            item = versions(db, product, view, kind, target)
+            item = versions(db, project, product, view, kind, target)
             item['others'] = [other for other in item['others'] if branch is None or other['branch'] == branch]
             both.append(item)
     under = view.under_rules()
@@ -237,8 +250,8 @@ def show(context, value):
     kind, target = target_of(value)
     changes = view(context)
     with context.store.records() as db:
-        item = versions(db, context.store.product, changes, kind, target)
-    if item['shipped'] is None and item['mine'] is None and not item['others'] and (kind, target) not in changes.digests:
+        item = versions(db, context.project, context.store.product, changes, kind, target)
+    if item['online'] is None and item['mine'] is None and not item['others'] and (kind, target) not in changes.digests:
         reject(404, 'inflight-target-not-found', 'target', f'{KINDS[kind]}不存在，别处也没有在改：{target}')
     item['here'] = (kind, target) in changes.digests
     return dict(ok=True, checkout=context.checkout.name, **item)
@@ -247,7 +260,7 @@ def show(context, value):
 def conflicts_for(context, *, branch=None):
     changes = view(context)
     with context.store.records() as db:
-        result = conflicts(db, context.store.product, changes, branch=branch)
+        result = conflicts(db, context.project, context.store.product, changes, branch=branch)
     return dict(ok=True, checkout=context.checkout.name, branch=branch, **result)
 
 

@@ -318,7 +318,7 @@ def running_launch(db, checkout):
     running = db.execute("SELECT id FROM launches WHERE checkout=? AND status='running'", (checkout.id,)).fetchone()
     if running:
         raise APIError(409, 'launch-running', [dict(field='launch', problem=
-            f"检出 {checkout.name} 已有运行中的启动 #{running['id']}；结束后再启动，或运行 sop-board launch stop --launch {running['id']}")])
+            f"本分支已有运行中的启动 #{running['id']}；结束后再启动，或运行 sop-board launch stop --launch {running['id']}")])
 
 
 class Launcher:

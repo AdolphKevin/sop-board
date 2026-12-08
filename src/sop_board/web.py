@@ -7,7 +7,7 @@ import json
 import re
 from urllib.parse import quote
 
-from . import checkouts as checkout_store, dispositions, scenarios, status
+from . import checkouts as checkout_store, dispositions, doubts, scenarios, status
 from .cli import Context, scene_board
 from .errors import reject
 from .evidence_types import content_type, video_response
@@ -52,7 +52,7 @@ def inflight_people(items):
 
 def inflight_view(summary):
     """别处在改的概要，给工作台概况用。"""
-    return dict(mine=summary['mine'], others=inflight_people(summary['others']),
+    return dict(baseline=summary['baseline'], note=summary['note'], mine=summary['mine'], others=inflight_people(summary['others']),
                 both=[dict(item, others=inflight_people(item['others'])) for item in summary['both']],
                 theirs_rule=[dict(item, others=inflight_people(item['others'])) for item in summary['theirs_rule']],
                 mine_rule=[dict(item, scenarios=inflight_people(item['scenarios'])) for item in summary['mine_rule']])
@@ -98,7 +98,7 @@ def board(app, request):
                   filters=derived['filters'], branches=derived['branches'], environments=derived['environments'],
                   scope=derived['scope'], iteration=derived['iteration'],
                   releases=[dict(item, at=local_time(item['at'])) for item in derived['releases']],
-                  inflight=inflight_view(derived['inflight'].summary()),
+                  inflight=inflight_view(derived['inflight'].summary(local=request.local)), doubts=doubts.counts_for(store),
                   guard_index=guard_index_view(derived['guard_index'], local=request.local),
                   product=dict(name=store.product_name(), shared=bool(store.shared)),
                   checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()],
@@ -118,7 +118,7 @@ def board(app, request):
             result['environment'] = dict(name=environment['name'], state=environment['state'], services=[
                 dict(name=s['name'], about=s['about'], state=s['state'], label=s['label'], stoppable=s['stoppable'])
                 for s in environment['services']])
-            # 环境当前属于哪个检出、哪些运行与身份在用、谁在等。
+            # 环境当前由哪个分支上的哪些运行与身份在用、谁在等（页面只写分支名）。
             if hasattr(app, 'gate'):
                 result['environment'].update(app.gate.snapshot())
         if store.shared:
@@ -505,8 +505,10 @@ def report_page(app, request):
         reject(404, 'scenario-file-not-found', 'file', str(error))
     markdown = reports.render(context, scenes, derived, file=file, local=request.local)
     if request.query.get('download'):
+        # 下载的文件名也只用分支名。
+        report_name = (checkout_store.branch_of(app.project, context.checkout) or '无分支').replace('/', '-')
         return Response(200, markdown.encode(), 'text/markdown; charset=utf-8',
-                        [('Content-Disposition', f"attachment; filename*=UTF-8''{quote(context.checkout.name)}-report.md")])
+                        [('Content-Disposition', f"attachment; filename*=UTF-8''{quote(report_name)}-report.md")])
     with app.store.records() as db:
         branches = sorted(row['branch'] for row in db.execute(
             'SELECT DISTINCT branch FROM results WHERE product=? AND branch IS NOT NULL', (app.store.product,)))
@@ -771,6 +773,8 @@ def sop_api(app, request):
     from . import sop_rules
     context = context_for(app, request.query.get('checkout'))
     changes = scene_board(context)[1]['inflight'] if app.project.configured else None
+    with context.store.records() as db:
+        doubted = doubts.pending_by_rule(db, context.store.product)
     documents = []
     for path in authoring.sop_files(context):
         try:
@@ -779,12 +783,19 @@ def sop_api(app, request):
             documents.append(dict(name=path.name, problem=f'无法读取：{error}', sections=[]))
             continue
         parts = sections(raw, path.name)
+        inside = False
         for part in parts:
+            # 规则小节只在「业务规则」一节里（同 sop_rules.rules_in）：别的章节按规则编号起的小标题不是规则。
+            if part['level'] <= 2:
+                inside = part['level'] == 2 and part['title'] == sop_rules.SECTION
             # 规则小节：别处也在改这条规则、内容与这里不同时标出来。
-            rule = sop_rules.RULE.match(part['title']) if changes and part['level'] else None
-            people = changes.flags('rule', sop_rules.reference(path.name, rule[1])) if rule else []
+            rule = sop_rules.RULE.match(part['title']) if inside and part['level'] == 3 else None
+            people = changes.flags('rule', sop_rules.reference(path.name, rule[1])) if rule and changes else []
             if people:
                 part.update(rule=sop_rules.reference(path.name, rule[1]), inflight_elsewhere=inflight_people(people))
+            # 规则小节：这条规则上还有没写回的口径存疑时标出来，改它之前先看人的决定。
+            if rule and doubted.get(sop_rules.reference(path.name, rule[1])):
+                part.update(rule=sop_rules.reference(path.name, rule[1]), doubts=doubted[sop_rules.reference(path.name, rule[1])])
         documents.append(dict(name=path.name, sections=parts))
     return json_response(dict(ok=True, checkout=context.checkout.name,
                               checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()], documents=documents))
@@ -792,13 +803,108 @@ def sop_api(app, request):
 
 @route('GET', '/api/inflight', 'lan')
 def inflight_api(app, request):
-    """一条规则或场景的已上线、本检出、别处各版内容；别处也在改时工作台与 SOP 页据此展开对方那版。"""
+    """一条规则或场景的线上、本检出、别处各版内容；别处也在改时工作台与 SOP 页据此展开对方那版。"""
     from . import inflight
     context = context_for(app, request.query.get('checkout'))
     result = inflight.show(context, request.query.get('target', ''))
-    if result['shipped']:
-        release = result['shipped']['release']
-        result['shipped'] = dict(result['shipped'], release=dict(release, at=local_time(release['at'])))
     result['others'] = inflight_people(result['others'])
     return json_response(result)
 
+
+# ---- 线上口径与口径存疑 ----
+# 线上口径取自线上分支上的业务 SOP（online）；口径存疑谁都可以提，决定在看板页面上署名（内网可用），写回后的关闭只在本机。
+
+def mcp_addresses(app, request):
+    """团队成员的 agent 接入用的 MCP 地址：内网访问时就是正在用的这个地址；本机访问时列出看板登记的内网地址。"""
+    if not request.local:
+        return ['http://' + request.headers.get('Host', '') + '/mcp'] if request.headers.get('Host') else []
+    return [address + '/mcp' for address in app.addresses]
+
+
+@route('GET', r'/p/([^/]+)/rules', 'lan')
+def rules_page(app, request):
+    from . import online
+    from .errors import APIError
+    from .pages import rules as page
+    from .sop_markdown import render
+    context = context_for(app, None)
+    query, ref = (request.query.get('q') or '').strip(), (request.query.get('rule') or '').strip()
+    catalog = results = detail = problem = None
+    try:
+        catalog = online.catalog(context, local=request.local)
+        if query:
+            results = online.search(context, query, limit=20, local=request.local)
+        if ref:
+            detail = online.show(context, ref, local=request.local)
+            if detail.get('rule'):
+                detail['rule']['html'] = render(detail['rule']['text'], ref)[0]
+    except APIError as error:
+        # 没有声明线上分支、读不到线上分支或规则不存在：页面写明原因，口径存疑照常可以看和处理。
+        problem = '；'.join(item['problem'] for item in error.problems)
+    listed = doubts.listing(context)
+    return html_response(page(app.project.name, catalog=catalog, results=results, query=query, detail=detail, problem=problem,
+                              doubts=listed['doubts'], counts=listed['counts'], addresses=mcp_addresses(app, request), lan=app.lan,
+                              local=request.local, operator=operator_for(request)))
+
+
+@route('GET', '/api/rules', 'lan')
+def rules_api(app, request):
+    """线上口径的目录；带 q 时按业务词搜索。"""
+    from . import online
+    context = context_for(app, None)
+    if (request.query.get('q') or '').strip():
+        limit = request.query.get('limit')
+        if limit is not None and not (limit.isascii() and limit.isdigit() and len(limit) < 10):
+            reject(422, 'invalid-arguments', 'limit', '须为正整数')
+        return json_response(online.search(context, request.query['q'], limit=int(limit) if limit else None, local=request.local))
+    return json_response(online.catalog(context, sop=request.query.get('sop'), local=request.local))
+
+
+@route('POST', '/api/rules/refresh', 'lan')
+def rules_refresh(app, request):
+    """立刻重新读取线上分支（缺省每 5 分钟读取一次）；返回现在读到的出处。"""
+    from . import online
+    project = context_for(app, None).project
+    online.refresh(project, force=True)
+    snapshot, stamp = online.current(project, local=request.local)
+    return json_response(dict(ok=True, source=online.source(project, snapshot, stamp, local=request.local)))
+
+
+@route('GET', '/api/rule', 'lan')
+def rule_api(app, request):
+    """一条口径：线上原文与出处、变更经过、别的分支正在改成什么、验证它的场景与结论、还没写回的存疑。"""
+    from . import online
+    return json_response(online.show(context_for(app, None), request.query.get('ref', ''), local=request.local))
+
+
+@route('GET', '/api/doubts', 'lan')
+def doubts_api(app, request):
+    """口径存疑；不带 state 时列还没写回的（同 doubt list）。"""
+    state = request.query.get('state') or 'pending'
+    return json_response(doubts.listing(context_for(app, None), state=None if state == 'all' else state, rule=request.query.get('rule') or None))
+
+
+@route('POST', '/api/doubt', 'lan')
+def doubt_raise_api(app, request):
+    return json_response(doubts.raise_doubt(context_for(app, None), title=request.json_field('title'), text=request.json_field('text'),
+                                            by=signer_for(request), via='board', rule=request.json_field('rule')))
+
+
+@route('POST', '/api/doubt/decide', 'lan')
+def doubt_decide_api(app, request):
+    """人的决定，须署名（内网必填，本机缺省为操作者）。署名是自己填的，看板不核验身份。"""
+    doubt = request.json_field('id')
+    if type(doubt) is not int:
+        reject(422, 'doubt-invalid', 'id', '须给出存疑编号')
+    return json_response(doubts.decide(app.store, doubt, request.json_field('decision'), by=signer_for(request)))
+
+
+@route('POST', '/api/doubt/close', 'local')
+def doubt_close_api(app, request):
+    """决定写回业务 SOP 之后在本机关闭；署名取本机操作者。"""
+    from . import config
+    ids = request.json_field('ids')
+    if not isinstance(ids, list) or not all(type(item) is int for item in ids):
+        reject(422, 'doubt-invalid', 'ids', '须给出存疑编号')
+    note = request.json_field('note')
+    return json_response(doubts.close(app.store, ids, by=config.require_operator(), note=note if isinstance(note, str) else None))

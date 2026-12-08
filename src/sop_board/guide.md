@@ -33,7 +33,7 @@ repos:                      # 别名 → main 检出的绝对路径（init 已�
 identities:                 # 别名 → 规范化的 origin 身份（init 已写好，origin 变了即不合格）
   app: github.com/acme/app
   lib: github.com/acme/lib
-scenarios: {repo: app, path: docs/sop}     # 场景文件、业务 SOP 与 regression.yaml 所在目录
+scenarios: {repo: app, path: docs/sop, online_branch: main}   # 场景文件、业务 SOP 与 regression.yaml 所在目录；online_branch 可选：线上代码所在的分支，线上口径取自它
 entries:
   api:
     surface: http
@@ -163,6 +163,13 @@ docker run -d --name sopboard-pg --restart unless-stopped -p 5432:5432 \
 认证失败返回 `database-authentication`，请使用者在设置页改密码。连不上共享库时业务命令与页面返回 `database-unreachable`，`env`、`browser` 照常；表结构版本不符时返回 `database-version`。
 
 业务记录库格式比当前版本旧时（`database-version`），用 `sop-board database upgrade --dry-run` 查看升级计划，确认后去掉 `--dry-run` 升级；命令随后整理本机状态（升级前准备的运行记为“本机”，升级前准备的沉淀标为放弃）。共享库由维护者核对各机器的看板和未提交运行后统一升级一次，其余机器换上新版后各自运行一次 `database upgrade` 整理本机状态。库比程序新时先更新 sop-board。产品仓库里旧版的 `regression.yaml`（version 1）按参考手册 §12 改写成格式 2。
+
+## 8. 让全团队查线上口径（可选）
+
+测试、产品、项目经理不执行场景，他们要的是线上代码现在实现的业务规则。做两件事：
+
+1. 问使用者线上代码在场景仓库的哪个分支，写进 `scenarios.online_branch`（或本机设置页“仓库与场景目录”）。`sop-board rule list` 能列出规则即生效；返回 `online-branch-not-found` 时核对分支名与这个仓库能否 fetch。
+2. 在一台常开、内网地址固定的机器上以 `sop-board serve <项目> --lan` 运行看板。看板的“线上口径”页列出 MCP 地址与各客户端的接入命令，把它发给团队成员；他们的 agent 就能查口径、查场景、提出口径存疑。口径存疑由人在这个页面署名决定，写回业务 SOP 的做法见随包技能的 references/rules.md。
 
 ## 产品仓库约定（写进产品仓库的 AGENTS.md）
 

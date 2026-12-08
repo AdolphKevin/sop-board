@@ -21,6 +21,8 @@ TOP_FIELDS = {'repos', 'identities', 'scenarios', 'entries', 'environments', 'sn
               'shared_database', 'scenario_timeout'}
 LOCAL = '本机'   # 声明 adapter、由看板按检出拉起的环境，名称固定
 ENVIRONMENT_FIELDS = {'about', 'adapter', 'addresses', 'credentials'}
+# git 的分支名（git check-ref-format）：各段不以 . 开头、不以 .lock 结尾，不含 ..、@{、空白、控制字符与 ~ ^ : ? * [ \，不以 - 或 / 开头，不以 / 或 . 结尾。
+BRANCH_NAME = re.compile(r'(?!-)(?!@\Z)(?!.*(?:\.\.|@\{|//|/\.|\.lock(?:/|\Z)))[^\s\x00-\x1f\x7f~^:?*\[\\/.][^\s\x00-\x1f\x7f~^:?*\[\\]*(?<![/.])')
 ENVIRONMENT_NAME = re.compile(r'(?!-)[^\s/\\#?&=%"\'<>]{1,32}\Z')   # 不以 - 开头：命令行会把它当成选项
 VARIABLE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
 SHARED_FIELDS = {'host', 'port', 'dbname', 'user', 'password'}
@@ -165,7 +167,7 @@ def validate_adapter(adapter, problem, prefix='environments.' + LOCAL + '.adapte
         ports = []
     step = adapter.get('port_step', 0)
     if type(step) is not int or step < 0 or step > 10000:
-        problem(prefix + '.port_step', '须为 0～10000 的整数；0 表示各检出共用端口、轮流使用')
+        problem(prefix + '.port_step', '须为 0～10000 的整数；0 表示各分支共用端口、轮流使用')
         step = 0
     timeout = adapter.get('ready_timeout', 180)
     if type(timeout) is not int or timeout <= 0:
@@ -251,7 +253,7 @@ def validate_environments(value, entries, fixtures, problem):
                         adapter={}, addresses={}, credentials={})
         if name == LOCAL:
             if 'adapter' not in item:
-                problem(field + '.adapter', '环境“本机”由看板按检出拉起，须声明 adapter（至少 env）；已经部署好的环境换一个名称，写 addresses')
+                problem(field + '.adapter', '环境“本机”由看板按分支拉起，须声明 adapter（至少 env）；已经部署好的环境换一个名称，写 addresses')
             else:
                 declared['adapter'] = validate_adapter(item['adapter'], problem, field + '.adapter')
             for key in ('addresses', 'credentials'):
@@ -527,7 +529,7 @@ class Project:
         snapshot_exclude, fixtures, agents = {}, None, {}
         shared, shared_invalid = None, False
         saved_password_value = None
-        scenario_repo, scenario_path = None, None
+        scenario_repo, scenario_path, online_branch = None, None, None
         scenario_timeout = 900
         problems = []
 
@@ -535,7 +537,7 @@ class Project:
             return dict(repos=repos, identities=identities, entries=entries, adapter=adapter, environments=environments,
                         snapshot_exclude=snapshot_exclude,
                         fixtures=fixtures, agents=agents, shared=shared, shared_invalid=shared_invalid, _saved_password=saved_password_value,
-                        scenario_repo=scenario_repo, scenario_path=scenario_path,
+                        scenario_repo=scenario_repo, scenario_path=scenario_path, online_branch=online_branch,
                         scenario_timeout=scenario_timeout, problems=problems)
 
         def problem(field, message):
@@ -605,8 +607,15 @@ class Project:
         if not isinstance(location, dict):
             problem('scenarios', '须为含 repo、path 的对象')
         else:
-            for field in location.keys() - {'repo', 'path'}:
+            for field in location.keys() - {'repo', 'path', 'online_branch'}:
                 problem('scenarios.' + field, '格式外字段')
+            # 线上分支：线上口径取自场景仓库的这个分支（与线上代码在同一个提交里的业务 SOP 与场景）；不写时没有线上口径。
+            if 'online_branch' in location:
+                value = location['online_branch']
+                if not isinstance(value, str) or len(value) > 200 or not BRANCH_NAME.fullmatch(value):
+                    problem('scenarios.online_branch', '须为场景仓库里线上代码所在的分支名（如 main）：不含空白与 ~ ^ : ? * [ \\ 等 git 分支名不允许的写法')
+                else:
+                    online_branch = value
             alias, relative = location.get('repo'), location.get('path')
             if not isinstance(alias, str) or alias not in repos:
                 problem('scenarios.repo', '须为已声明的仓库别名')

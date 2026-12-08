@@ -76,17 +76,23 @@ class Gate:
             return {r['id']: r['name'] for r in db.execute('SELECT id, name FROM checkouts')}
 
     def snapshot(self):
-        """看板概况页：本机环境当前属于哪个检出、哪些运行与身份在用、谁在等（选了别的环境的运行不占用本机环境，不列在这里）。"""
+        """看板概况页：本机环境当前由哪个分支上的哪些运行与身份在用、谁在等（选了别的环境的运行不占用本机环境，不列在这里）。
+        页面只写分支名，不写检出。"""
+        from .checkouts import branch_of
+        from .status import branch_label
+        branches = {c.id: branch_label(branch_of(self.app.project, c)) for c in self.app.checkouts()}
+        where = lambda checkout_id: branches.get(checkout_id, branch_label(None))
         with self.cond:
             self.expire()
-            holders, names = self.holders(), self.names()
+            holders = self.holders()
             with self.app.store.local() as db:
                 leases = {r['identity']: r['holder'] for r in db.execute('SELECT identity, holder FROM browser_instances WHERE holder IS NOT NULL')}
-            runs = [dict(run=run, checkout=names.get(checkout), identities=sorted(i for i, h in leases.items() if h == f'run:{run}'))
+            runs = [dict(run=run, branch=where(checkout), identities=sorted(i for i, h in leases.items() if h == f'run:{run}'))
                     for run, checkout in sorted(holders.items())]
-            checkouts = sorted({item['checkout'] for item in runs if item['checkout']})
-            return dict(holder=dict(checkouts=checkouts, runs=runs),
-                        waiting=[w.public(i + 1) for i, w in enumerate(self.queue)])
+            waiting = [dict(w.public(i + 1), branch=where(w.checkout.id)) for i, w in enumerate(self.queue)]
+            for item in waiting:
+                del item['checkout']
+            return dict(holder=dict(branches=sorted({item['branch'] for item in runs}), runs=runs), waiting=waiting)
 
     # ---- 排队 ----
 

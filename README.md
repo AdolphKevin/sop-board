@@ -68,12 +68,28 @@ sop-board init demo --new                   # 第一个人新建产品；其他�
 
 结论（Agent 通过与失败、人工标注）在产品内共享、不分分支与环境，状态取场景当前内容上最新的一条并标出分支、环境与时间，工作台、`status` 与报告可按分支、按环境筛选；环境的名称、说明与入口地址随产品共享，新成员加入时预填；受阻与跳过只影响产出它的机器和检出；证据文件留在产出机器上，别的看板经产出机器的看板（`--lan`）读取。没配共享库时一切照旧在本机 SQLite。
 
+## 全团队查线上口径
+
+测试核对一个现象是不是缺陷，产品与项目经理整理新需求，都要对照线上代码现在实现的业务规则。在 config.yaml 的 `scenarios.online_branch`（或本机设置页“仓库与场景目录”）写线上代码所在的分支，看板的“线上口径”页就给出这个分支上的业务规则：线上原文与出处、每条规则哪次提交改的和改之前的原文、别的分支正在改成什么、验证它的场景与状态。
+
+口径没写到、有歧义或应当调整时提出**口径存疑**：谁都可以提，只由人署名决定，开发者的会话把决定写回业务 SOP 后关闭。取一条口径时会同时给出它还没写回的存疑，agent 不会拿着有歧义的口径去实现。
+
+团队成员的 agent 经 MCP 接入同一份内容：找一台常开、内网地址固定的机器带 `--lan` 运行看板，成员在自己的客户端加上它的地址（页面上列出命令）：
+
+```sh
+claude mcp add --transport http flow-board http://<看板内网地址>:8787/mcp   # Claude Code
+codex mcp add flow-board --url http://<看板内网地址>:8787/mcp               # Codex
+```
+
+agent 可以查口径、查场景、提出口径存疑，不能决定。细节见[参考手册](docs/reference.md#14-mcp-入口)。
+
 ## 角色与入口
 
 | 谁 | 在哪里 | 做什么 |
 | --- | --- | --- |
 | 测试同学 | 内网工作台 | 按场景查看四要素与证据，按“待人工复核”筛选复核 Agent 独立通过的场景，复测标注（通过、不通过、阻塞、需求变更）；在“草稿”筛选中对照检查清单与 SOP 规则原文审阅草稿，批注或逐条、按节点同意（草稿由会话确认，确认人是同意人）；答复问题、上传用例或 SOP |
-| 开发者 | 本机工作台、终端 | 启动守护进程、AI 重跑、沉淀、审核并提交会话的改动，修复缺陷 |
+| 测试、产品、项目经理 | 内网“线上口径”页，或自己的 agent 经 MCP | 查线上口径与变更经过，核对疑似缺陷、整理新需求；提出口径存疑，署名决定 |
+| 开发者 | 本机工作台、终端 | 启动守护进程、AI 重跑、沉淀、审核并提交会话的改动，修复缺陷；让会话把口径存疑的决定写回业务 SOP |
 | AI 会话 | 产品仓库中的 Codex / Claude Code | 写 SOP、合并用例、执行场景、复验、沉淀测试 |
 
 ## 常用命令
@@ -85,6 +101,7 @@ sop-board init demo --new                   # 第一个人新建产品；其他�
 | 让独立会话执行 | `sop-board run launch --scope <场景>…`，`sop-board run wait` |
 | 把通过的场景沉淀成测试 | `sop-board distill prepare` → 写测试与 guard.json → `sop-board distill submit`（写进 regression.yaml，留作未提交改动） |
 | 修好缺陷后复验 | 按项目自己的流程修好后，`sop-board run launch --scope <场景>… --implementer <修复会话>` 由新会话重新执行 |
+| 查线上口径、处理口径存疑 | `sop-board rule search <业务词>`、`sop-board rule show <规则引用>`；`sop-board doubt list`，写回时 `sop-board sop submit --file <SOP> --settles <编号>` |
 | worktree | `sop-board checkout list`，`sop-board checkout create <名称>` |
 | 真人登录与验证 | `sop-board browser open --identity <身份> --headed` 把任务空间交给你，在 ego 窗口里完成后 `browser release` 交还（标签页不关） |
 | 看各服务状态、模拟依赖故障 | `sop-board env status`；运行中 `sop-board env stop <服务>` / `env start <服务>` |

@@ -32,7 +32,7 @@ def change(context, keys, *, clear=False, kind=None, reason=None):
     found, derived = scene_board(context)
     branch = derived['book'].viewer.branch
     if branch is None:
-        reject(409, 'disposition-branch-required', 'branch', '当前检出未在分支上，无法更改处置')
+        reject(409, 'disposition-branch-required', 'branch', '当前不在任何分支上，无法更改处置')
     scenes = found['scenarios']
     scenarios.require_known(found, keys)
     try:
