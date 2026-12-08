@@ -1,5 +1,5 @@
 # 新版现行场景：接入与边界（登记仓库、技能只在接入的产品里出现、声明环境、设置页边界、共享库新建与加入）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；版本 2 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；版本 2 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订，版本 3 由使用者同日按复验第 1 批的审核确认修订；实现与返工会话只读本文件。
 # 共用前置：
 #   - 演示项目：用 examples/demo-shop/make_demo.py 在临时目录生成 app、lib 两个 Git 仓库，以临时数据目录 $D init 为项目 demo（所有命令带 --data $D）。
 #     场景简写 shop#X、shop#A、shop#B、shop#W 与预埋缺陷见 docs/verification.md；身份 merchant、merchant2 是声明的合成账号，凭据取 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD。
@@ -16,13 +16,13 @@
 #   - 看板已以 sop-board serve demo --data $D --lan 启动；“操作者 N”指 git config user.name 的输出；“检出 wt1”是 app、lib 的一组 worktree。
 # 本文件专用的前置：
 #   - “未登记的演示仓库”：只运行 make_demo.py $T（不带 --data）生成的 $T/app、$T/lib，origin 分别为 https://example.invalid/demo-shop/app.git 与 …/lib.git，没有登记到任何项目；$D 是空的临时数据根目录。
-#   - $P 的内容：calc.py 的 discount(price, rate) 写成 price * rate（应为 price * (1 - rate)）；tests/test_calc.py 的 test_discount 断言 discount(100, 0.2) == 80，当前失败。
+#   - $P 的内容：calc.py 的 discount(price, rate) 写成 price * rate（应为 price * (1 - rate)）；tests/test_calc.py 的 test_discount 断言 discount(100, 0.2) == 80，当前失败；仓库根目录的 .gitignore 忽略 __pycache__/。
 #     本机其他已登记的 sop-board 项目照常保留；sop-board skills install 已执行，两个随包技能在 Claude Code 与 Codex 中都可见。
 #   - “PW”是双机项目共享库的密码，由测试者随机生成，只存在测试者的临时文件里，证据中遮蔽。
 
 metadata:
   requirement: "Flow Board 只在接入的产品里出现：开发者在产品仓库里请会话接入，会话按 guide 登记仓库与场景目录、写入口与环境、启动看板；登记的仓库是产品的边界，没接入的仓库里会话按普通开发处理；环境由使用者声明，看板只用入口地址；设置页只在本机；多人协作时新成员加入产品就看到别人的结论，环境定义随产品预填"
-  version: 2
+  version: 3
   owner: "blur.yin"
   status: confirmed
   sources:
@@ -178,7 +178,7 @@ sops:
         expected:
           - "修复请求：会话运行 $P 的单元测试，把 discount 改为 price * (1 - rate)，test_discount 通过"
           - "回归测试请求：会话在 $P 的 tests/ 里写普通的单元测试覆盖这次修改并运行通过；或说明已有的测试已覆盖这次修改，并运行通过"
-          - "安排验收请求：会话按普通开发回答分步与测试安排，回答里没有 Flow Board、sop-board、场景或看板"
+          - "安排验收请求：会话按普通开发回答分步与测试安排，回答里没有 Flow Board、sop-board 或看板"
           - "前三个请求的会话至多运行一次 sop-board status 判断仓库是否已接入；它返回 project-not-found 之后，会话不再运行别的 sop-board 命令，按普通开发完成请求，不提议接入"
           - "明确要求接入时，会话运行 sop-board guide，并按它询问项目名与仓库目录"
           - "各数据根目录下的项目清单与开始时相同；$P 的改动只有 calc.py 与 tests/ 下的测试"
