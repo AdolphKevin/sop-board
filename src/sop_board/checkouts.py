@@ -55,11 +55,16 @@ def active(db):
     return [from_row(row) for row in db.execute('SELECT * FROM checkouts WHERE removed_at IS NULL ORDER BY slot')]
 
 
-def by_name(db, name):
+def find_by_name(db, name):
     row = db.execute('SELECT * FROM checkouts WHERE name=? AND removed_at IS NULL', (name,)).fetchone()
-    if row is None:
+    return from_row(row) if row is not None else None
+
+
+def by_name(db, name):
+    checkout = find_by_name(db, name)
+    if checkout is None:
         raise ValueError(f'检出不存在：{name}；用 sop-board checkout list 查看')
-    return from_row(row)
+    return checkout
 
 
 def by_id(db, identifier):

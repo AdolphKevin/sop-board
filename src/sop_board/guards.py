@@ -409,10 +409,11 @@ def _register():
     @route('POST', '/api/distill', 'local')
     def distill_button(app, request):
         from . import config
-        checkout = app.checkout(request.json_field('checkout'))
+        from .web import context_for
+        context = context_for(app, request.json_field('checkout'))
         key = request.json_field('scenario')
         return json_response(dict(ok=True, launch=app.launcher.start(
-            checkout, 'distill', [key], requested_by=(config.operator() or '本机') + '（工作台）')))
+            context.checkout, 'distill', [key], requested_by=(config.operator() or '本机') + '（工作台）')))
 
 
 _register()

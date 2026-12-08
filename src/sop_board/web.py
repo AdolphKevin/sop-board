@@ -23,9 +23,14 @@ def operator_for(request):
     return config.operator() if request.local else None
 
 
-def context_for(app, name):
+def context_for(app, name, *, fallback=False):
     app.reload()
-    return Context(app.project, app.store, app.checkout(name))
+    with app.store.local_tx() as db:
+        main = checkout_store.ensure_main(db, app.project)
+        checkout = checkout_store.find_by_name(db, name) if name else main
+        if checkout is None and not fallback:
+            reject(404, 'view-not-found', 'checkout', '这个分支已不在本机看板上（可能已经移除）；刷新页面后再操作。')
+    return Context(app.project, app.store, checkout or main)
 
 
 def active_filters(request):
@@ -61,7 +66,7 @@ def inflight_view(summary):
 def board(app, request):
     from . import peers
     peers.ensure_registered(app)
-    context = context_for(app, request.query.get('checkout'))
+    context = context_for(app, request.query.get('checkout'), fallback=True)
     # 工作台缺省显示本迭代：没有上线记录时本迭代就是全部。
     found, derived = scene_board(context, active_filters(request), request.query.get('scope') or 'current')
     files = []
@@ -182,7 +187,7 @@ def history_entry(db, store, book, row, *, local, stopped=None, project=None, av
 
 
 def detail(app, request):
-    context = context_for(app, request.query.get('checkout'))
+    context = context_for(app, request.query.get('checkout'), fallback=True)
     key = request.query.get('key', '')
     found, derived = scene_board(context, active_filters(request))
     if key not in found['scenarios']:
@@ -421,7 +426,7 @@ def run_counts(runs):
 def runs_api(app, request):
     """运行记录：每行一次执行（一次无头会话启动连同它产生的运行，或会话自己准备的一次运行），新到旧每页 20 条。
     before 是上一页最后一行的开始时间；还有更早的记录时返回 next。各次会话、日志、尚未裁决的场景与服务停启经 /api/runs/detail 取。"""
-    context = context_for(app, request.query.get('checkout'))
+    context = context_for(app, request.query.get('checkout'), fallback=True)
     before = request.query.get('before') or None
     clause = ' AND {column} < ?' if before else ''
     sql = ("SELECT 'launch' AS type, id, started_at AS at FROM launches WHERE checkout=?" + clause.format(column='started_at')
@@ -495,7 +500,8 @@ def runs_page(app, request):
 def report_page(app, request):
     from . import reports
     from .pages import report as page
-    context = context_for(app, request.query.get('checkout'))
+    requested = request.query.get('checkout')
+    context = context_for(app, requested, fallback=True)
     active = active_filters(request)
     file = request.query.get('file') or None
     scope = request.query.get('scope') or None
@@ -504,9 +510,10 @@ def report_page(app, request):
     except ValueError as error:
         reject(404, 'scenario-file-not-found', 'file', str(error))
     markdown = reports.render(context, scenes, derived, file=file, local=request.local)
+    branch = checkout_store.branch_of(app.project, context.checkout)
     if request.query.get('download'):
         # 下载的文件名也只用分支名。
-        report_name = (checkout_store.branch_of(app.project, context.checkout) or '无分支').replace('/', '-')
+        report_name = (branch or '无分支').replace('/', '-')
         return Response(200, markdown.encode(), 'text/markdown; charset=utf-8',
                         [('Content-Disposition', f"attachment; filename*=UTF-8''{quote(report_name)}-report.md")])
     with app.store.records() as db:
@@ -518,7 +525,7 @@ def report_page(app, request):
         shipped = releases.load(db, app.store.product).listing()
     environments = list(app.project.environments) + [name for name in recorded if name not in app.project.environments]
     return html_response(page(app.project.name, context.checkout.name, markdown, set(scenes), local=request.local,
-                              branch=checkout_store.branch_of(app.project, context.checkout),
+                              branch=branch, missing_view=bool(requested and requested != context.checkout.name),
                               operator=operator_for(request), file=file, active=active, branches=branches,
                               environments=environments, scope=scope, releases=shipped))
 
@@ -528,21 +535,23 @@ def releases_page(app, request):
     """上线记录：每次上线的名称、时间、分支、场景数，上线时各状态的条数与现在的差别。内网只能查看，登记与删除只在本机。"""
     from . import releases
     from .pages import releases as page
-    context = context_for(app, request.query.get('checkout'))
+    requested = request.query.get('checkout')
+    context = context_for(app, requested, fallback=True)
     with app.store.records() as db:
         listing = releases.load(db, app.store.product).listing()
     found = scenarios.scan(context.checkout.scenarios_dir(app.project), set(app.project.entries)) if app.project.configured \
         else dict(files={}, scenarios={})
     items = [dict(item, at=local_time(item['at']), detail=releases.summary(context, item['id'], found=found)) for item in listing]
-    return html_response(page(app.project.name, context.checkout.name, items, branch=checkout_store.branch_of(app.project, context.checkout),
-                              local=request.local, operator=operator_for(request)))
+    return html_response(page(app.project.name, context.checkout.name, items, local=request.local, operator=operator_for(request),
+                              branch=checkout_store.branch_of(app.project, context.checkout),
+                              missing_view=bool(requested and requested != context.checkout.name)))
 
 
 @route('GET', '/api/release', 'lan')
 def release_api(app, request):
     """一次上线的记录；给 scenario 时带那条场景上线时的那一版内容。"""
     from . import releases
-    context = context_for(app, request.query.get('checkout'))
+    context = context_for(app, request.query.get('checkout'), fallback=True)
     number = request.query.get('id', '')
     if not number.isdigit():
         reject(422, 'release-invalid', 'id', '须给出上线编号')
@@ -561,17 +570,19 @@ def release_add_api(app, request):
 @route('POST', '/api/release/remove', 'local')
 def release_remove_api(app, request):
     from . import releases
+    context = context_for(app, request.json_field('checkout'))
     release = request.json_field('id')
     if type(release) is not int:
         reject(422, 'release-invalid', 'id', '须给出上线编号')
-    return json_response(releases.remove(context_for(app, request.json_field('checkout')), release))
+    return json_response(releases.remove(context, release))
 
 
 @route('GET', r'/p/([^/]+)/attention', 'lan')
 def attention_page(app, request):
     from . import ledger
     from .pages import attention as page
-    context = context_for(app, request.query.get('checkout'))
+    requested = request.query.get('checkout')
+    context = context_for(app, requested, fallback=True)
     directory = context.checkout.scenarios_dir(app.project) if app.project.configured else None
     found = scenarios.scan(directory, set(app.project.entries)) if directory else dict(files={}, scenarios={})
     scenes = found['scenarios']
@@ -583,6 +594,7 @@ def attention_page(app, request):
     items = [dict(item, created_at=local_time(item['created_at'])) for item in items]
     return html_response(page(app.project.name, context.checkout.name, items, local=request.local, operator=operator_for(request),
                               notes=waiting, branch=checkout_store.branch_of(app.project, context.checkout),
+                              missing_view=bool(requested and requested != context.checkout.name),
                               branches={c.name: checkout_store.branch_of(app.project, c) for c in app.checkouts()}))
 
 
@@ -706,7 +718,7 @@ def signer_for(request):
 def draft_api(app, request):
     """文件面板与节点面板：需求说明与来源、审阅进度、各节点场景的四要素与审阅状态、文件级批注、能否确认。"""
     from . import authoring
-    context = context_for(app, request.query.get('checkout'))
+    context = context_for(app, request.query.get('checkout'), fallback=True)
     name = request.query.get('file', '')
     found = authoring.draft_scan(context)
     info = authoring.draft_info(found, name)
@@ -771,7 +783,7 @@ def sop_api(app, request):
     from . import authoring
     from .sop_markdown import sections
     from . import sop_rules
-    context = context_for(app, request.query.get('checkout'))
+    context = context_for(app, request.query.get('checkout'), fallback=True)
     changes = scene_board(context)[1]['inflight'] if app.project.configured else None
     with context.store.records() as db:
         doubted = doubts.pending_by_rule(db, context.store.product)
@@ -805,7 +817,7 @@ def sop_api(app, request):
 def inflight_api(app, request):
     """一条规则或场景的线上、本检出、别处各版内容；别处也在改时工作台与 SOP 页据此展开对方那版。"""
     from . import inflight
-    context = context_for(app, request.query.get('checkout'))
+    context = context_for(app, request.query.get('checkout'), fallback=True)
     result = inflight.show(context, request.query.get('target', ''))
     result['others'] = inflight_people(result['others'])
     return json_response(result)

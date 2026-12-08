@@ -15,7 +15,7 @@ NAV = (('', '工作台'), ('/sop', '业务 SOP'), ('/rules', '线上口径'), ('
        ('/runs', '运行记录'), ('/attention', '待人处理'), ('/notes', '产品备注'), ('/releases', '上线记录'), ('/report', '报告'))
 
 
-def layout(project, title, body, *, local, active='', page='', data=None, operator=None, wide=False, scripts=()):
+def layout(project, title, body, *, local, active='', page='', data=None, operator=None, wide=False, scripts=(), notice=''):
     links = ''.join(f'<a href="/p/{quote(project)}{path}"{" class=active" if path == active else ""}>{escape(label)}</a>'
                     for path, label in NAV)
     if local:
@@ -35,13 +35,18 @@ def layout(project, title, body, *, local, active='', page='', data=None, operat
   <div class="top-right"><div id="signer" class="signer"></div><span class="scope {'local' if local else 'lan'}">{'本机' if local else '内网'}</span></div>
 </header>
 <script id="board-config" type="application/json">{payload}</script>
-<main>{body}</main>
+<main>{notice}{body}</main>
 {extra}<script src="/assets/board.js"></script>
 </body></html>'''
 
 
 def page_head(title, lead=''):
     return f'<div class="page-head"><h1>{escape(title)}</h1>{f"<p>{lead}</p>" if lead else ""}</div>'
+
+
+def missing_view_notice(branch):
+    return ('<p class="notice view-notice" role="status">链接里的那个分支已不在本机看板上（可能已经移除），'
+            f'下面显示的是分支 {escape(branch_label(branch))}。</p>')
 
 
 def tree_page(kind, search, empty):
@@ -117,7 +122,7 @@ def runs(project, *, local, operator=None):
 
 
 def report(project, checkout, markdown, keys, *, local, operator=None, file=None, active=None, branches=(), environments=(),
-           scope=None, releases=(), branch=None):
+           scope=None, releases=(), branch=None, missing_view=False):
     """报告预览：把 Markdown 正文渲染成页面，场景编号链接回工作台的场景详情（证据在那里看）。"""
     import re
     from urllib.parse import urlencode
@@ -160,7 +165,8 @@ def report(project, checkout, markdown, keys, *, local, operator=None, file=None
   <div class="toolbar"><a class="button primary" href="?{escape(urlencode(dict(query, download=1)))}">下载 Markdown</a>{picker}{zip_hint}</div>
   <div class="markdown report-view">{html}</div>
 </section>'''
-    return layout(project, '报告', body, local=local, active='/report', page='report', operator=operator)
+    return layout(project, '报告', body, local=local, active='/report', page='report', operator=operator,
+                  notice=missing_view_notice(branch) if missing_view else '')
 
 
 def notes_hint(project, waiting):
@@ -211,7 +217,7 @@ def attention_table(project, checkout, items, *, local, empty, branches=None):
             f'<tbody>{"".join(rows)}</tbody></table></div>')
 
 
-def attention(project, checkout, items, *, local, operator=None, notes=None, branch=None, branches=None):
+def attention(project, checkout, items, *, local, operator=None, notes=None, branch=None, branches=None, missing_view=False):
     """要人做的事在前：不绑定场景的事项与在所看分支上卡住的场景；别的分支或机器上卡住的折叠在后面。"""
     now = [item for item in items if not item['hold'] or item['active']]
     elsewhere = [item for item in items if item['hold'] and not item['active']]
@@ -239,7 +245,7 @@ def attention(project, checkout, items, *, local, operator=None, notes=None, bra
   {folded}
 </section>'''
     return layout(project, '待人处理', body, local=local, active='/attention', page='attention', operator=operator,
-                  data=dict(checkout=checkout))
+                  data=dict(checkout=checkout), notice=missing_view_notice(branch) if missing_view else '')
 
 
 RELEASE_TODAY = {'same': '内容未变', 'changed': '之后改过', 'removed': '已不在场景目录'}
@@ -273,7 +279,7 @@ def release_card(project, checkout, item, *, local):
             f'<p class="muted">现在的场景里：{today or "无"}。<a href="{escape(link)}">在工作台看这次上线的场景</a></p>{remove}</article>')
 
 
-def releases(project, checkout, items, *, branch, local, operator=None):
+def releases(project, checkout, items, *, branch, local, operator=None, missing_view=False):
     lead = ('分支上线时登记一次。上线记录记下当时每条已确认场景的那一版与每条 SOP 规则的原文，不改变任何场景的状态与历史；'
             '之后工作台缺省只显示本迭代（上线以来新增或改过口径的场景），上线时没有通过结论的场景单列为“已上线”。')
     form = ''
@@ -297,7 +303,8 @@ def releases(project, checkout, items, *, branch, local, operator=None):
   <div class="card"><h2>上线记录（{len(items)}）</h2>
   <div class="note-list">{cards or '<p class="muted">还没有上线记录</p>'}</div></div>
 </section>'''
-    return layout(project, '上线记录', body, local=local, active='/releases', page='releases', operator=operator)
+    return layout(project, '上线记录', body, local=local, active='/releases', page='releases', operator=operator,
+                  notice=missing_view_notice(branch) if missing_view else '')
 
 
 NOTE_SCOPES = {'product': '整个产品', 'entry': '入口', 'file': '场景文件'}

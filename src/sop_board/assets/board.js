@@ -549,6 +549,14 @@
     name.textContent = only ? label(checkouts[0]) : '';
     select.replaceChildren(...checkouts.map(c => el('option', {value: c.name, selected: c.name === current}, label(c))));
     select.onchange = () => goWith('checkout', select.value);
+    const search = params(), requested = search.get('checkout');
+    if (!requested || labels.has(requested) || !labels.has(current)) return false;
+    $('main').prepend(el('p', {class: 'notice view-notice', role: 'status'},
+      `链接里的那个分支已不在本机看板上（可能已经移除），下面显示的是分支 ${labels.get(current)}。`));
+    search.delete('checkout');
+    const remaining = search.toString();
+    history.replaceState(history.state, '', location.pathname + (remaining ? '?' + remaining : '') + location.hash);
+    return true;
   }
 
   // ---- 署名 ----
@@ -762,9 +770,15 @@
   }
 
   async function loadBoard() {
+    const requested = checkoutName();
     let data;
     try { data = await api('/api/board?' + query()); }
-    catch (error) { boardProblem(error.message); throw error; }
+    catch (error) {
+      if (requested !== checkoutName()) return;
+      boardProblem(error.message);
+      throw error;
+    }
+    if (requested !== checkoutName()) return;
     boardProblem(null);
     const hint = $('#configuration-hint');
     if (hint) {
@@ -791,14 +805,22 @@
     const signature = JSON.stringify([data.counts, data.files.map(f => [f.name, f.invalid, f.nodes]),
       Object.entries(data.items).map(([k, v]) => [k, v.state, v.distill, v.review, v.title, v.draft_review, v.disposition,
         v.leftover?.label, v.release?.id, v.release?.changed]), data.stats, scopes]);
-    board.data = data;
-    if (signature === board.signature) return;
     const first = !board.signature;
+    const viewChanged = !first && data.checkout !== board.data.checkout;
+    board.data = data;
+    if (!viewChanged && signature === board.signature) return;
     board.signature = signature;
-    if (first) fillCheckouts(data.checkouts, data.checkout);
+    if (first || viewChanged) fillCheckouts(data.checkouts, data.checkout);
+    if (viewChanged) {
+      board.selected = null;
+      board.panel = null;
+    }
     renderFilters();
     renderTree();
-    if (!first && !board.selected && !board.panel) renderOverview();
+    if (viewChanged) {
+      $('#detail').replaceChildren();
+      showWorkbenchLocation();
+    } else if (!first && !board.selected && !board.panel) renderOverview();
   }
 
   // ---- 草稿审阅：进度、「审阅」按钮与面板地址 ----
@@ -1232,13 +1254,13 @@
   }
 
   // 同意记录：只有自己的同意带“撤销”。
-  function approvalList(approvals, refresh, message) {
+  function approvalList(approvals, checkout, refresh, message) {
     const me = displayName();
     if (!approvals.length) return el('p', {class: 'muted small'}, '当前内容还没有人同意');
     return el('ul', {class: 'approvals'}, approvals.map(a => el('li', {},
       el('span', {class: 'pill draft-approved'}, '同意'), el('strong', {}, a.by), el('span', {class: 'muted small'}, a.at),
       a.by === me ? el('button', {type: 'button', class: 'link', onclick: async () => {
-        try { await post('/api/unapprove', {approval: a.id, by: storedName() || null}); await loadBoard(); await refresh(); }
+        try { await post('/api/unapprove', {checkout, approval: a.id, by: storedName() || null}); await loadBoard(); await refresh(); }
         catch (error) { message.textContent = '撤销失败：' + error.message; }
       }}, '撤销我的同意') : null)));
   }
@@ -1268,7 +1290,7 @@
       } catch (error) { message.textContent = '同意失败：' + error.message; button.disabled = blocked || mine; }
     }}, mine ? '你已同意' : '同意');
     return el('div', {class: 'card approve-card'}, el('h3', {}, '同意'),
-      approvalList(active, refresh, message),
+      approvalList(active, data.checkout, refresh, message),
       blocked ? el('p', {class: 'hint'}, '有未处理的批注，暂时不能同意：等开发者的会话按批注修订或说明不采纳后再审阅。') : null,
       signer, button, message);
   }
@@ -1341,8 +1363,11 @@
     const pane = $('#detail');
     let data;
     try { data = await api('/api/draft?' + query({file: panel.file})); }
-    catch (error) { pane.replaceChildren(el('div', {class: 'empty'}, el('p', {class: 'finding'}, error.message))); return; }
-    if (board.panel !== panel) return;
+    catch (error) {
+      if (board.panel === panel) pane.replaceChildren(el('div', {class: 'empty'}, el('p', {class: 'finding'}, error.message)));
+      return;
+    }
+    if (board.panel !== panel || data.checkout !== board.data.checkout) return;
     const top = pane.scrollTop;
     pane.replaceChildren(el('div', {class: 'detail-grid single'}, el('div', {class: 'main'},
       panel.node ? nodePanel(data, panel.node, notice) : filePanel(data, notice))));
@@ -1419,7 +1444,7 @@
         el('div', {class: 'event-head'}, pill(`draft-${scene.review}`, scene.label),
           el('button', {type: 'button', class: 'crumb', title: '打开场景详情（批注、规则原文与检查清单）', onclick: () => select(scene.key, {fromHash: true})}, scene.id),
           el('strong', {}, scene.title)),
-        approvalList(scene.approvals, refresh, message),
+        approvalList(scene.approvals, data.checkout, refresh, message),
         ...contentSections(scene))),
     ];
   }
@@ -1525,10 +1550,16 @@
 
   async function loadDetail(key, {keep = false, notice = null} = {}) {
     const pane = $('#detail');
+    const checkout = board.data.checkout;
     let data;
     try { data = await api('/api/scenario?' + query({key})); }
-    catch (error) { pane.replaceChildren(el('div', {class: 'empty'}, el('p', {class: 'finding'}, error.message))); return; }
-    if (board.selected !== key) return;
+    catch (error) {
+      if (board.selected === key && board.data.checkout === checkout) {
+        pane.replaceChildren(el('div', {class: 'empty'}, el('p', {class: 'finding'}, error.message)));
+      }
+      return;
+    }
+    if (board.selected !== key || board.data.checkout !== checkout || data.checkout !== checkout) return;
     const scene = data.scene;
     const latest = data.latest;
     const current = data.history.filter(h => h.current);
@@ -1666,6 +1697,14 @@
           : el('p', {class: 'muted'}, '没有失败、受阻或需求变更的场景'))));
   }
 
+  function showWorkbenchLocation() {
+    const key = decodeURIComponent(location.hash.slice(1));
+    const panel = parsePanel(key);
+    if (panel && isDraftFile(panel.file)) openPanel(panel.file, panel.node);
+    else if (key && board.data.items[key]) select(key, {fromHash: true, initial: true});
+    else renderOverview();
+  }
+
   async function startWorkbench() {
     $('#search').addEventListener('input', event => { board.search = event.target.value; renderTree(); });
     // 首次读取失败（例如连不上共享库）时每 15 秒重试，恢复后照常显示。
@@ -1673,11 +1712,7 @@
       try { await loadBoard(); break; }
       catch (error) { await new Promise(resolve => setTimeout(resolve, 15000)); }
     }
-    const key = decodeURIComponent(location.hash.slice(1));
-    const panel = parsePanel(key);
-    if (panel && isDraftFile(panel.file)) openPanel(panel.file, panel.node);
-    else if (key && board.data.items[key]) select(key, {fromHash: true, initial: true});
-    else renderOverview();
+    showWorkbenchLocation();
     window.addEventListener('hashchange', () => {
       const next = decodeURIComponent(location.hash.slice(1));
       const target = parsePanel(next);
@@ -1818,7 +1853,7 @@
     }
   }
 
-  function selectSection(key, {fromHash = false, initial = false} = {}) {
+  function selectSection(key, {fromHash = false, initial = false, updateHash = true} = {}) {
     const found = findSection(key);
     if (!found) return;
     const tree = $('#tree');
@@ -1836,7 +1871,7 @@
       }
     }
     row?.classList.add('selected');
-    if (decodeURIComponent(location.hash.slice(1)) !== key) history.replaceState(null, '', '#' + encodeURIComponent(key));
+    if (updateHash && decodeURIComponent(location.hash.slice(1)) !== key) history.replaceState(null, '', '#' + encodeURIComponent(key));
     const {doc, index} = found;
     const sections = sectionRange(doc, index);
     const head = doc.sections[index];
@@ -1870,7 +1905,7 @@
 
   async function startSop() {
     docs.data = await api('/api/sop?' + query());
-    fillCheckouts(docs.data.checkouts, docs.data.checkout);
+    const missingView = fillCheckouts(docs.data.checkouts, docs.data.checkout);
     $('#search').addEventListener('input', event => { docs.search = event.target.value; renderDocTree(); });
     renderDocFilters();
     renderDocTree();
@@ -1878,7 +1913,7 @@
     if (key && findSection(key)) selectSection(key, {fromHash: true, initial: true});
     else if (docs.data.documents[0]?.sections.length) {
       const first = docs.data.documents[0];
-      selectSection(`${first.name}::${first.sections[0].anchor}`, {fromHash: true, initial: true});
+      selectSection(`${first.name}::${first.sections[0].anchor}`, {fromHash: true, initial: true, updateHash: !missingView});
     }
     window.addEventListener('hashchange', () => {
       const next = decodeURIComponent(location.hash.slice(1));
@@ -1950,11 +1985,19 @@
 
   async function startRuns() {
     const body = $('#runs-body'), more = $('#runs-more');
-    let next = null;
+    let next = null, checkout = null;
     const load = async () => {
       more.disabled = true;
-      const data = await api('/api/runs?' + query(next ? {before: next} : {}));
-      if (!next) fillCheckouts(data.checkouts, data.checkout);
+      let data = await api('/api/runs?' + query(next ? {before: next} : {}));
+      if (data.checkout !== checkout) {
+        const missingView = fillCheckouts(data.checkouts, data.checkout);
+        if (next && missingView) {
+          next = null;
+          body.replaceChildren();
+          data = await api('/api/runs?' + query());
+        }
+      }
+      checkout = data.checkout;
       next = data.next;
       if (!body.children.length && !data.items.length) body.append(el('tr', {}, el('td', {colspan: 7, class: 'muted center'}, '没有运行记录')));
       for (const item of data.items) {
@@ -2083,7 +2126,7 @@
       button.addEventListener('click', async () => {
         const id = Number(button.dataset.releaseRemove), message = button.parentElement.querySelector('.message');
         if (!window.confirm(`删除上线记录 #${id} ${button.dataset.name}？场景的状态与历史不受影响，这次上线的场景会回到本迭代。`)) return;
-        try { await post('/api/release/remove', {id}); location.reload(); }
+        try { await post('/api/release/remove', {checkout: form.dataset.checkout, id}); location.reload(); }
         catch (error) { message.textContent = '没有删除：' + error.message; }
       });
     }
