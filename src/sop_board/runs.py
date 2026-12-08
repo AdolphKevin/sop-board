@@ -159,7 +159,7 @@ def recorded_item(key, state, result_id, note, cause, suspect_defect, finding, r
     return item
 
 
-def write_brief(directory, work_id, scope, entries, browser_problems, fixtures_declared, environment=None,
+def write_brief(directory, work_id, scope, entries, browser_problems, fixtures, environment=None,
                 invalid_files=(), selected_dispositions=(), selected_holds=(), resolved=(), skipped=(), limit_seconds=progress.LIMIT):
     environment = environment or {}
     counts = {}
@@ -218,9 +218,8 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures_d
         lines += [f'- 身份 {identity}：{problem}。用这个身份的 Web 场景直接写 blocked、cause: environment，finding 照抄这句。'
                   for identity, problem in sorted(browser_problems.items())]
     lines += ['', '## 前置数据', '']
-    if fixtures_declared:
-        lines += [f'- 无关前置数据用 sop-board fixtures run <配方> --run {work_id} --scenario <场景>；没有合适配方且 adhoc 为 true 时才用 fixtures exec。',
-                  '- real_only 对象与被验收流程应产生的对象不得写库代替；准备不了就记 blocked、cause: precondition，finding 写缺什么。']
+    if fixtures is not None:
+        lines += fixture_lines(fixtures, environment.get('name') or config.LOCAL, work_id)
     else:
         lines.append('- 项目没有声明前置数据配方：前置不满足时记 blocked、cause: precondition，finding 写明缺什么，不自行写库。')
     lines += ['', '## 时间上限与停止', '',
@@ -234,6 +233,29 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures_d
               '- 入口看起来整体不可用时先运行 `sop-board env probe <入口>`，再按 prompt.md 判断是否中止该入口。',
               '- 连接异常、状态不明时停止本轮，剩余场景写 not-executed 行（带 cause 与 finding）。']
     (directory / 'brief.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+
+def fixture_lines(fixtures, environment, work_id):
+    """速查卡的“前置数据”一节：本轮环境可用的配方（名称、说明、参数、产生的对象）与能否临时写入，执行者不必去读配置。"""
+    usable = [r for r in fixtures.get('recipes') or [] if environment in ledger.fixture_environments(fixtures, r)]
+    lines = [f'- 无关前置数据用 sop-board fixtures run <配方> [--param 名=值]... --run {work_id} --scenario <场景>。']
+    if usable:
+        lines.append(f'- 环境“{environment}”可用的配方：')
+        for recipe in usable:
+            params = '；'.join(f'{name}：{about}' for name, about in (recipe.get('params') or {}).items())
+            creates = '、'.join(recipe.get('creates') or [])
+            lines.append(f"  - `{recipe['name']}`：{recipe['title']}" + (f'。参数 {params}' if params else '')
+                         + (f'。产生 {creates}' if creates else ''))
+    else:
+        lines.append(f'- 环境“{environment}”没有可用的配方。')
+    if fixtures.get('adhoc') and environment in ledger.fixture_environments(fixtures):
+        scope = '、'.join(fixtures.get('scope') or [])
+        lines.append('- 没有合适的配方时，可以用 sop-board fixtures exec --reason <理由> --run '
+                     f'{work_id} -- <命令> 临时写入' + (f'，只写这些数据：{scope}' if scope else '') + '。')
+    else:
+        lines.append(f'- 环境“{environment}”不允许临时写入（fixtures exec）' + ('，只能用上面的配方。' if usable else '。'))
+    lines.append('- real_only 对象与被验收流程应产生的对象不得写库代替；准备不了就记 blocked、cause: precondition，finding 写缺什么。')
+    return lines
 
 
 def environment_lines(environment):
@@ -571,7 +593,7 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
     # 每个值按 shell 单引号规则引用：地址或环境名里有 shell 字符时，set -a; . ./run.env 照原文取回。
     (directory / 'run.env').write_text(''.join(f"{name}={shlex.quote(str(value))}\n" for name, value in sorted(env_lines.items())),
                                        encoding='utf-8')
-    write_brief(directory, work_id, scope, entries, browser_problems, project.fixtures is not None, environment, invalid_files,
+    write_brief(directory, work_id, scope, entries, browser_problems, project.fixtures, environment, invalid_files,
                 selected_dispositions, held, resolved, skipped, project.scenario_timeout)
     from . import definitions, notes
     try:

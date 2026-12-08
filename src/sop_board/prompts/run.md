@@ -12,6 +12,7 @@
 - pending.json：范围与原因；entries.json：入口声明与本检出的入口地址；repos.json：本检出各仓库的目录。
 - services.json：项目声明了服务时，准备时各服务的状态（运行中、已停止、本机未搭建、异常退出、未上报）与业务说明；brief.md 的“服务”一节是它的摘要。
 - run.env：所选环境的入口地址变量、SOP_BOARD_RUN、SOP_BOARD_ENVIRONMENT（本轮的环境名），有 Web 场景时另有 SOP_BOARD_IDENTITIES（指向 identities.json：各入口本轮持有的身份、ego 资料、任务空间与 problem）。执行命令前 `set -a; . ./run.env; set +a`。
+- 需要的事实取自这些材料与 sop-board 命令的输出：可用的数据配方、能否临时写入与测试数据现状在 brief.md。不要直接列出或读取看板数据目录（包括 `~/.sop-board`）或其中的其他项目。
 
 本轮的环境由使用者选定，写在 brief.md 的“环境”一节，所有操作都经这个环境的入口地址进行。
 
