@@ -114,6 +114,8 @@ def search_rules(context, arguments):
             if item['snippet']:
                 lines.append('   ' + item['snippet'])
         lines.append('用 get_rule 取全文再下结论；列出的都不相关时，说明很可能没有规则覆盖这个业务点。')
+    if result['partial'] and result['present']:
+        lines.append('线上口径里出现的字眼：' + '、'.join(result['present']))
     if result['missing']:
         lines.append('线上口径里没有出现的字眼：' + '、'.join(result['missing']))
     return text_of(lines)

@@ -124,9 +124,10 @@ class Gate:
             return ('env-busy', f"本检出的代码变了，环境要重启，而运行 {'、'.join(f'#{r}' for r in same)} 还在用它",
                     dict(kind='restart', runs=same))
         for identity in sorted(identities):
-            problem = self.app.browsers.busy(identity, f'run:{run}')
-            if problem:
-                return ('browser-busy', problem, dict(kind='identity', identity=identity))
+            conflict = self.app.browsers.busy(identity, f'run:{run}')
+            if conflict:
+                problem, holder = conflict
+                return ('browser-busy', problem, holder)
         ahead = self.queue if waiter is None else self.queue[:self.queue.index(waiter)]
         for other in ahead:
             if other.session == (waiter.session if waiter else None):

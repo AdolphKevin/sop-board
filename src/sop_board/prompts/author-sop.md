@@ -2,6 +2,8 @@
 
 资料副本在 $directory/sources/（清单与摘要见 sources.json），别的分支与检出正在改的规则与场景（连内容）在 $directory/inflight.json，还没写回的口径存疑在 $directory/doubts.json。把 SOP 写成场景目录 $target 下的 Markdown 文件，新 SOP 与随之改正的已有 SOP 分别运行 `sop-board sop submit --file <该文件> --work $work`。同一工作可登记多份文件，每份的确认资料都取这次的 sources.json；有新资料时重新 `sop prepare`。
 
+使用者点名的规则在本检出找不到或对不上时，按随包 sop-board 技能「每次都适用 → 停下问使用者」处理。
+
 ## 依据
 
 业务 SOP 的结果只来自业务资料，以及使用者针对当前问题给出的答复。技术方案和代码只用来确定角色、入口、字段与状态名，技术实现细节不转成业务要求。资料之间、或资料与代码矛盾时，保留双方原文并提问；资料没写明的结果同样列为待确认，不按当前实现补答案。

@@ -199,25 +199,27 @@ class Manager:
     # ---- 租约（整机独占） ----
 
     def busy(self, identity, holder):
-        """身份被别的持有者占用时返回 browser-busy 的说明，否则 None。"""
+        """身份被别的持有者占用时返回说明与持有者，否则 None。"""
         row = self.row(identity)
         if row and row['holder'] and row['holder'] != holder:
-            return (f"身份 {identity} 的浏览器正由{self.holder_text(row['holder'])}使用"
-                    + (f'；真人完成后运行 sop-board browser release --identity {identity} 交还（标签页保持打开，运行直接沿用）'
-                       if row['holder'] == 'human' else ''))
+            return self.occupied(identity, row['holder'])
         return None
 
-    def holder_text(self, holder):
-        """租约持有者的说法：真人登录，或某个检出的运行 #N。"""
+    def occupied(self, identity, holder):
+        details = dict(kind='identity', identity=identity)
+        message = f'身份 {identity} 的浏览器'
         if holder == 'human':
-            return '真人登录'
+            return (message + f'正由真人登录占用；真人完成后运行 sop-board browser release --identity {identity} 交还'
+                    '（标签页保持打开，运行直接沿用）', dict(details, holder='human'))
         kind, _, number = holder.partition(':')
         if kind == 'run' and number.isdigit():
+            run = int(number)
             with self.store.local() as db:
-                row = db.execute('SELECT c.name FROM local_work w JOIN checkouts c ON c.id=w.checkout WHERE w.id=?',
-                                 (int(number),)).fetchone()
-            return f" {row['name']} 的运行 #{number} " if row else f' 运行 #{number} '
-        return f' {holder} '
+                row = db.execute('SELECT session FROM local_work WHERE id=?', (run,)).fetchone()
+            session = row['session'] if row else None
+            owner = f'运行 #{run}' + (f'（会话 {session}）' if session else '')
+            return f'{message}正被{owner}占用', dict(details, run=run, session=session)
+        return f'{message}正由 {holder} 使用', details
 
     def lease(self, checkout, identities, holder, *, url=None):
         """为一次运行取得身份浏览器；返回 身份 → dict(space、profile) 或 dict(problem)。
@@ -228,9 +230,10 @@ class Manager:
         with self.guard:
             for identity in identities:
                 profile_for(self.project, identity)
-                problem = self.busy(identity, holder)
-                if problem:
-                    raise APIError(409, 'browser-busy', [dict(field=identity, problem=problem)])
+                conflict = self.busy(identity, holder)
+                if conflict:
+                    problem, owner = conflict
+                    raise APIError(409, 'browser-busy', [dict(field=identity, problem=problem)], holder=owner)
             taken = []
             for identity in identities:
                 self.set_holder(identity, holder)
@@ -289,7 +292,8 @@ class Manager:
             profile_for(self.project, identity)
             row = self.row(identity)
             if row and row['holder'] and row['holder'] != 'human':
-                raise APIError(409, 'browser-busy', [dict(field=identity, problem=f"身份 {identity} 的浏览器正由 {row['holder']} 使用")])
+                problem, owner = self.occupied(identity, row['holder'])
+                raise APIError(409, 'browser-busy', [dict(field=identity, problem=problem)], holder=owner)
             return row
 
     def open(self, checkout, identity, *, headed, url=None):
@@ -341,9 +345,10 @@ class Manager:
         """结束任务空间（关闭看板打开的标签页）；资料里的 cookie 与登录保留，按标签页保存的登录随之结束。"""
         require_ego()
         with self.guard, self.lock(identity):
-            row = self.row(identity)
-            if row and row['holder'] and row['holder'] != 'human':
-                raise APIError(409, 'browser-busy', [dict(field=identity, problem=f"身份 {identity} 的浏览器正由 {row['holder']} 使用")])
+            conflict = self.busy(identity, 'human')
+            if conflict:
+                problem, owner = conflict
+                raise APIError(409, 'browser-busy', [dict(field=identity, problem=problem)], holder=owner)
             try:
                 result = checked(self.call(identity, dict(op='close')))
             except EgoError as error:

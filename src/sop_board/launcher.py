@@ -1065,7 +1065,7 @@ def public(row, runs, *, local, attempts=None, store=None):
                     f"；待人处理 #{attention['attention']}" if attention.get('attention') else f"；待人处理没登记上：{attention['problem'] if local else '请在本机查看原因'}")
     stuck = (attempts[-1].get('cleanup', {}).get('problem') or attempts[-1].get('decision_problem')) if attempts else None
     if stuck:
-        item['problem'] = item.get('problem', f"启动 #{row['id']} 已退出") + '；' + stuck
+        item['problem'] = item.get('problem', f"启动 #{row['id']} 已退出") + '；' + (stuck if local else '请在本机查看原因')
     if item['status'] in ('no-work', 'failed') or item.get('unsubmitted'):
         if local:
             item['log_tail'] = log_tail(row['log'])

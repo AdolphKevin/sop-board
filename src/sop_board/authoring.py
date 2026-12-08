@@ -179,7 +179,7 @@ def merge_prepare(context, inbox_ids):
     if not chosen:
         reject(409, 'nothing-to-merge', 'inbox', '收件箱没有待合并的用例')
     found = scenarios.scan(context.checkout.scenarios_dir(project), set(project.entries))
-    invalid = {name: info['problems'] for name, info in found['files'].items() if info['problems']}
+    invalid = [info['path'].name for info in found['files'].values() if info['problems']]
     if invalid:
         reject(409, 'scenario-file-invalid', 'scenarios', '先修正不合格的场景文件：' + '、'.join(invalid))
     work_id, directory, operator = create_work(context, 'merge', scope=[f"inbox:{r['id']}" for r in chosen])

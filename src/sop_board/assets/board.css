@@ -431,7 +431,7 @@ ul.links { margin: 0; padding-left: 18px; }
 .tag.environment { background: var(--notrun-bg); color: var(--text, inherit); border: 1px solid var(--muted); }
 .origin { margin: 2px 0 0; font-size: 12px; }
 .block.elsewhere .event { opacity: .9; }
-.evidence-elsewhere { padding: 10px; border: 1px dashed var(--muted); border-radius: 6px; margin: 0; }
+.evidence-elsewhere { padding: 10px; border: 1px dashed var(--muted); border-radius: 6px; margin: 0; overflow-wrap: anywhere; }
 .board-problem { margin: 8px 16px; }
 
 /* 别处在改：别的机器或检出里相对线上分支进行中的改动 */

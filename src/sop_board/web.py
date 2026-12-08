@@ -108,7 +108,8 @@ def board(app, request):
                   product=dict(name=store.product_name(), shared=bool(store.shared)),
                   checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()],
                   labels=status.LABELS, counts=counts, total=derived['total'], files=files, items=items, held=derived['held'],
-                  stats=dict(agent_confirm_rate=stats['agent_confirm_rate'], agent_review_coverage=stats['agent_review_coverage']),
+                  stats=dict(agent_confirm_rate=stats['agent_confirm_rate'], agent_review_coverage=stats['agent_review_coverage'],
+                             review_undecided={state: stats['review_undecided'].get(state, 0) for state in ('blocked', 'changed')}),
                   configured=app.project.configured, problems=public_problems(app.project.problems, local=request.local))
     from . import notes
     with store.records() as db:
@@ -182,6 +183,8 @@ def history_entry(db, store, book, row, *, local, stopped=None, project=None, av
         item['launch'] = work.get('launch') if item['here'] else None
         if local:
             item.update(executor=row['executor'], implementer=row['implementer'])
+        else:
+            item['executor_label'] = 'Agent 会话'
     item['evidence'] = evidence_items(db, store, row['id'], row['machine'], book.names, availability)
     return item
 
@@ -387,6 +390,8 @@ def run_detail(app, db, row, *, local):
         item['service_events'] = [dict(service=e['service'], action=e['action'], ok=bool(e['ok']), operator=e['operator'],
                                        at=local_time(e['at']), note=e['note'], scenarios=json.loads(e['scenarios']))
                                   for e in db.execute('SELECT * FROM service_events WHERE work=? ORDER BY id', (row['id'],))]
+    else:
+        item['executor_label'] = 'Agent 会话'
     return item
 
 

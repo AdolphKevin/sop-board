@@ -484,7 +484,7 @@ def grams_of(terms):
 
 
 def ranked(rules, terms):
-    """按相关程度排好的规则：([(分数, 规则引用)], 是否只是部分命中, 线上口径里没有出现的字眼)。
+    """返回排好序的规则、是否部分命中，以及线上口径里出现和没有出现的字眼。
 
     每组相邻两字按稀有程度计权（出现在越少的规则里越重），分别算它们在标题（规则标题加所属 SOP 的标题与文件名）与正文里
     命中的权重占比；整词出现在标题或正文里另加分。常见的字眼（如“会话”）因此不会把不相干的规则顶到前面。
@@ -505,23 +505,21 @@ def ranked(rules, terms):
                 scored.append((round(6 * in_body + 6 * in_title + whole, 3), ref))
         return sorted(scored, key=lambda item: (-item[0], item[1]))
 
-    missing = []
+    present, missing = [], []
     for term in terms:
         absent = [False] * len(term)
         for index in range(max(len(term) - 1, 1)):
             if not seen[term[index:index + 2]]:
                 absent[index:index + 2] = [True] * len(term[index:index + 2])
-        run = ''
-        for char, gone in zip(term + ' ', absent + [False]):
-            if gone:
-                run += char
-            elif run:
-                missing.append(run)
-                run = ''
+        start = 0
+        for end in range(1, len(term) + 1):
+            if end == len(term) or absent[end] != absent[start]:
+                (missing if absent[start] else present).append(term[start:end])
+                start = end
     found = score(grams, 0.34)
     if found or not any(seen.values()):
-        return found, False, missing
-    return score({gram for gram in grams if seen[gram]}, 0.4)[:5], True, missing
+        return found, bool(missing), present, missing
+    return score({gram for gram in grams if seen[gram]}, 0.4)[:5], True, present, missing
 
 
 def snippet(text, terms):
@@ -537,12 +535,12 @@ def search(context, query, *, limit=None, local=True):
     terms = terms_of(query)
     limit = bounded(limit, 8, SEARCH_LIMIT)
     snapshot, stamp = current(context.project, local=local)
-    matched, partial, missing = ranked(snapshot.rules, terms)
+    matched, partial, present, missing = ranked(snapshot.rules, terms)
     store = context.store
     with store.records() as db:
         pending = doubts.pending_by_rule(db, store.product)
     return dict(ok=True, source=source(context.project, snapshot, stamp, local=local), query=query.strip(), matched=len(matched),
-                partial=partial, missing=missing,
+                partial=partial, present=present, missing=missing,
                 results=[dict(ref=ref, title=snapshot.rules[ref]['title'], sop_title=snapshot.rules[ref]['sop_title'],
                               snippet=snippet(snapshot.rules[ref]['text'], terms), doubts=pending.get(ref, 0))
                          for _, ref in matched[:limit]])

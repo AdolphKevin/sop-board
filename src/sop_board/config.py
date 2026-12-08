@@ -81,6 +81,32 @@ def repository(path, data):
     return identity
 
 
+def file_stamp(path):
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def repo_config_stamp(root):
+    """记录 Git 本地配置的位置与版本，支持 .git 目录和指向工作树资料的 .git 文件。"""
+    marker = root / '.git'
+    git_dir = marker
+    common = marker
+    if marker.is_file():
+        try:
+            _, separator, pointer = marker.read_text(encoding='utf-8').strip().partition('gitdir: ')
+            if separator and pointer:
+                git_dir = common = root / pointer
+                offset = git_dir / 'commondir'
+                if offset.is_file():
+                    common = git_dir / offset.read_text(encoding='utf-8').strip()
+        except (OSError, UnicodeError, ValueError):
+            pass
+    return (git_dir, common, file_stamp(common / 'config'), file_stamp(git_dir / 'config.worktree'))
+
+
 class StrictLoader(yaml.SafeLoader):
     def construct_mapping(self, node, deep=False):
         result = {}
@@ -532,13 +558,14 @@ class Project:
         scenario_repo, scenario_path, online_branch = None, None, None
         scenario_timeout = 900
         problems = []
+        repo_config_stamps = {}
 
         def values():
             return dict(repos=repos, identities=identities, entries=entries, adapter=adapter, environments=environments,
                         snapshot_exclude=snapshot_exclude,
                         fixtures=fixtures, agents=agents, shared=shared, shared_invalid=shared_invalid, _saved_password=saved_password_value,
                         scenario_repo=scenario_repo, scenario_path=scenario_path, online_branch=online_branch,
-                        scenario_timeout=scenario_timeout, problems=problems)
+                        scenario_timeout=scenario_timeout, problems=problems, repo_config_stamps=repo_config_stamps)
 
         def problem(field, message):
             problems.append(dict(field=field, problem=message))
@@ -585,7 +612,9 @@ class Project:
                 problem('repos.' + alias, '仓库路径须为绝对路径（可用 ~/ 开头）')
                 continue
             try:
-                path = Path(value).expanduser().resolve()
+                declared_path = Path(value).expanduser()
+                repo_config_stamps[declared_path] = repo_config_stamp(declared_path)
+                path = declared_path.resolve()
                 identity = repository(path, self.data)
                 if path in repos.values():
                     raise ValueError('同一仓库不能重复声明')

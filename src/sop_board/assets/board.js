@@ -1012,9 +1012,7 @@
     loadDetail(key, {notice});
   }
 
-  // 证据在别的机器上而那台看板读不到时，只写明在哪台机器上，不显示损坏的图片或播放器。
   function evidenceView(item) {
-    if (item.available === false) return el('p', {class: 'evidence-elsewhere muted'}, item.where || `证据在 ${item.machine} 的机器上`);
     if (item.type.startsWith('image/')) return el('a', {href: item.url, target: '_blank', class: 'thumb'}, el('img', {src: item.url, alt: item.name, loading: 'lazy'}));
     if (item.type.startsWith('video/')) return el('video', {src: item.url, controls: true, preload: 'metadata'});
     // 压缩包（含早先 Chrome for Testing 时期留下的 trace）只提供下载，不当文本显示。
@@ -1026,9 +1024,13 @@
 
   function gallery(items) {
     if (!items?.length) return el('p', {class: 'muted'}, '没有证据');
-    const media = items.filter(i => i.type.startsWith('image/') || i.type.startsWith('video/'));
-    const others = items.filter(i => !media.includes(i));
+    const unavailable = items.filter(i => i.available === false);
+    const available = items.filter(i => i.available !== false);
+    const media = available.filter(i => i.type.startsWith('image/') || i.type.startsWith('video/'));
+    const others = available.filter(i => !media.includes(i));
     return el('div', {class: 'evidence'},
+      unavailable.length ? el('ul', {class: 'plain evidence-elsewhere'}, unavailable.map(item => el('li', {},
+        item.name, ' · sha256 ', el('code', {}, item.sha256), ' · ', item.where))) : null,
       media.length ? el('div', {class: 'gallery'}, media.map(item => el('figure', {}, evidenceView(item), el('figcaption', {}, item.name)))) : null,
       others.map(item => el('details', {class: 'evidence-file'}, el('summary', {}, item.name), evidenceView(item))));
   }
@@ -1097,6 +1099,10 @@
 
   // 产出机器、分支与环境：每条记录都写明。
   const origin = entry => `${entry.machine} · 分支 ${entry.branch} · ${entry.environment ? '环境 ' + entry.environment : '未记环境'}`;
+  const executorLabel = entry => {
+    const session = entry.executor || entry.session;
+    return session ? `执行者 ${session}` : entry.executor_label;
+  };
 
   function historyItem(entry) {
     const who = entry.kind === 'manual' ? `复测人 ${entry.marked_by}` :
@@ -1104,7 +1110,7 @@
       [entry.independence, entry.implemented_by ? `实现者 ${entry.implemented_by}` : null,
         entry.implementer ? `实现者会话 ${entry.implementer}` : null,
         entry.run ? `运行 #${entry.run}` : null, entry.launch ? `启动 #${entry.launch}` : null,
-        entry.executor ? `执行者 ${entry.executor}` : null].filter(Boolean).join(' · ');
+        executorLabel(entry)].filter(Boolean).join(' · ');
     return el('li', {class: 'event'},
       el('div', {class: 'event-head'}, pill(stateOf(entry), entry.label), el('span', {class: 'muted'}, entry.executed_at),
         el('span', {class: 'muted'}, who), el('span', {class: 'tag branch', title: '这条记录出自的分支'}, entry.branch),
@@ -1596,6 +1602,7 @@
       guardBlock(data.state.guard),
       section('最新执行结果与证据', latest ? el('div', {},
         el('div', {class: 'event-head'}, pill(stateOf(latest), latest.label), el('span', {class: 'muted'}, latest.executed_at),
+          executorLabel(latest) ? el('span', {class: 'muted'}, executorLabel(latest)) : null,
           el('span', {class: 'tag branch'}, latest.branch),
           latest.environment ? el('span', {class: 'tag environment'}, latest.environment) : null),
         el('p', {class: 'origin muted'}, '产出：' + origin(latest)),
@@ -1669,6 +1676,7 @@
       el('strong', {}, counts.disposed[state] ?? counts[state] ?? 0), el('span', {}, label));
     const urgent = Object.entries(items).filter(([, item]) => !item.disposition && !item.leftover && ['fail', 'blocked', 'changed'].includes(item.state));
     const releases = board.data.releases || [], spread = board.data.iteration;
+    const {agent_confirm_rate, agent_review_coverage, review_undecided} = board.data.stats;
     pane.replaceChildren(el('div', {class: 'overview'},
       el('div', {}, el('h1', {}, `${branchName(board.data.branch)} · ${releases.length ? board.data.scope.label + ' ' : ''}${total} 条场景`),
         el('p', {class: 'muted'}, `产品 ${board.data.product.name}` + (board.data.product.shared ? '（共享库' + (board.data.product.database ? ' ' + board.data.product.database : '') + '）' : '（本机）')
@@ -1684,7 +1692,8 @@
       el('div', {class: 'tiles'}, [['fail', '失败'], ['blocked', '受阻'], ['changed', '需求变更'],
         ['not-run', '未执行'], ['pass', '通过'], ...(counts.shipped ? [['shipped', '已上线']] : []), ['review', '待人工复核'], ['distill', '待沉淀'],
         ['human', '由人验收'], ['shelved', '搁置']].map(([s, l]) => tile(s, l))),
-      el('p', {class: 'muted metrics'}, `Agent 独立通过的人工确认率 ${ratio(board.data.stats.agent_confirm_rate)} · 复核覆盖 ${ratio(board.data.stats.agent_review_coverage)}`),
+      el('p', {class: 'muted metrics'}, `Agent 独立通过的人工确认率 ${ratio(agent_confirm_rate)} · 复核覆盖 ${ratio(agent_review_coverage)}`
+        + ` · 未决：阻塞 ${review_undecided.blocked}，需求变更 ${review_undecided.changed}`),
       servicesBlock(board.data.environment),
       occupancyBlock(board.data.environment),
       inflightOverview(board.data.inflight),
@@ -1697,11 +1706,11 @@
           : el('p', {class: 'muted'}, '没有失败、受阻或需求变更的场景'))));
   }
 
-  function showWorkbenchLocation() {
+  function showWorkbenchLocation({restoreScroll = false} = {}) {
     const key = decodeURIComponent(location.hash.slice(1));
     const panel = parsePanel(key);
     if (panel && isDraftFile(panel.file)) openPanel(panel.file, panel.node);
-    else if (key && board.data.items[key]) select(key, {fromHash: true, initial: true});
+    else if (key && board.data.items[key]) select(key, {fromHash: !restoreScroll, initial: true});
     else renderOverview();
   }
 
@@ -1712,7 +1721,16 @@
       try { await loadBoard(); break; }
       catch (error) { await new Promise(resolve => setTimeout(resolve, 15000)); }
     }
-    showWorkbenchLocation();
+    const tree = $('#tree');
+    const scrollKey = () => `sop-board:tree-scroll:${config.project}:${board.data.checkout}`;
+    const saved = sessionStorage.getItem(scrollKey());
+    const reloading = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+    const restoreScroll = saved !== null && (reloading || !location.hash);
+    showWorkbenchLocation({restoreScroll});
+    if (restoreScroll) tree.scrollTop = Number(saved);
+    const saveScroll = () => sessionStorage.setItem(scrollKey(), String(tree.scrollTop));
+    tree.addEventListener('scroll', saveScroll, {passive: true});
+    window.addEventListener('pagehide', saveScroll);
     window.addEventListener('hashchange', () => {
       const next = decodeURIComponent(location.hash.slice(1));
       const target = parsePanel(next);
@@ -1950,12 +1968,13 @@
   // 运行的详情：范围、进度、登记与未执行；本机另有会话与服务停启。
   function runBlock(run) {
     const p = run.progress;
+    const executor = executorLabel(run);
     const [cls, label] = RUN_STATE[run.status] || ['skip', run.status];
     return el('div', {class: 'run-block'},
       el('div', {}, el('strong', {}, `${run.kind === 'run' ? '运行' : '沉淀'} #${run.id}`), ' ', pill(cls, label),
         run.environment ? el('span', {class: 'muted'}, ` 环境 ${run.environment}`) : null,
         el('span', {class: 'muted'}, ` ${minute(run.started_at)}${run.ended_at ? ' ～ ' + minute(run.ended_at) : ''}`),
-        config.local && run.session ? el('span', {class: 'muted mono'}, ` 会话 ${run.session}`) : null),
+        executor ? el('span', {class: 'muted mono'}, ' ', executor) : null),
       el('div', {class: 'mono small'}, `场景（${run.scope.length}）：` + run.scope.join('、')),
       p ? el('div', {}, `已裁决 ${p.adjudicated}/${p.total} · 已登记 ${p.registered} · 本机暂记 ${p.local}`) : null,
       p?.in_progress?.length ? el('div', {}, '进行中：' + p.in_progress.map(x => `${x.scenario}（${minute(x.started_at)} 开始）`).join('；')) : null,

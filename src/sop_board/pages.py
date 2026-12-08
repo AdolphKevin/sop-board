@@ -563,12 +563,13 @@ def rules(project, *, catalog, results, query, detail, problem, doubts, counts, 
                             else f'找到 {results["matched"]} 条相关口径，按相关程度列出前 {len(results["results"])} 条')
                 else:
                     head = '没有找到相关的线上口径：换成更短的业务词再找；仍然找不到，很可能没有规则覆盖这个业务点'
+                present = f'<p class="muted small">线上口径里出现的字眼：{escape("、".join(results["present"]))}</p>' if results['partial'] and results['present'] else ''
                 missing = f'<p class="muted small">线上口径里没有出现的字眼：{escape("、".join(results["missing"]))}</p>' if results['missing'] else ''
                 rows = ''.join(
                     f'<li>{rule_link(project, item["ref"], item["title"])} <span class="muted small">{escape(item["sop_title"])}</span>'
                     + (f' <span class="pill warn">存疑 {item["doubts"]}</span>' if item['doubts'] else '')
                     + f'<p class="muted small">{escape(item["snippet"])}</p></li>' for item in results['results'])
-                listing = f'<p>{head}　<a href="{home}">看目录</a></p>{missing}<ul class="plain">{rows}</ul>'
+                listing = f'<p>{head}　<a href="{home}">看目录</a></p>{present}{missing}<ul class="plain">{rows}</ul>'
             else:
                 listing = ''.join(
                     f'<details{" open" if len(catalog["sops"]) == 1 else ""}><summary>{escape(sop["title"])} '

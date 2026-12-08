@@ -1160,11 +1160,15 @@ def cmd_attention(args):
     from . import ledger
     context = load(args, require=False)
     if args.action == 'list':
-        scenes = scenarios.scan(context.checkout.scenarios_dir(context.project), set(context.project.entries))['scenarios'] \
-            if context.project.configured else {}
+        directory = context.checkout.scenarios_dir(context.project) if context.project.configured else None
+        found = scenarios.scan(directory, set(context.project.entries)) if directory else None
+        scenes = found['scenarios'] if found else {}
+        ledger.close_moot_holds(context.store, context.checkout.name,
+                                scenes if found and not scenarios.invalid_files(found) else None)
         with context.store.records() as db:
-            emit(dict(ok=True, attention=ledger.open_attention(db, context.store, local=True,
-                                                               checkout=context.checkout.name, scenes=scenes)))
+            items = ledger.open_attention(db, context.store, local=True, checkout=context.checkout.name,
+                                          scenes=scenes, include_resolved=args.all)
+        emit(dict(ok=True, attention=items))
     elif args.action == 'add':
         emit(ledger.attention_add(context.store, context.checkout.name, args.kind, args.text, by=signer(args),
                                   scenarios=args.scenario or [], work=args.run))
@@ -1487,7 +1491,7 @@ def parser():
     p.add_argument('--sop', metavar='文件', help='只列这份 SOP（文件名，可不带 .md）')
     p = rule_action('search', '按业务词找线上口径，按相关程度排序')
     p.add_argument('words', nargs='+', metavar='业务词')
-    p.add_argument('--limit', type=int, help='最多列出几条（缺省 8，最多 20）')
+    p.add_argument('--limit', type=int, default=None, help='最多列出几条（缺省 8，最多 20）')
     p = rule_action('show', '一条口径：线上原文与出处、变更经过、别的分支正在改成什么、验证它的场景与结论、还没写回的存疑')
     p.add_argument('ref', metavar='规则引用', help='<SOP 文件>.md#R<n>')
 
@@ -1572,6 +1576,7 @@ def parser():
 
     p = common(sub.add_parser('attention'))
     p.add_argument('action', choices=('list', 'add', 'resolve'))
+    p.add_argument('--all', action='store_true', help='list：包括已解决的条目')
     p.add_argument('--kind', default='其他')
     p.add_argument('--text')
     p.add_argument('--scenario', action='append')

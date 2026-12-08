@@ -7,7 +7,7 @@
 ## 材料
 
 - probes.jsonl 记录准备和即时探测。brief.md 列出准备时已登记为未执行的场景。在 scenarios.yaml 的可执行范围内写结果。
-
+- 使用者点名的场景在本检出找不到或对不上时，按随包 sop-board 技能「每次都适用 → 停下问使用者」处理。
 - scenarios.yaml：本轮场景原文（key 为场景编号，reason 为本轮原因）。
 - pending.json：范围与原因；entries.json：入口声明与本检出的入口地址；repos.json：本检出各仓库的目录。
 - services.json：项目声明了服务时，准备时各服务的状态（运行中、已停止、本机未搭建、异常退出、未上报）与业务说明；brief.md 的“服务”一节是它的摘要。
@@ -50,7 +50,8 @@
 
 - **not-executed**（未执行：所选环境暂时不具备，补齐、换一台机器或换一个环境就能执行）：场景用到的服务本机未搭建或被人停着；场景起点要求某个依赖故障而所选环境不能停启服务（finding 写“所选环境 <名称> 不能停启服务”）；缺少入口声明的凭据变量；等人处理的事，即真实账号或未声明账号的登录、人机验证、浏览器权限请求、只发到使用者本人设备的验证码、身份使用次数到上限。写 scenario、status、cause、finding，不附证据。未执行不登记结果、不改变场景状态；是否自动入选取决于有无处置或卡住。
 - **blocked**（受阻：意外故障，或全队都不具备的能力）：服务异常退出（finding 写入口上看到的现象，例如连不上、返回 5xx）；浏览器不可用（`browser-unavailable`，finding 照抄原因）；前置数据准备失败；证据丢失；出现 browser may not be secure；入口或观察能力还没建设；需要停外部共享中间件或不可停服务的故障场景。finding 写明原因。
-- **入口整体不可用**：同一个入口看起来对任何操作都失败时，先运行 `sop-board env probe <入口>`，结合真实操作判断。连续挡住 2 条场景时，中止这个入口的其余场景。这 2 条写 blocked、cause: environment，finding 写入口上看到的现象与能看到的请求编号。其余写 not-executed、同类别，finding 写“入口 <名称> 不可用，本轮中止”。用 `sop-board attention add --kind 环境问题 --run $run --text <入口与现象>` 登记一条。别的入口的场景照常执行，最后照常提交。
+- **运行中服务异常退出**：依赖该服务的场景记 blocked、cause: environment。用 `sop-board attention add --kind 环境问题 --run $run --text "<服务名与入口上看到的现象>"` 登记待人处理，同一服务同一轮只登记一条。
+- **入口整体不可用**：同一个入口看起来对任何操作都失败时，先运行 `sop-board env probe <入口>`，结合真实操作判断。连续挡住 2 条场景时，中止这个入口的其余场景。这 2 条写 blocked、cause: environment，finding 写入口上看到的现象与能看到的请求编号。其余写 not-executed、同类别，finding 写“入口 <名称> 不可用，本轮中止”。用 `sop-board attention add --kind 环境问题 --run $run --text <入口与现象>` 登记一条。同一故障已按服务异常退出登记时沿用原条目。别的入口的场景照常执行，最后照常提交。
 - 中途停止本轮时，因以上阻点未做的场景写 not-executed，cause 与 finding 按实际阻点填写。
 
 blocked 与 not-executed 必填 `cause`，以实际阻点选用：

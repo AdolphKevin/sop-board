@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import signal
 import sys
+from threading import Lock
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import checkouts, config, daemon
@@ -99,6 +100,7 @@ class App:
         self.activity = Activity(project, store)
         self.token = None
         self.config_stamp = None
+        self.config_lock = Lock()
         self.started_at = datetime.now(timezone.utc).isoformat()
         self.extensions = {}
         # sop-board restart：handover 为真时本进程正在交接，停止时保留浏览器与会话；
@@ -109,14 +111,14 @@ class App:
         self.reload()
 
     def reload(self):
-        """config.yaml 变化后重新读取；配置不合格时保留问题供页面显示。"""
-        try:
-            stamp = self.project.config_path.stat().st_mtime_ns
-        except OSError:
-            stamp = None
-        if stamp != self.config_stamp:
-            self.project.reload()
-            self.config_stamp = stamp
+        """配置文件或 Git 仓库配置变化后重读；平时只核对文件状态。"""
+        with self.config_lock:
+            stamp = config.file_stamp(self.project.config_path)
+            if stamp != self.config_stamp or any(
+                config.repo_config_stamp(root) != before for root, before in self.project.repo_config_stamps.items()
+            ):
+                self.project.reload()
+                self.config_stamp = stamp
         return self.project
 
     def checkout(self, name=None):

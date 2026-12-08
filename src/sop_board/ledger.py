@@ -140,11 +140,12 @@ CAUSE_KINDS = dict(environment='环境问题', precondition='前置数据', depe
                    scenario='场景本身', capability='入口能力', human='等人处理')
 
 
-def open_attention(db, store, *, local, checkout=None, scenes=None):
-    """产品内未解决的待人处理，附产出检出与场景适用性。"""
+def open_attention(db, store, *, local, checkout=None, scenes=None, include_resolved=False):
+    """产品内的待人处理，附产出检出与场景适用性；缺省只列未解决的。"""
     from .store import loads
     names = machine_names(db)
-    rows = db.execute('SELECT * FROM attention WHERE product=? AND resolved_at IS NULL ORDER BY id', (store.product,))
+    unresolved = '' if include_resolved else ' AND resolved_at IS NULL'
+    rows = db.execute('SELECT * FROM attention WHERE product=?' + unresolved + ' ORDER BY id', (store.product,))
     result = []
     for row in rows:
         item = dict(id=row['id'], kind=row['kind'], text=row['text'], scenarios=json.loads(row['scenarios']),
@@ -153,8 +154,10 @@ def open_attention(db, store, *, local, checkout=None, scenes=None):
                     here=row['machine'] == store.machine['id'], hold=loads(row['hold']), active=None)
         if item['hold']:
             scene = (scenes or {}).get(item['scenarios'][0])
-            item['active'] = bool(item['here'] and checkout == row['checkout'] and scene
+            item['active'] = bool(row['resolved_at'] is None and item['here'] and checkout == row['checkout'] and scene
                                   and scene['fingerprint'] == item['hold']['fingerprint'])
+        if include_resolved:
+            item.update(resolved_by=row['resolved_by'], resolved_at=row['resolved_at'], note=row['note'])
         if local:
             item['work'] = row['work']
         result.append(item)

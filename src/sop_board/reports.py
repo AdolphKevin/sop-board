@@ -185,7 +185,7 @@ def render(context, scenes, derived, *, file=None, local=True):
     lines += [f"## 待人工复核（{review}）", '', in_workbench(review, '待人工复核'), '']
     lines += ['## 误判明细（Agent 独立通过、人工复测不通过）', '']
     for item in stats['misjudgments'] or []:
-        executor = f"，执行者 {item['executor']}" if local else ''
+        executor = f"，执行者 {item['executor'] if local else 'Agent 会话'}"
         run = (book.works.get(item['run']) or {}).get('local_id', '?')
         lines.append(f"- {item['scenario']}：运行 #{run} {_when(item['agent_at'])} Agent 独立通过{executor}"
                      f"（{book.machine_name(item['machine'])}，分支 {status.branch_label(item['branch'])}，"

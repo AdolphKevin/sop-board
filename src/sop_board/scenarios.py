@@ -51,11 +51,16 @@ class _Checker:
 
     def __init__(self, code):
         self.code, self.lines, self.problems = code, {(): 1}, []
+        self.case_ids = {}
 
     def add(self, path, message, line=None):
         parent = path
         while parent not in self.lines:
             parent = parent[:-1]
+        if self.code == 'cases-invalid' and len(path) >= 2 and path[0] == 'test_cases' and isinstance(path[1], int):
+            identifier = self.case_ids.get(path[1])
+            label = f'用例 {identifier}' if identifier is not None else f'第 {path[1] + 1} 条用例'
+            message = f'{label}：{message}'
         self.problems.append(dict(field='.'.join(map(str, path)) or 'content', problem=message,
                                   line=self.lines[parent] if line is None else line))
 
@@ -83,6 +88,11 @@ class _Checker:
                 self.add(path, '嵌套过深')
                 return
             if isinstance(node, yaml.MappingNode):
+                if self.code == 'cases-invalid' and len(path) == 2 and path[0] == 'test_cases' and isinstance(path[1], int):
+                    identifier = next((child for name, child in node.value if name.value == 'id'), None)
+                    if isinstance(identifier, yaml.ScalarNode):
+                        value = identifier.value
+                        self.case_ids[path[1]] = value if value.strip() == value and value else repr(value)
                 seen = set()
                 for name, child in node.value:
                     if name.tag != 'tag:yaml.org,2002:str':
@@ -254,15 +264,17 @@ def load_cases(raw):
         if not isinstance(identifier, str) or not re.fullmatch(r'TC_[A-Z0-9_]{3,}_[0-9]{3,}', identifier):
             check.add(p + ('id',), '编号应匹配 ^TC_[A-Z0-9_]{3,}_[0-9]{3,}$')
         elif identifier in seen:
-            check.add(p + ('id',), '重复用例编号：' + identifier)
-        seen.add(identifier)
+            check.add(p + ('id',), '重复用例编号')
+        else:
+            seen.add(identifier)
         check.text(item.get('title'), p + ('title',))
         for name, choices in (('priority', ('P0', 'P1', 'P2')),
                               ('type', ('functional', 'ui', 'security', 'performance', 'accessibility'))):
             if item.get(name) not in choices:
                 check.add(p + (name,), '应为 ' + '、'.join(choices))
         for name in ('steps', 'expected_results', 'tags'):
-            check.texts(item.get(name), p + (name,), True)
+            if name in item:
+                check.texts(item[name], p + (name,), True)
         if 'description' in item and not isinstance(item['description'], str):
             check.add(p + ('description',), '应为字符串')
         if 'preconditions' in item:
@@ -327,6 +339,8 @@ def scan(directory, entries=None):
             others = '、'.join(other for other in names if other != name)
             files[name]['problems'].append(dict(
                 field='sops', line=None, problem=f'场景编号 {identifier} 与文件 {others} 重复：一个产品里场景编号须唯一'))
+    for info in files.values():
+        info['problems'] = [dict(p, problem=f"{info['path'].name}：{p['problem']}") for p in info['problems']]
     for stem, document in documents.items():
         info = files[stem]
         if info['problems']:

@@ -4,12 +4,14 @@
 
 ## 查线上口径
 
-- `sop-board rule search <业务词…>`：按相关程度列出规则引用与摘要。`partial` 为 true 表示只命中了部分字眼，`missing` 是线上口径里没有出现的字眼；结果都不相关时，这个业务点很可能没有规则覆盖。
+- `sop-board rule search <业务词…>`：按相关程度列出规则引用与摘要。`partial` 为 true 表示整句未能对应，`present` 和 `missing` 列出线上口径里出现和未出现的字眼；结果都不相关时，这个业务点很可能没有规则覆盖。
 - `sop-board rule show <SOP 文件>.md#R<n>`：线上原文（`rule.text`）、变更经过（`history`：`meaning` 是口径变更，`before` 是改之前的原文）、别的分支正在改成什么（`changing`：线上分支以外的分支上、口径与线上不同的各版）、验证它的场景与状态（`scenarios`；`unreadable` 有内容时线上有读不了的场景文件，场景清单不全）、还没写回的口径存疑（`doubts`）。
 - `sop-board rule list [--sop <文件>]`：目录。
 - 刚合并进线上分支、要马上读到时加 `--fetch`（缺省每 5 分钟读取一次）。
 
 转述口径时带上规则引用与 `source` 里的分支、提交时间。
+
+使用者点名的规则在本检出找不到或对不上时，执行技能的[「停下问使用者」](../SKILL.md#停下问使用者)。
 
 ## 用线上口径判断
 
@@ -32,3 +34,7 @@
 - **写回**：`state` 为 `decided` 的存疑，按决定改业务 SOP 的对应规则（没有规则覆盖的，新增一条规则），步骤见 [author-sop.md](author-sop.md)，提交时带上存疑编号：`sop-board sop submit --file <该 SOP> --settles <编号>`，提交成功后这条存疑随之关闭。决定是维持现有口径并作了澄清的，把澄清写进这条规则，同样带 `--settles` 提交。决定是原文已经写明、一个字都不用改的，`sop-board doubt close <编号> --note <原文里回答这个疑问的那句话>`。
 
 完成的标志：`sop-board doubt list` 里没有 `decided` 的存疑，剩下的 `open` 逐条报告给了使用者。
+
+## 写回开发者确认的口径
+
+开发者已决定采纳草稿批注或收件箱用例中的新口径时，按 [author-sop.md](author-sop.md) 更新对应 SOP 规则；没有对应规则时新增一条。把开发者的答复原文存成一个文件，作为 `sop-board sop prepare --source` 的来源，再运行 `sop-board sop submit` 登记，再按新口径更新场景和引用。有待写回的口径存疑时，按上一节一并关闭。
