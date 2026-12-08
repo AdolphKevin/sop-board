@@ -150,7 +150,7 @@ def render(context, scenes, derived, *, file=None, local=True):
               if derived['filters'] else '- 筛选：无'),
              *release_lines(derived),
              '- 状态取场景当前内容上最新的结论（Agent 的通过与失败、人工复测），不分分支与环境；受阻与跳过只取这台机器这个分支上的。',
-             '- 证据在工作台各场景的详情里查看；`sop-board report --zip` 另导出结论所引证据的原文与清单。', '']
+             '- 证据在工作台各场景的详情里查看' + ('；`sop-board report --zip` 另导出结论所引证据的原文与清单。' if local else '。'), '']
     counts = derived['counts']
     lines += ['## 概况', '', '| 状态 | 场景数 |', '| --- | --- |']
     lines += [f"| {status.LABELS[state]} | {counts[state]} |" for state in status.ORDER if counts.get(state)]
