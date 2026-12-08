@@ -1,5 +1,5 @@
 # 新版现行场景：接入与边界（登记仓库、技能只在接入的产品里出现、声明环境、设置页边界、共享库新建与加入）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；实现与返工会话只读本文件。
 # 共用前置：
 #   - 演示项目：用 examples/demo-shop/make_demo.py 在临时目录生成 app、lib 两个 Git 仓库，以临时数据目录 $D init 为项目 demo（所有命令带 --data $D）。
 #     场景简写 shop#X、shop#A、shop#B、shop#W 与预埋缺陷见 docs/verification.md；身份 merchant、merchant2 是声明的合成账号，凭据取 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD。
@@ -23,7 +23,7 @@ metadata:
   requirement: "Flow Board 只在接入的产品里出现：开发者在产品仓库里请会话接入，会话按 guide 登记仓库与场景目录、写入口与环境、启动看板；登记的仓库是产品的边界，没接入的仓库里会话按普通开发处理；环境由使用者声明，看板只用入口地址；设置页只在本机；多人协作时新成员加入产品就看到别人的结论，环境定义随产品预填"
   version: 1
   owner: "blur.yin"
-  status: draft
+  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
       version: "2026-12-01"

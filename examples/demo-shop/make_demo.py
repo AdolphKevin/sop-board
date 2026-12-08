@@ -3,6 +3,8 @@
     python3 make_demo.py <目标目录>                        # 只生成仓库
     python3 make_demo.py <目标目录> --data <数据根目录>     # 另外 init 为项目 demo，并装好数据目录模板
 
+线上口径演示项目可加 --origin-dir <远端目录> --origin-port <端口>，生成能经回环 HTTP 拉取的 origin。
+
 库存演示项目（--with-stock）另生成第三个仓库 stock（库存服务，商城下单依赖它），app 多出场景文件 stock、
 SOP stock.md 与守护索引，配置声明 shop、stock 两个服务（adapter.services）：
 
@@ -68,6 +70,22 @@ def clone_repo(name, source, target):
     git(target, 'remote', 'add', 'origin', ORIGIN.format(name))
 
 
+def publish_origin(name, repo, origin_dir, port):
+    bare = origin_dir / 'demo-shop' / f'{name}.git'
+    bare.mkdir(parents=True)
+    git(bare, 'init', '-q', '--bare', '-b', 'main')
+    hooks = bare / 'hooks'
+    hooks.mkdir(exist_ok=True)
+    post_update = hooks / 'post-update'
+    post_update.write_text('#!/bin/sh\nexec git update-server-info\n', encoding='utf-8')
+    post_update.chmod(0o755)
+    git(bare, 'config', '--local', 'core.hooksPath', 'hooks')
+    git(repo, 'remote', 'set-url', 'origin', f'http://127.0.0.1:{port}/demo-shop/{name}.git')
+    git(repo, 'config', '--local', 'remote.origin.pushurl', str(bare))
+    git(repo, 'push', '-q', 'origin', 'main')
+    git(bare, 'update-server-info')
+
+
 def install_templates(data, with_stock=False, *, ports=None, shared=None, registered_only=False, local_only=False):
     """把 data/ 模板装进项目数据目录：config.yaml 保留 init 写入的 repos 与 identities，其余取模板。
     ports 改环境“本机” adapter.ports 的基础端口（双机项目两边的环境同时运行时错开）；shared 写 shared_database；
@@ -112,17 +130,32 @@ def main():
     parser.add_argument('--registered-only', action='store_true', help='只登记仓库并复制适配脚本，保留 init 的最小配置（须带 --data）')
     parser.add_argument('--reuse', action='store_true', help='目标目录已由本脚本生成：不再生成仓库，只登记并装模板')
     parser.add_argument('--clone-of', help='双机项目的机器 B：从这个目录下已生成的仓库 clone，而不是新生成')
+    parser.add_argument('--origin-dir', help='新建可经 HTTP 拉取的 origin：保存裸仓库的目录（须带 --origin-port）')
+    parser.add_argument('--origin-port', type=int, help='提供 origin 的回环 HTTP 端口（须带 --origin-dir）')
     parser.add_argument('--project', default='demo', help='登记的项目名（缺省 demo；双机项目的机器 B 用 shop-b）')
     parser.add_argument('--ports', type=int, help='环境“本机” adapter.ports 的基础端口（缺省 28080；同一台机器上两个项目的环境要同时运行时错开）')
     parser.add_argument('--local-only', action='store_true', help='只声明环境“本机”，不声明演示测试环境 test')
     parser.add_argument('--shared-database', help='写进 config.yaml 的共享库：主机:端口/库名/用户名（密码另经设置页保存，或放 PGPASSFILE / ~/.pgpass）')
     args = parser.parse_args()
+    if (args.origin_dir is None) != (args.origin_port is None):
+        parser.error('--origin-dir 与 --origin-port 须一起使用')
+    if args.origin_port is not None:
+        if args.clone_of or args.reuse:
+            parser.error('--origin-dir 与 --origin-port 只用于新建，不能与 --clone-of 或 --reuse 同用')
+        if not 1 <= args.origin_port <= 65535:
+            parser.error('--origin-port 须为 1 到 65535 之间的端口')
     if args.shop_only and not (args.with_stock and args.data):
         sys.exit('--shop-only 须与 --with-stock、--data 同用')
     if args.registered_only and (not args.data or args.shared_database):
         sys.exit('--registered-only 须带 --data，不能与 --shared-database 同用')
     target = Path(args.target).expanduser().resolve()
     names = ['app', 'lib'] + (['stock'] if args.with_stock else [])
+    origin_dir = Path(args.origin_dir).expanduser().resolve() if args.origin_dir is not None else None
+    if origin_dir is not None:
+        for name in names:
+            bare = origin_dir / 'demo-shop' / f'{name}.git'
+            if bare.exists() or bare.is_symlink():
+                parser.error(f'演示远端已存在：{bare}')
     if args.reuse:
         missing = [name for name in names if not (target / name / '.git').exists()]
         if missing:
@@ -138,6 +171,8 @@ def main():
                 clone_repo(name, Path(args.clone_of).expanduser().resolve() / name, target / name)
             else:
                 make_repo(name, target / name, args.with_stock)
+                if origin_dir is not None:
+                    publish_origin(name, target / name, origin_dir, args.origin_port)
     for name in names:
         print(f'{name}：{target / name}', flush=True)
     if args.data:
@@ -153,6 +188,9 @@ def main():
         print(f'下一步：运行 sop-board serve {args.project} --data {args.data} --lan，再运行 sop-board check --project {args.project} --data {args.data}')
         if not args.local_only and not args.registered_only:
             print(f'演示测试环境（环境 test）：另开终端运行 python3 {HERE / "test_env.py"} {target}')
+    if origin_dir is not None:
+        command = ['python3', '-m', 'http.server', str(args.origin_port), '--bind', '127.0.0.1', '--directory', str(origin_dir)]
+        print(f'提供 origin：另开终端运行 {shlex.join(command)}')
 
 
 if __name__ == '__main__':

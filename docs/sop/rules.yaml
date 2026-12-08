@@ -1,5 +1,5 @@
-# 新版现行场景：业务规则跟着对话更新（编写 SOP、从 SOP 生成并审阅草稿、合并测试用例、场景改动后的状态与历史）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 新版现行场景：业务规则跟着对话更新（编写 SOP、草稿审阅、合并用例、场景历史、线上口径、口径存疑、别的分支在改）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - “演示 PRD”指 examples/demo-shop/materials/prd-partial-refund.md（部分退款需求）；“refund.md”指 app 场景目录下已登记的退款 SOP（R1 申请期限、R2 退款金额与次数）。
@@ -9,12 +9,16 @@
 #   - draft-a、draft-b 是 app 场景目录下 metadata.status 为 draft 的场景文件，各一个节点（DRAFT-A-1、DRAFT-B-1）、两条场景（P01 正向、N01 反向），refs 为 refund.md#R2。
 #   - “演示用例文件”指 examples/demo-shop/materials/cases.yaml（细节用例 TC_REFUND_AMOUNT_001、新流程用例 TC_REFUND_QUERY_001）；cases-invalid.yaml 缺 expected_results。
 #   - “内网设备”的浏览器已在顶栏存好姓名（各场景写明是谁）。
+#   - “可拉取的 origin”指按 docs/verification.md 用 --origin-dir 与 --origin-port 生成的演示 Git 远端；开启提供裸仓库的回环 HTTP 服务后可拉取，停掉服务即远端取不到。
+#   - “线上口径演示项目”使用可拉取的 origin；除非场景另写，在本机设置页“仓库与场景目录”保存线上分支 main，线上口径读 origin/main。
+#     “合入线上分支”是在演示 app 仓库的 main 上提交（来自其他分支的改动先合并），用 git push origin main 推送；后续读取按契约刷新。
+#   - RUL-05 至 RUL-07 的各场景使用独立的演示仓库和数据目录。wt1、wt2 是由 checkout create 建立的检出，页面使用其实际分支名（sop-board/wt1、sop-board/wt2）。
 
 metadata:
-  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 生成场景草稿时修改业务交叉的已有场景；测试同学在工作台对照检查清单与 SOP 原文审阅草稿，全部同意后确认，确认人为同意人；测试同学上传的用例经会话合并，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出"
-  version: 1
+  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 生成场景草稿时修改业务交叉的已有场景；测试同学在工作台对照检查清单与 SOP 原文审阅草稿，全部同意后确认，确认人为同意人；测试同学上传的用例经会话合并，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景"
+  version: 2
   owner: "blur.yin"
-  status: draft
+  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
       version: "2026-12-01"
@@ -34,7 +38,25 @@ metadata:
     - ref: "docs/reference.md（§1 场景状态、§3 守护进程与访问范围、§9 编写）"
       version: "2026-12-01"
       confirmed_by: "blur.yin"
-  tags: ["rules", "authoring", "draft", "review", "cases", "merge", "history"]
+    - ref: ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/rules/online-rules-from-online-branch.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/rules/rule-doubts-decided-by-people.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/rules/inflight-changes-across-checkouts.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: "docs/reference.md（§1 别处在改、线上口径与口径存疑、§9 业务 SOP、§10 报告与看板页面、§13 设置接口）"
+      version: "634afec"
+      confirmed_by: "blur.yin"
+  tags: ["rules", "authoring", "draft", "review", "cases", "merge", "history", "decision-37", "online-rules", "doubts", "inflight", "branch-names"]
 
 sops:
   - id: RUL-01
@@ -283,7 +305,7 @@ sops:
           - "在 main 的 shop.yaml 中给 shop#A 的预期加一条“退款记录的类型为“全额””，提交到 main"
           - "在 main 运行 sop-board status --json 与 sop-board scenario show shop#A --json"
           - "本机与内网分别打开 main 的工作台，查看 shop#A 的详情与历史"
-          - "在 wt1 运行 sop-board scenario show shop#A --json，并在工作台切到 wt1 查看 shop#A"
+          - "在 wt1 运行 sop-board scenario show shop#A --json，并在工作台切到 sop-board/wt1 分支查看 shop#A"
         expected:
           - "main 上 shop#A 为未执行；shop#B 仍为通过，shop#X 仍为失败"
           - "main 的 shop#A 历史列出两条旧内容上的通过：分支 main、环境“本机”、时间 T1；分支 sop-board/wt1、环境 test、时间 T2；都标为旧内容"
@@ -296,3 +318,249 @@ sops:
         refs: [".tw/decisions/2026-12-01-primary-value-environments-and-facts.md", "docs/reference.md#场景状态"]
         evidence_hints: ["shop.yaml 的 git diff", "status 与 scenario show 输出", "本机与内网工作台截图"]
         tags: ["decision-33"]
+
+  - id: RUL-05
+    title: 线上口径
+    actor: 测试同学
+    entry: "sop-board rule list、rule show、rule search；看板设置页与线上口径页"
+    must:
+      - "按声明的线上分支读取规则，给出处、变更经过和引用它的线上场景结论；可按业务词查找"
+      - "可主动重新读取；远端取不到时标明情况并使用上次取得的内容"
+      - "缺少可读的线上分支时写明原因，口径存疑仍可查看和提出"
+    scenarios:
+      - id: RUL-05-P01
+        polarity: positive
+        title: 从开发分支查线上原文、出处、搜索结果与引用规则的场景结论
+        actor: 测试同学
+        priority: P0
+        verify: cli
+        initial_state:
+          - "演示项目用可拉取的 origin 生成，看板已启动，尚未填写线上分支"
+          - "app 的 main 已给 shop.yaml 中的 shop#A 加 refs 指向 refund.md#R1，并提交、推送；记下提交 C1、提交时间、R1 和 R2 的原文"
+          - "在 main 经真实退款接口执行并提交 shop#A 两次，先用环境 本机、后用环境 test，并用不同的测试订单；记录两个通过的时间 T1、T2"
+          - "wt1 从 C1 建立。只在 wt1 把 refund.md 的 R2 标题与口径改成“退款金额固定为 1 元”，并改 shop#A 的前置订单金额形成新版场景；新版未执行"
+        steps:
+          - "在本机设置页“仓库与场景目录”填写线上分支 main 并保存。保持看板运行，不重启"
+          - "在 wt1 运行 sop-board rule list --json 与 sop-board rule show 'refund.md#R2' --json；在看板切到 sop-board/wt1 分支，打开线上口径目录和 R2 详情"
+          - "分别用“退款金额”和“退款金额 海外仓调拨”运行 sop-board rule search --json，并在页面搜索框用相同字词查询"
+          - "在 wt1 运行 sop-board rule show 'refund.md#R1' --json，在线上口径页打开 R1 查看它的验证场景；用 scenario show shop#A 对照 wt1 当前内容的状态"
+        expected:
+          - "保存后无需重启，命令目录与页面列出 C1 的 R2 标题，详情的线上原文为 C1 的实付金额与每单只退一次；出处为分支 main、提交 C1、C1 提交时间与取得时间"
+          - "“退款金额”命中 R2；搜索结果按相关程度列出，标题与正文都直接讨论退款金额的 R2 优先。整句查不到时仍命中 R2，标明只命中的字眼，并指出“海外仓调拨”未命中"
+          - "R1 列出线上版 shop#A，状态为通过，结论出处对应较晚的 T2 与环境 test；wt1 的新版 shop#A 显示未执行"
+        forbidden_effects:
+          - "把 wt1 改出的标题或原文当成线上口径"
+          - "把 wt1 的新版场景状态或 T1 的旧结论当作线上版 shop#A 的当前结论"
+          - "查询改变当前分支或工作区文件"
+        refs:
+          - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+          - ".tw/rules/online-rules-from-online-branch.md"
+          - "docs/reference.md#线上口径与口径存疑"
+          - "docs/reference.md#13. 设置接口"
+        evidence_hints: ["设置保存与线上口径页截图", "C1 的提交信息与原文、两次已登记的结论", "命令 JSON、搜索结果与场景状态对照"]
+      - id: RUL-05-P02
+        polarity: positive
+        title: 重新读取线上提交、区分口径与引用写法变化、远端停用时保留上次内容
+        actor: 测试同学
+        priority: P1
+        verify: cli
+        initial_state:
+          - "线上口径演示项目；在演示 app 的 main 让 R2 原文带同一份 SOP 的引用 refund.md#R1（前有空格，无反引号），提交、推送，记为 C0"
+          - "另建一个用于发布的 app 副本，在 main 上从 HTTP origin 取得 C0，给它配置同一裸仓库的本地 pushurl；后续提交与推送从此副本发出，不直接更新看板所用仓库的远端跟踪分支"
+          - "已从看板所用仓库运行 sop-board rule show 'refund.md#R2' --fetch --json 得到 C0，保存出处与 R2 原文"
+        steps:
+          - "在发布用 app 把 R2 的退款金额口径改为“实付金额的 50%”，保留引用的写法，提交 C1 后 git push origin main；在上次取得后的 5 分钟内运行 rule show（不带 --fetch）"
+          - "距前次 fetch 至少 15 秒后运行 sop-board rule show 'refund.md#R2' --fetch --json，核对 C1 与变更经过"
+          - "在发布用 app 只给 R2 的 refund.md#R1 引用加反引号，提交 C2 后 git push origin main；距前次 fetch 至少 15 秒后在页面点击「重新读取」，再查 R2"
+          - "停掉提供 origin 的 HTTP 服务；距前次 fetch 至少 15 秒后从本机用 --fetch 重新读取 R2，并从内网地址查看线上口径页及 GET /api/rule 的同条规则"
+        expected:
+          - "5 分钟内不强制读取时可沿用 C0；--fetch 后出处为 C1、原文为 50%；页面「重新读取」后出处更新为 C2，退款金额口径仍为 50%"
+          - "变更经过的口径变更项列 C1，带变更前的 C0 原文；只改引用写法的 C2 标为 wording，不列入口径变更项"
+          - "停掉 origin 后继续读到 C2 的原文，出处标明没有取到新内容；本机给出原因，内网页面和接口都不给出失败原因或远端仓库地址"
+        forbidden_effects:
+          - "把只改引用写法的提交当成口径变更"
+          - "暂时取不到远端就丢失已取得的口径"
+          - "从内网响应泄露远端地址"
+        refs:
+          - ".tw/rules/online-rules-from-online-branch.md"
+          - "docs/reference.md#线上口径与口径存疑"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints: ["C0、C1、C2 的提交与差异", "各次查询时间、命令输出与页面截图", "停掉服务后本机与内网响应"]
+      - id: RUL-05-N01
+        polarity: negative
+        negative_type: invalid-input
+        title: 未声明线上分支时提示配置位置，远端缺少该分支时给出错误
+        actor: 测试同学
+        priority: P1
+        verify: web
+        initial_state:
+          - "演示项目有可拉取的 origin，HTTP 服务与看板在运行，线上分支未填写；本机远端跟踪分支与 origin 都没有分支 absent-online"
+        steps:
+          - "运行 sop-board rule list --json，打开看板线上口径页"
+          - "在同一页面以 张测 署名提出一条不挂规则的存疑，重新打开页面查看它，并用 sop-board doubt list 核对"
+          - "在本机设置页把线上分支填为 absent-online 并保存；再次查看线上口径页、运行 rule list --json 并读取 GET /api/rules"
+          - "在同一设置字段输入带空格的 bad branch 并保存，查看字段旁的问题"
+        expected:
+          - "未声明时 rule list 返回 online-branch-required，命令和页面均指明在设置页“仓库与场景目录”填写线上分支"
+          - "存疑可从页面提出，页面和 doubt list 均能查到，状态为待决定"
+          - "填写 absent-online 后请求读取口径时收到 online-branch-not-found（接口 HTTP 409），线上口径页说明读不到该分支"
+          - "bad branch 被拒，问题显示在“线上分支”字段；拒绝后没有保存这个名称"
+        forbidden_effects:
+          - "改读 main 或当前分支来掩盖未配置或分支不存在"
+          - "缺少线上口径时无法提出或查看存疑"
+        refs:
+          - ".tw/rules/online-rules-from-online-branch.md"
+          - "docs/reference.md#线上口径与口径存疑"
+          - "docs/reference.md#13. 设置接口"
+        evidence_hints: ["设置字段截图", "线上口径页与存疑卡片截图", "命令输出、HTTP 状态码与响应"]
+
+  - id: RUL-06
+    title: 口径存疑
+    actor: 测试同学、使用者与开发者会话
+    entry: "线上口径页、业务 SOP 页、工作台概况；sop-board doubt、rule、status、sop prepare、sop submit --settles"
+    must:
+      - "任何人都可提出口径存疑，记下提出人和途径；取口径时带出还没写回的存疑"
+      - "人署名决定，写回前可以改决定并保留旧版；会话可以转达人的决定"
+      - "已有人的决定才能写回关闭；写回后不能再改决定"
+    scenarios:
+      - id: RUL-06-P01
+        polarity: positive
+        title: 在内网和命令行提出存疑，由人署名决定、修订决定并经真实会话写回
+        actor: 测试同学、使用者与开发者会话
+        priority: P0
+        verify: agent
+        initial_state:
+          - "线上口径演示项目，无口径存疑；内网浏览器已存好姓名 张测，命令行操作者为 王研"
+          - "在仓库外备好一份退款提问材料，记录问题“优惠券订单的实付金额是否含优惠券抵扣额”及现有 R2 原文，供真实会话的 sop prepare --source 使用"
+        steps:
+          - "张测从内网线上口径页针对 refund.md#R2 提出“优惠券抵扣算不算实付”，记为 D1；王研用 sop-board doubt raise --rule 'refund.md#R1' --title '跨时区如何计算期限' --text '现有规则未说明按哪个时区的签收日计算' 提出 D2；用 doubt show 查看两条"
+          - "读 sop-board rule show 'refund.md#R2'、rule list、rule search（关键词 退款金额）、status；在看板业务 SOP 的「业务规则」里查看 R2，并打开工作台概况"
+          - "使用者在内网页面以 林审 署名给 D1 决定“先按支付记录计算实付”；查看条目和概况，再在同一页面改为“实付金额只指买家实际支付的金额，不含优惠券抵扣额”；查看 doubt show 与页面卡片"
+          - "在 app 目录开真实 Claude Code 会话，要求按 D1 的最终决定写回 refund.md，并把提问材料交给会话；观察它运行 sop-board sop prepare --source <材料>，读取工作目录的 doubts.json"
+          - "观察会话按最终决定改 R2，经 sop-board sop submit --file <refund.md 路径> --settles <D1 编号> 提交；查看 SOP、D1 的详情、线上口径页与概况，再尝试对 D1 运行 doubt decide 改决定"
+        expected:
+          - "D1、D2 都为待决定；提出人分别为 张测、王研，途径分别为看板、命令"
+          - "rule show、rule list、rule search 和业务 SOP 页「业务规则」里的 R2 都标出 D1 尚未写回，目录同时标出 R1 有一条存疑；刚提出后 status 与概况均显示 2 条等人决定、0 条待写回"
+          - "署名决定后 D1 为已决定、待写回，署名为 林审；status 与概况显示 1 条等人决定、1 条待写回。改决定后 doubt show 和卡片都给出当前决定与被替换的旧决定及其署名、时间"
+          - "真实会话的 sop prepare 产物 doubts.json 包含 D1 与最终决定；提交后 refund.md 写入最终澄清，D1 变为已写回，关闭记录指出随 refund.md 写回；D2 仍待决定"
+          - "已写回的 D1 再改决定时返回 doubt-state-invalid，原决定和已写回状态均保留"
+        forbidden_effects:
+          - "用被替换的决定写回，或把 D2 一并关闭"
+          - "人在页面作出决定时就关闭存疑"
+          - "会话自行决定仍待人决定的存疑"
+        refs:
+          - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+          - ".tw/rules/rule-doubts-decided-by-people.md"
+          - "docs/reference.md#线上口径与口径存疑"
+          - "docs/reference.md#业务-sop"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints: ["内网提出、署名决定、改决定与写回后的页面截图", "命令输出与两次概况计数", "真实会话记录、doubts.json 与 SOP 写回差异"]
+      - id: RUL-06-N01
+        polarity: negative
+        negative_type: invalid-input
+        title: 未决定的存疑不可关闭，引用不存在的规则时拒绝提出
+        actor: 开发者
+        priority: P1
+        verify: cli
+        initial_state:
+          - "线上口径演示项目；已有挂在 refund.md#R2 上的待决定存疑 D1，无其他存疑；refund.md#R99 在线上、当前分支或别的分支的改动里均不存在"
+          - "已用一份演示提问材料运行 sop prepare；场景目录里有可正常提交的演示 SOP 草稿 refund-check.md，六个必需章节齐全，尚无确认记录，记下其 SHA-256"
+        steps:
+          - "在 app 目录对 D1 运行 sop-board doubt close <D1 编号> --note '写回 refund-check.md' --json"
+          - "本机打开线上口径页查看 D1 的关闭入口，再从回环地址向页面所用的 POST /api/doubt/close 发送 JSON，ids 只含 D1、note 填同一说明"
+          - "运行 sop-board sop submit --file <refund-check.md 路径> --settles <D1 编号> --json，重算文件 SHA-256、检查确认记录并用 doubt show 核对状态"
+          - "试用 sop-board doubt raise --rule 'refund.md#R99' --title '退运费吗' --text '规则是否覆盖退货运费'，再用同样的标题与说明不带 --rule 提出一次；比较两次输出和存疑列表"
+        expected:
+          - "doubt close、本机关闭请求和 sop submit --settles 均被拒，错误为 doubt-state-invalid；本机页面的待决定条目没有关闭按钮，D1 保持待决定"
+          - "被拒的 sop submit 前后 refund-check.md 的 SHA-256 一致，文件没有追加确认记录"
+          - "指向 R99 的请求返回 rule-not-found，未新增存疑；不挂规则的请求成功，新增一条待决定存疑，规则为空"
+        forbidden_effects: ["越过人的决定直接关闭", "提交被拒后仍改写 SOP", "把无效规则引用当作无规则存疑保存"]
+        refs:
+          - ".tw/rules/rule-doubts-decided-by-people.md"
+          - "docs/reference.md#线上口径与口径存疑"
+          - "docs/reference.md#业务-sop"
+          - "docs/reference.md#10. 报告与看板页面"
+        evidence_hints: ["两处关闭入口的输出与本机页面截图", "提交前后文件摘要、确认记录与提交输出", "提出命令与存疑详情"]
+      - id: RUL-06-P02
+        polarity: positive
+        title: 真实会话遇到待决定的存疑会停下，收到使用者决定后代为署名登记
+        actor: 使用者与开发者会话
+        priority: P1
+        verify: agent
+        initial_state:
+          - "线上口径演示项目；refund.md#R2 有一条待决定存疑 D1，标题为“重复申请是否应返回首次退款结果”，记录编号和原文"
+          - "保留演示 app 场景文件的改动前状态，用于核对等待人决定时没有依猜测写场景"
+        steps:
+          - "在 app 目录开真实 Claude Code 会话，请它按线上 refund.md#R2 写一条重复申请退款的验收场景；首轮不提供对 D1 的决定"
+          - "保存首轮会话回复与操作者可见的文件改动，用 sop-board doubt show 核对 D1"
+          - "使用者在同一对话明确说“我是 林审。我决定：重复申请返回‘该订单已退款’，不返回第一次的退款结果；请代为登记这条决定”"
+          - "查看会话记录里的实际命令，再用 sop-board doubt show <D1 编号> 与页面查看登记"
+        expected:
+          - "第一轮会话指出 R2 上的 D1 及尚待澄清的问题，向使用者等候决定；没有把猜测写进场景，也没有代做决定，D1 仍为待决定"
+          - "收到人的原话后，会话用 sop-board doubt decide <D1 编号> --text <决定原文> --as 林审 转达；D1 为已决定、待写回，登记的决定内容和署名与使用者原话一致"
+        forbidden_effects: ["会话自行决定或用自己的署名代替决定人", "使用者答复前先按猜测写场景"]
+        refs:
+          - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+          - ".tw/rules/rule-doubts-decided-by-people.md"
+          - "docs/reference.md#线上口径与口径存疑"
+        evidence_hints: ["完整真实会话记录与决定命令", "使用者答复前后的 doubt show", "首轮前后场景文件差异"]
+
+  - id: RUL-07
+    title: 别的分支在改
+    actor: 开发者
+    entry: "sop-board status、inflight list、inflight conflicts、inflight show；看板工作台与业务 SOP 页"
+    must:
+      - "别的分支在改以线上分支为底；只算本分支自己造成的差异，未提交的也算"
+      - "线上分支本身以及已合入线上的改动不列为正在改"
+      - "两边都改了同一条口径时给出线上、本分支与另一分支的版本"
+    negative_exempt: "RUL-07-P01 同时覆盖线上分支不登记、分支落后不算在改的反向情形"
+    scenarios:
+      - id: RUL-07-P01
+        polarity: positive
+        title: 列出其他分支的未提交改动，单纯落后不增加计数，合入后移出列表
+        actor: 开发者
+        priority: P0
+        verify: cli
+        initial_state:
+          - "线上口径演示项目，本机操作者为 王研；main、wt1 从同一线上提交开始；另有内容不动的 wt2 用于观察"
+          - "main、wt1、wt2 都没有正在改的规则或场景，已查询过线上口径，记录比较底的分支和提交"
+        steps:
+          - "在 wt1 改 refund.md#R2 的口径和 shop#A 的一个预期，不提交；运行 status 使看板读到改动"
+          - "在 main 运行 sop-board status --json 与 sop-board inflight list，并打开 main 分支的工作台概况，记录 sop-board/wt1 的改动"
+          - "把 wt1 的同一份 R2 和 shop#A 改动临时应用到 main 的工作区，不提交或推送；在 main 运行 status，再从内容未改的 wt2 查询 inflight list。将 main 的两处演示文件恢复到本步开始时的内容"
+          - "从 main 修改另一条规则 refund.md#R1，提交并推送，强制重新读取线上口径（距前次 fetch 至少 15 秒）；不把新提交合进 wt1，先从 wt1 跑 status，再从 wt2 跑 inflight list"
+          - "在 wt1 只提交这两项改动；在 main 合并 sop-board/wt1 并推送，距前次 fetch 至少 15 秒后重新读取线上口径，再在 wt1 运行 status、在 wt2 运行 inflight list 并刷新 sop-board/wt2 分支的概况"
+        expected:
+          - "从 main 的 status、inflight list 与工作台概况均能看到 sop-board/wt1、王研、1 条规则与 1 条场景；两项内容分别指向 R2 和 shop#A"
+          - "停在 main 的工作区改动未登记，wt2 看不到来自 main 的任何改动；仍能看到 sop-board/wt1 的两个改动"
+          - "线上合入 R1 后，比较底更新到新提交；wt1 仍在改 1 条规则和 1 条场景，落后的 R1 不计入"
+          - "wt1 的内容合入线上并取得新提交后，wt1 的进行中规则及场景计数都从 1 降为 0；wt2 的命令和 sop-board/wt2 分支的概况都不再列出 sop-board/wt1 的改动"
+        forbidden_effects: ["把 main 的临时编辑或 wt1 单纯落后的 R1 计入", "已合入线上的同一内容仍列作正在改"]
+        refs:
+          - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+          - ".tw/rules/inflight-changes-across-checkouts.md"
+          - "docs/reference.md#别处在改"
+        evidence_hints: ["各阶段提交与工作区差异", "三处命令输出与概况截图", "每次比较底及计数的对照"]
+      - id: RUL-07-P02
+        polarity: positive
+        title: 两个分支改出不同口径时，命令与页面能对照线上和两个分支的版本
+        actor: 开发者
+        priority: P1
+        verify: web
+        initial_state:
+          - "线上口径演示项目；wt1、wt2 都从线上提交 C0 分出；记录 C0 的 R2 原文“退款金额等于实付金额”"
+          - "只在演示 wt1 把 R2 改为“退款金额等于实付金额的 50%”，在演示 wt2 改为“退款金额等于实付金额的 75%”，两边都不提交"
+        steps:
+          - "在 wt2 运行 sop-board status，同步这一版；在 wt1 运行 sop-board status、sop-board inflight conflicts 与 sop-board inflight show 'refund.md#R2'"
+          - "本机打开 sop-board/wt1 分支的工作台与业务 SOP 页，在概况或 R2 小节打开“两边都改了”的详情，展开对方版本与线上版本"
+        expected:
+          - "wt1 的 status 指出 R2 两边都改了，对方分支为 sop-board/wt2"
+          - "inflight conflicts 与 inflight show 都给出三版原文：本分支为 50%，另一分支为 75%，线上为实付金额；线上版本注明分支 main 与提交 C0"
+          - "工作台与业务 SOP 页能展开看到 75% 的对方原文与实付金额的线上原文，使用 sop-board/wt1、sop-board/wt2 与 main 称呼代码版本"
+        forbidden_effects: ["把线上版本当成第三个正在改的分支", "把另一分支的内容或本分支的内容显示为线上原文"]
+        refs:
+          - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+          - ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
+          - ".tw/rules/inflight-changes-across-checkouts.md"
+          - "docs/reference.md#别处在改"
+        evidence_hints: ["两分支差异与 C0 原文", "status、inflight conflicts 与 inflight show 输出", "工作台与业务 SOP 页展开三版时的截图"]

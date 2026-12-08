@@ -1,5 +1,5 @@
 # 新版现行场景：守护索引（场景沉淀成了哪些测试）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用前置：
 #   - “协调会话”同 acceptance.yaml 文件头：使用者在 app 仓库 main 检出里的 Claude Code 会话 C1，用 run launch 起执行会话并以 --implementer C1 声明实现者。
@@ -12,7 +12,7 @@ metadata:
   requirement: "Flow Board 只记守护索引，回答“这个场景沉淀成了哪些测试”：独立通过的场景显示待沉淀；会话写测试并 distill submit，索引记下场景、指纹与测试位置，留作未提交改动；工作台显示已沉淀与测试位置，内容改过后标“测试对应旧内容”；测试由项目自己的 CI 运行，看板不运行测试，代码改动不改变场景状态"
   version: 1
   owner: "blur.yin"
-  status: draft
+  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"
       version: "2026-12-01"

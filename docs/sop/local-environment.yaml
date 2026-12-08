@@ -1,5 +1,5 @@
 # 新版现行场景：本机环境（检出之间轮流与按身份并行、按代码变化重启、服务状态与停启、看板停止与重启）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - 本文件只涉及环境“本机”（声明了 adapter 的环境）。项目声明了两个环境，所有 run prepare 与 run launch 都带 --env 本机。
@@ -9,10 +9,10 @@
 #   - “执行者”指按准备输出经真实入口执行场景并裁决的会话或人；cli 场景里由验收者在终端照做。
 
 metadata:
-  requirement: "本机环境：声明了 adapter 的环境由看板拉起；检出之间共用端口时由 prepared 运行占住、空闲时自动换给等待的检出，--wait 按到达先后排队，占用者不能插队；同一环境上按身份并行多个运行；准备时按代码变化重启，结果里不记代码快照；服务按声明上报状态，部分就绪即可执行，运行中可用 env stop|start 停启可停的服务，提交或放弃时自动恢复，停启只在声明了 services 的 adapter 环境可用；restart 换守护进程而不打断任务空间、租约、启动的会话与运行"
-  version: 1
+  requirement: "本机环境：声明了 adapter 的环境由看板拉起；检出之间共用端口时由 prepared 运行占住、空闲时自动换给等待的检出，--wait 按到达先后排队，占用者不能插队；同一环境上按身份并行多个运行；准备时按代码变化重启，结果里不记代码快照；服务按声明上报状态，部分就绪即可执行，运行中可用 env stop|start 停启可停的服务，提交或放弃时自动恢复，停启只在声明了 services 的 adapter 环境可用；restart 换守护进程而不打断任务空间、租约、启动的会话与运行；概况页以分支称呼代码版本，运行记录分页，打开一行查看详情"
+  version: 2
   owner: "blur.yin"
-  status: draft
+  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-acceptance-environments.md"
       version: "2026-12-01"
@@ -32,10 +32,16 @@ metadata:
     - ref: ".tw/decisions/2026-11-26-ego-identity-browser.md"
       version: "2026-11-26"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md"
-      version: "5c86a38（起草时的版本）"
+    - ref: ".tw/decisions/2026-12-07-board-shows-conclusions-and-human-work.md"
+      version: "2026-12-07"
       confirmed_by: "blur.yin"
-  tags: ["local-environment", "decision-33"]
+    - ref: ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: "docs/reference.md（§5 运行、§10 报告与看板页面）"
+      version: "634afec"
+      confirmed_by: "blur.yin"
+  tags: ["local-environment", "decision-33", "decision-36", "run-history", "branch-names"]
 
 sops:
   - id: LEN-01
@@ -57,22 +63,23 @@ sops:
         initial_state:
           - "演示项目处于“共用端口”"
           - "main 已运行 sop-board run prepare --scope shop#A --env 本机 --session S1，得到运行 R1，本机环境在运行；记录环境进程号"
-          - "wt1 的 app 首页标题改为“wt1 版本”（未提交）"
+          - "只把 wt1 的 app 首页正文标题 <h1> 改为“wt1 版本”（未提交）；保留入口探测要求的 <title>演示商城</title>"
+          - "仅在 wt1 的 shop.yaml 的 SHOP-W1 下新增场景 SHOP-W1-P02（简写 shop#W2，未提交，verify 为 web）：商家 merchant2 打开 /orders，看到与 merchant 同属该店铺的订单 D；页面不得出现其他店铺的订单。按演示配方准备已退款的订单 D，供两条 Web 场景核对"
           - "身份 merchant、merchant2 都没有被运行或真人占用"
         steps:
           - "在 wt1 后台运行 sop-board run prepare --scope shop#W --identity merchant --env 本机 --session S2 --wait 300 --json 并计时"
           - "等待期间本机浏览器打开看板概况页"
           - "执行者经 R1 执行 shop#A，在 main 运行 sop-board run submit --run R1"
           - "wt1 的命令返回后，curl 入口首页，运行 sop-board env status --all --json，记录环境进程号"
-          - "在 wt1 运行 sop-board run prepare --scope shop#A --identity merchant2 --env 本机 --session S3 --json；运行 sop-board browser status --json 与 env status --all --json"
-          - "两个运行的执行者分别执行 shop#W（经 browser do，身份 merchant）与 shop#A 并各自 run submit；在工作台查看两条结果"
+          - "在 wt1 运行 sop-board run prepare --scope shop#W2 --identity merchant2 --env 本机 --session S3 --json；运行 sop-board browser status --json 与 env status --all --json"
+          - "经 browser do，R2 的执行者以 merchant 执行 shop#W，R3 的执行者以 merchant2 执行 shop#W2；各自 run submit，在工作台查看两条结果"
         expected:
-          - "等待期间 wt1 的命令没有返回；概况页显示环境属于 main、运行 R1 在用，wt1 的会话 S2 在排队、排第 1"
+          - "等待期间 wt1 的命令没有返回；概况页显示环境正由分支 main 的运行 R1 使用，wt1 分支的会话 S2 在排队、排第 1"
           - "R1 提交后，wt1 的准备在环境拉起所需的时间内成功并得到运行 R2，输出写明环境从 main 换到了 wt1"
-          - "main 原来的环境进程已结束；入口首页返回“wt1 版本”；env status 显示环境属于 wt1、就绪"
+          - "main 原来的环境进程已结束；入口首页的正文标题是“wt1 版本”；env status 显示环境属于 wt1、就绪"
           - "S3 的准备立即成功并得到运行 R3，环境进程号与换到 wt1 后相同，没有重启"
           - "browser status 显示 merchant 的租约由 R2 持有、merchant2 的由 R3 持有"
-          - "两个运行都提交成功；shop#W 与 shop#A 的结果标出 wt1 分支与环境 本机；R1 的 shop#A 结果标出 main 分支与环境 本机"
+          - "R2 以 merchant 看到订单 D 显示已退款，R3 以 merchant2 看到同店订单 D；两个运行都提交成功。shop#W 与 shop#W2 的结果标出 wt1 分支与环境 本机；R1 的 shop#A 结果标出 main 分支与环境 本机"
         forbidden_effects:
           - "R1 还是 prepared 时环境就被换走"
           - "R1 提交后 wt1 的命令仍返回占用，或一直等到超时"
@@ -81,6 +88,7 @@ sops:
         refs:
           - ".tw/decisions/2026-11-13-one-environment-per-machine.md"
           - ".tw/decisions/2026-12-01-acceptance-environments.md"
+          - ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
           - "docs/reference.md#准备"
         evidence_hints:
           - "各命令的输出与耗时"
@@ -130,12 +138,12 @@ sops:
           - "shop#B 未执行"
         steps:
           - "在 main 运行 sop-board run prepare --scope shop#B --env 本机 --session S1 --json，查看输出后 run abandon，记录环境进程号"
-          - "把 main 的 app 首页标题改为“已提交版本”并 git commit"
+          - "只把 main 的 app 首页正文标题 <h1> 改为“已提交版本”，保留 <title>演示商城</title>，再 git commit"
           - "运行 sop-board run prepare --scope shop#B --env 本机 --session S2 --json，curl 入口首页，记录环境进程号"
-          - "执行者经演示退款接口执行 shop#B 并 run submit；运行 sop-board scenario show shop#B，本机打开工作台 shop#B 的详情与历史，在运行记录页打开这次运行"
+          - "执行者经演示退款接口执行 shop#B 并 run submit；运行 sop-board scenario show shop#B，本机打开工作台 shop#B 的详情与历史，再在运行记录的分页表里找到并点开这次运行"
         expected:
           - "代码没变时的准备不重启环境，进程号与准备前相同"
-          - "提交代码后的准备重启了环境：进程号变了，入口首页返回“已提交版本”"
+          - "提交代码后的准备重启了环境：进程号变了，入口首页的正文标题是“已提交版本”"
           - "shop#B 登记为通过，结果标出 main 分支、环境 本机、执行时间、执行者与独立性"
           - "提交代码改动没有改变其他场景的状态"
         forbidden_effects:
@@ -172,7 +180,7 @@ sops:
         steps:
           - "在 app 目录新开 Claude Code 会话，请求“在本机环境验收 stock#S 并提交结果”"
           - "会话准备运行，按场景起点处理库存服务后经商城下单接口执行，裁决并提交"
-          - "提交后运行 sop-board env status --json，curl 库存服务地址；在工作台打开 stock#S 的结果详情；在本机运行记录页打开这次运行；导出会话记录"
+          - "提交后运行 sop-board env status --json，curl 库存服务地址；在工作台打开 stock#S 的结果详情；在本机运行记录的分页表里点开这次运行，查看服务停启明细；导出会话记录"
           - "在另一份同样状态的库存演示项目中对 Codex 会话重复一次"
         expected:
           - "会话的准备带 --env 本机；会话记录中先运行 sop-board env stop stock，再执行 stock#S"
@@ -210,7 +218,7 @@ sops:
           - "运行 sop-board run prepare --scope stock#K --env 本机 --session S1，得到 R1；运行 sop-board env stop shop --json，再运行 sop-board env stop nosuch --json；然后 run abandon --run R1"
           - "运行 sop-board run prepare --scope stock#K --env test --session S2，得到 R2；运行 sop-board env stop stock --json；然后 run abandon --run R2"
           - "在演示项目的 main 运行 sop-board env stop stock --json"
-          - "在两个项目分别运行 sop-board env status --json，curl 各自的商城入口首页与库存服务地址；在本机运行记录页查看 R1、R2、R9"
+          - "在两个项目分别运行 sop-board env status --json，curl 各自的商城入口首页与库存服务地址；在本机运行记录的分页表里分别点开 R1、R2、R9，查看服务停启明细"
         expected:
           - "没有运行时以业务失败退出（退出码 1），错误为 run-required，并说明运行之外恢复环境用 sop-board env restart"
           - "env stop shop 以业务失败退出，错误为 service-not-stoppable；env stop nosuch 以业务失败退出，错误为 service-unknown，并列出已声明的服务 shop、stock"
@@ -243,7 +251,7 @@ sops:
           - "在 app 目录运行 sop-board env up，再运行 sop-board env status --json，curl 商城入口首页"
           - "运行 sop-board check --json"
           - "运行 sop-board run prepare --scope all --env 本机 --session S1 --json，查看输出后 run abandon"
-          - "本机浏览器打开看板概况页，查看本检出的服务"
+          - "本机浏览器打开看板概况页，查看当前分支的服务"
         expected:
           - "env up 成功（退出码 0），商城入口首页应答 200"
           - "env status 列出两个服务：shop 为运行中，stock 为本机未搭建，分别带业务说明“商城网页与接口”“库存查询与扣减”"

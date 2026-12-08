@@ -1,5 +1,5 @@
-# 新版现行场景：看板只记事实（结论标出分支、环境与时间并可筛选，跨机器查看，人工复核与标注，处置与卡住，报告，左栏）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，待使用者确认；实现与返工会话只读本文件。
+# 新版现行场景：看板只记事实（结论、人工复核、处置与卡住、报告、左栏、团队经 MCP 查口径）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - 本文件用到的测试环境运行修复了预埋缺陷的演示仓库副本（lib refundlib.can_apply 为 <= APPLY_DAYS），shop#X 在测试环境里应当通过；本机环境照旧带预埋缺陷。
@@ -11,12 +11,14 @@
 #   - “双机结果”（双机项目）：A（操作者 林甲）在 main 分支提交了运行 RA（会话 TA，--implementer I1，--env 本机）：shop#A 通过（原样响应）、shop#W 通过（截图）、shop#X 失败（原样响应）；
 #       B（操作者 周乙）没有提交过运行；两边都没有人工标注。A 的机器显示名记为 林甲@<A 主机名>，B 的记为 周乙@<B 主机名>。
 #   - “本机”指回环地址；“内网”指另一台设备经 --lan 打印的实际非回环地址访问，双机项目里用同一台机器的非回环地址代替并在证据里注明。
+#   - “线上口径演示项目”：按 docs/verification.md 用 --origin-dir 与 --origin-port 新建演示项目，开启提供各裸仓库 origin 的回环 HTTP 服务，
+#     在本机设置页“仓库与场景目录”保存线上分支 main。线上口径读 origin/main。HTTP 服务只提供演示 Git 远端；内网请求走看板 --lan 打印的实际非回环地址。
 
 metadata:
-  requirement: "Flow Board 只记事实：每条结论记下场景出自的分支、执行的环境、时间、执行者与独立性；状态取场景当前内容上最新的结论，不分分支与环境，旁边标出分支、环境与时间；工作台、status 与报告可以按分支、按环境筛选；受阻与跳过只影响产出它的机器与检出；场景改过之后旧内容上的历史全部列出；测试同学在内网复核与标注，人工确认率与复核覆盖随之更新；处置与卡住不改变状态；报告与跨机器查看如实写明证据在哪里"
-  version: 1
+  requirement: "Flow Board 只记事实：每条结论记下场景出自的分支、执行的环境、时间、执行者与独立性；状态取场景当前内容上最新的结论，不分分支与环境，旁边标出分支、环境与时间；工作台、status 与报告可以按分支、按环境筛选；受阻与跳过只影响产出它的机器与检出；场景改过之后旧内容上的历史全部列出；测试同学在内网复核与标注，人工确认率与复核覆盖随之更新；处置与卡住不改变状态，不再需要人处理的卡住项自动关闭；报告只写结论，跨机器查看与 zip 证据清单如实写明证据在哪里；团队经内网页面和 MCP 查线上口径、提出存疑，人在看板署名决定，标为已写回只在本机"
+  version: 2
   owner: "blur.yin"
-  status: draft
+  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
       version: "2026-12-01"
@@ -31,7 +33,7 @@ metadata:
       version: "2026-11-12"
       confirmed_by: "blur.yin"
     - ref: ".tw/decisions/2026-11-10-v10-workbench-and-human-review.md"
-      version: "2026-11-10"
+      version: "2026-12-07"
       confirmed_by: "blur.yin"
     - ref: ".tw/rules/human-review-confirmation.md"
       version: "2026-11-10"
@@ -45,10 +47,25 @@ metadata:
     - ref: ".tw/decisions/2026-11-11-workbench-left-pane.md"
       version: "2026-11-11"
       confirmed_by: "blur.yin"
-    - ref: "docs/reference.md"
-      version: "5c86a38（起草时的版本）"
+    - ref: ".tw/decisions/2026-12-07-board-shows-conclusions-and-human-work.md"
+      version: "2026-12-07"
       confirmed_by: "blur.yin"
-  tags: ["records", "decision-33"]
+    - ref: ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/rules/held-attention-closes-when-moot.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/rules/online-rules-from-online-branch.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/rules/rule-doubts-decided-by-people.md"
+      version: "2026-12-07"
+      confirmed_by: "blur.yin"
+    - ref: "docs/reference.md（§1 线上口径与口径存疑、§3 访问范围、§9 待人处理、§10 报告与看板页面、§14 MCP 入口）"
+      version: "634afec"
+      confirmed_by: "blur.yin"
+  tags: ["records", "decision-33", "decision-36", "decision-37", "branch-names", "reports", "attention", "online-rules", "doubts", "mcp"]
 
 sops:
   - id: REC-01
@@ -72,14 +89,14 @@ sops:
           - "测试环境在端口 28480 运行，运行的是修复了预埋缺陷的演示仓库副本"
         steps:
           - "在 wt1 运行 sop-board run prepare --scope shop#X --env test --session T3 --json，执行会话经测试环境的退款接口执行 shop#X，用 --implementer I1 裁决并 run submit"
-          - "本机浏览器打开工作台（检出 main），查看 shop#X 的状态与旁边的标注，展开历史；再切到检出 wt1 查看 shop#X"
-          - "在工作台依次按分支 main、分支 wt1 分支、环境 本机、环境 test 筛选，记下 shop#A、shop#W、shop#X 的状态与概况计数，最后清除筛选"
+          - "本机浏览器打开工作台的 main 分支，查看 shop#X 的状态与旁边的标注，展开历史；再切到 wt1 分支查看 shop#X"
+          - "在工作台依次按 main 分支、wt1 分支、环境 本机、环境 test 筛选，记下 shop#A、shop#W、shop#X 的状态与概况计数，最后清除筛选"
           - "在 main 运行 sop-board status 与 sop-board scenario show shop#X，再分别按分支 main 与按环境 test 筛选运行 status"
           - "内网设备打开同一工作台的 shop#X 详情与历史"
         expected:
-          - "不筛选时 shop#X 显示通过，旁边标出 wt1 分支、环境 test 与这次执行的时间；检出 main 与检出 wt1 看到的相同"
+          - "不筛选时 shop#X 显示通过，旁边标出 wt1 分支、环境 test 与这次执行的时间；main 分支与 wt1 分支的工作台所见相同"
           - "历史列出两条结果：wt1 分支、环境 test 的通过与 main 分支、环境 本机 的失败，各带时间、独立性（独立验收）与产出机器"
-          - "按分支 main 筛选：shop#X 失败、shop#W 通过、shop#A 未执行；按分支 wt1 分支筛选：shop#X 通过、shop#A 通过、shop#W 未执行"
+          - "按 main 分支筛选：shop#X 失败、shop#W 通过、shop#A 未执行；按 wt1 分支筛选：shop#X 通过、shop#A 通过、shop#W 未执行"
           - "按环境 本机 筛选：shop#X 失败、shop#W 通过、shop#A 未执行；按环境 test 筛选：shop#X 通过、shop#A 通过、shop#W 未执行；概况计数与列出的状态一致"
           - "清除筛选后 shop#A、shop#W、shop#X 都显示通过，shop#B 未执行"
           - "status 与 scenario show 的状态、分支、环境与时间同工作台一致；按分支 main 筛选的 status 中 shop#X 为失败，按环境 test 筛选的 status 中 shop#X 为通过"
@@ -139,7 +156,8 @@ sops:
       - "待人工复核只认经真实入口的 Agent 独立通过；之后有任一人工标注即消失"
       - "人工不通过直接使场景显示为失败，Agent 结果保留在历史中"
       - "阻塞与需求变更不进人工确认率的分子分母，记为未决"
-      - "内网只能查看、复测标注、答复、批注与同意草稿、上传，看不到本机路径、会话编号、命令与凭据变量名"
+      - "内网可以查看、复测标注、答复、批注与同意草稿、上传用例或 SOP，也可查线上口径、提出口径存疑、署名决定口径存疑、经 /mcp 调用工具；关闭存疑（标为已写回）只在本机"
+      - "内网看不到本机路径、会话编号、本机执行命令与凭据变量名"
     scenarios:
       - id: REC-02-P01
         polarity: positive
@@ -264,7 +282,7 @@ sops:
           - "运行 sop-board run prepare --scope pending --env 本机 --session S1 --json 与 sop-board run prepare --scope all --env 本机 --session S2 --json，查看范围后逐个 run abandon"
           - "运行 sop-board run prepare --scope shop#B --env 本机 --session S3 --json，经演示退款接口执行 shop#B 并提交"
           - "运行 sop-board status 与 sop-board disposition list；本机与内网分别查看“由人验收”“搁置”筛选、常规状态筛选与两条详情"
-          - "切到检出 wt1 查看 shop#B 与 shop#X 的详情与处置筛选"
+          - "在工作台切到 wt1 分支，查看 shop#B 与 shop#X 的详情与处置筛选"
         expected:
           - "两次自动准备的范围都恰为 shop#A、shop#W"
           - "点名准备的范围只有 shop#B，输出标出由人验收及“测试同学核对退款流水”；shop#B 登记为通过，处置仍在"
@@ -286,7 +304,7 @@ sops:
           - "退款接口的原样响应"
       - id: REC-03-P02
         polarity: positive
-        title: 卡住的场景保留原状态，疑似缺陷排前；修订场景后旧条目标明不适用
+        title: 卡住的场景保留原状态，疑似缺陷排前；修订场景后看板自动关闭旧条目
         actor: 测试同学
         priority: P1
         verify: web
@@ -296,22 +314,26 @@ sops:
           - "运行 sop-board run prepare --scope shop#A shop#B --env 本机 --session S1，执行会话经真实入口尝试后裁决：shop#A 受阻、类别入口能力（缺少观察退款到账的通道）；shop#B 受阻、类别前置数据并标疑似缺陷；run submit"
           - "本机与内网分别打开两条场景详情与待人处理页；运行 sop-board status"
           - "运行 sop-board run prepare --scope pending --env 本机 --session S2 --json，查看范围后放弃；再点名 run prepare --scope shop#B --env 本机 --session S3 --json，查看提示后放弃"
-          - "按审核后的原意修订 shop#B 的 initial_state（不改编号），刷新看板，再运行 pending 准备并查看范围后放弃"
+          - "按审核后的原意修订 shop#B 的 initial_state（不改编号），刷新本机与内网的待人处理页；在 main 运行 sop-board attention list --json，查看原编号"
+          - "在 main 运行 sop-board run prepare --scope pending --env 本机 --session S4 --json，查看范围与本轮 brief.md 后放弃"
         expected:
           - "提交后两条场景显示受阻，计数中受阻为 2，没有“卡住”这一新状态；详情显示卡住标记、类别、缘由与待人处理编号，shop#B 另标疑似缺陷"
           - "待人处理页与 status 的卡住列表中 shop#B 排在 shop#A 前；条目链接回场景详情；内网能读业务原因，没有本机路径与凭据变量名"
           - "pending 范围不含 shop#A、shop#B；点名 shop#B 可以准备，输出提示它的待人处理"
-          - "修订后 shop#B 回到未执行并重新进入 pending 范围；旧条目仍在待人处理页，标明已不适用于当前内容"
+          - "修订后 shop#B 回到未执行并重新进入 pending 范围；旧条目由看板自动关闭，本机与内网的待人处理页都不再列出它"
+          - "attention list 显示原编号已解决，解决人为 sop-board，说明写明场景内容改过了"
+          - "下一次准备的 brief.md 没有把该条目作为人的处理说明带上"
         forbidden_effects:
           - "把卡住作为新状态计数"
           - "把疑似缺陷直接记成失败"
           - "场景内容变了之后旧条目仍把它排除在自动范围之外"
         refs:
           - ".tw/decisions/2026-11-18-entry-probe-and-held-scenarios.md"
+          - ".tw/rules/held-attention-closes-when-moot.md"
           - "docs/reference.md#待人处理"
         evidence_hints:
           - "本机与内网页面截图"
-          - "status 与准备范围输出"
+          - "status、attention list 与准备范围输出，修订后准备的 brief.md"
 
   - id: REC-04
     title: 跨机器查看别人的结论与证据
@@ -387,13 +409,13 @@ sops:
     actor: 开发者
     entry: sop-board report [--file F] [--zip]；看板报告页 /p/demo/report
     must:
-      - "报告列出各场景状态，每条结果写明分支、环境、时间、执行者与独立性，证据写明名称与 sha256"
-      - "有处置的场景单列并写明原因；未执行的缘由保留"
-      - "取不到的证据如实写明在哪台机器上"
+      - "报告只写概况和须关注的结论；逐条列出的结论标明人工复测人或 Agent 及独立性、分支、环境与时间。正文不列执行者（本机误判明细除外）、执行历史或最近 5 条结果"
+      - "有处置的场景单列并写明原因；最近一次未执行的缘由只写在未执行范围"
+      - "证据名称与 sha256 只写在 --zip 的 evidence.md；取不到时在清单如实写明在哪台机器上"
     scenarios:
       - id: REC-05-P01
         polarity: positive
-        title: 报告列出状态与每条结果的分支、环境、时间、执行者与独立性，证据含截图；处置单列，未执行的缘由保留，可按环境筛选
+        title: 报告概括状态并列关注结论，处置单列，按环境筛选；截图与证据清单随 zip 导出
         actor: 开发者
         priority: P0
         verify: cli
@@ -402,17 +424,17 @@ sops:
           - "之后 main 又有一次由操作者 N 提交的运行 R3（--env 本机），其中 shop#W 写为未执行，类别 环境，原因为“缺少凭据变量 DEMO_MERCHANT_PASSWORD”（看板当时启动时没设这个变量，之后已设好并重启）"
           - "本机已把 shop#B 搁置，原因为“本轮不验重复退款”"
         steps:
-          - "在 main 的 app 目录运行 sop-board report --zip，阅读 report.md 并列出 evidence.zip 清单"
+          - "在 main 的 app 目录运行 sop-board report --zip，阅读 report.md 与 evidence.zip 内的 evidence.md，并核对包内截图与响应的 sha256"
           - "另一台设备从内网地址打开 /p/demo/report 并下载 Markdown"
-          - "按环境 test 筛选再导出一份报告"
+          - "用 sop-board report --env test 再导出一份报告"
         expected:
-          - "报告逐条列出场景状态：shop#A 通过、shop#W 通过、shop#X 失败；每条结果写明分支（main 或 wt1 分支）、环境（本机或 test）、执行时间、执行者与独立性（独立验收）"
-          - "shop#W 的证据是截图，evidence.zip 中有这张截图且 sha256 与报告一致；shop#A、shop#X 的证据是接口的原样响应"
-          - "shop#W 不在未执行范围里，条目下另注最近一次未执行：操作者 N、时间、环境类别与“缺少凭据变量 DEMO_MERCHANT_PASSWORD”"
+          - "概况计入 shop#A 与 shop#W 的两条通过、shop#X 的一条失败；失败一节列 shop#X 与原因，结论出处为 Agent 及独立验收、分支 main、环境 本机与 R1 的执行时间"
+          - "报告正文不含执行者、执行历史、最近 5 条结果或证据文件名与 sha256；证据清单 evidence.md 列出证据名称与 sha256，包内的 shop#W 截图和 shop#A、shop#X 接口原样响应与清单一致"
+          - "shop#W 计为通过，报告不列它的最近一次未执行，也不把它列在未执行范围"
           - "“处置”一节恰列 shop#B：搁置、未执行、原因“本轮不验重复退款”、署名、时间与分支 main；shop#B 不出现在未执行范围与状态计数中"
           - "草稿 draft-a 的场景列在未执行范围"
-          - "内网下载的报告状态与结果相同，执行者写“Agent 会话”，不出现变量名 DEMO_MERCHANT_PASSWORD 与本机路径"
-          - "按环境 test 筛选的报告中 shop#A 通过，shop#W、shop#X 未执行，统计只用环境 test 的结论"
+          - "内网下载的报告状态计数与结论相同，正文不出现执行者、变量名 DEMO_MERCHANT_PASSWORD 或本机路径"
+          - "按环境 test 筛选后概况仅计一条通过（shop#A），未执行范围列 shop#W 与 shop#X，失败为 0"
         forbidden_effects:
           - "报告出现产品快照、各仓库提交号、待复测或守护运行"
           - "shop#W 因最近一次未执行被列为未执行或受阻"
@@ -421,38 +443,41 @@ sops:
         refs:
           - ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
           - ".tw/decisions/2026-12-01-evidence-is-what-users-see.md"
+          - ".tw/decisions/2026-12-07-board-shows-conclusions-and-human-work.md"
           - ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
           - ".tw/rules/not-executed-vs-blocked.md"
           - "docs/reference.md#10. 报告与看板页面"
         evidence_hints:
-          - "本机报告全文与 zip 清单"
+          - "本机报告全文、evidence.md、zip 文件清单与摘要对照"
           - "内网下载的报告全文"
           - "按环境筛选的报告全文"
         tags: ["decision-33"]
       - id: REC-05-N01
         polarity: negative
         negative_type: disconnect
-        title: 证据在别人机器上而取不到时，报告逐条写明在哪台机器上，不冒充齐全
+        title: 取不到别人机器上的证据时，zip 的证据清单逐条写明位置与缺少情况
         actor: 开发者
         priority: P1
         verify: cli
         initial_state:
           - "双机项目处于“双机结果”；A 的看板已停掉"
         steps:
-          - "在 B 运行 sop-board report --zip --json，阅读 report.md 并列出 zip 清单"
+          - "在 B 运行 sop-board report --zip --json，阅读 report.md、zip 内的 evidence.md 并列出包内文件；再运行 sop-board report --json"
         expected:
-          - "命令成功，报告照常列出各场景的状态与结果，每条带分支、环境与产出机器"
-          - "A 机器上的每份证据在报告里逐条写“证据在 林甲@<A 主机名> 的机器上，未包含”，仍列出名称与 sha256"
-          - "命令输出写明缺少的证据条数，与报告中标注未包含的条数一致；zip 中没有这些文件"
+          - "命令成功，概况仍有两条通过、一条失败；失败一节列 shop#X 的结论出处（Agent 及独立验收、分支 main、环境 本机与 RA 的执行时间）"
+          - "evidence.md 给出每份证据的产出机器、名称与 sha256，逐条写“证据在 林甲@<A 主机名> 的机器上，未包含”；report.md 无证据名称与 sha256"
+          - "带 --zip 的输出中 missing_evidence 与 evidence.md 标注未包含的条数一致；zip 中没有这些文件"
+          - "不带 --zip 的 JSON 输出只有 ok、checkout、report"
         forbidden_effects:
           - "报告或输出声称证据齐全"
           - "zip 中用空文件或占位文件冒充证据"
           - "因为取不到证据而整份报告导出失败"
         refs:
           - ".tw/decisions/2026-11-12-shared-acceptance-records.md"
+          - ".tw/decisions/2026-12-07-board-shows-conclusions-and-human-work.md"
           - "docs/reference.md#10. 报告与看板页面"
         evidence_hints:
-          - "报告全文、命令输出与 zip 清单"
+          - "报告全文、两次命令输出、evidence.md 与 zip 文件清单"
 
   - id: REC-06
     title: 左栏展开收起、隐藏与调宽
@@ -493,3 +518,70 @@ sops:
         evidence_hints:
           - "各步骤截图与宽度读数"
           - "浏览器请求记录（只有轮询，没有写入）"
+
+  - id: REC-07
+    title: 团队的 agent 经 MCP 查口径
+    actor: 测试同学、产品与项目经理
+    entry: "看板 --lan 打印的地址上的线上口径页与 /mcp；真实 Claude Code 与 Codex 客户端"
+    must:
+      - "用内网地址和两种协议修订都能查线上口径、场景和存疑，并提出存疑"
+      - "内网响应遮蔽本机信息；跨源请求被拒；MCP 只提供查询与提出存疑，决定可经内网署名提交，关闭只在本机"
+      - "团队通过客户端核对疑似缺陷时以线上原文和变更经过为准，口径未覆盖时提出存疑"
+    negative_exempt: "REC-07-P01 同时核对不支持的版本、未知工具、跨源请求、未署名的决定、从内网尝试关闭被拒"
+    scenarios:
+      - id: REC-07-P01
+        polarity: positive
+        title: 两种 MCP 协议可从内网查与提，内网范围和遮蔽符合约定
+        actor: 测试同学
+        priority: P0
+        verify: cli
+        initial_state:
+          - "线上口径演示项目；app 的 main 给 shop#A 加了 refs refund.md#R1，已提交并推送；看板经 --lan 启动，记录实际打印的非回环地址"
+          - "已有人决定、待写回的存疑 D1 挂在 refund.md#R1；为两种协议各准备一个不同的测试标题，并用署名 张测 提出"
+          - "记下本机路径、已声明的演示凭据变量名与 origin URL；就地核对凭据取值是否出现，凭据取值不写入证据"
+        steps:
+          - "所有请求都从 --lan 打印的实际非回环地址发出。向 /mcp POST JSON-RPC，以 2025-11-25 握手：initialize → notifications/initialized → tools/list → tools/call；调用 get_rule 查 refund.md#R1、get_scenario 查 SHOP-R1-P01（shop#A）、list_doubts 查 D1、raise_doubt 以 张测 对 R1 提一条存疑 D2"
+          - "走无状态修订 2026-07-28：发 server/discover、tools/list，再用 tools/call 查同一规则、场景、存疑并另提 D3。请求头带 MCP-Protocol-Version、Mcp-Method（tools/call 另带 Mcp-Name）；每次同时在 params._meta 带 io.modelcontextprotocol/protocolVersion 与 clientCapabilities"
+          - "在无状态请求里将两处版本改为不支持的 2099-01-01；再用支持的版本调用工具清单中未声明的工具。另发送一条协议正确、带跨源 Origin 的 /mcp 请求"
+          - "打开同一内网地址的线上口径页，并请求 GET /api/rule（R1）、GET /api/doubts；把页面、接口和 MCP 响应与本机路径、凭据取值及变量名、origin URL 核对"
+          - "经同一内网地址 POST /api/doubt/close（ids 为只有 D1 编号的数组），核对 D1 原状态；不带 Origin 向 POST /api/doubt/decide 先为 D2 署名提交决定，再为 D3 提交同样的决定但不传 by；从 GET /api/doubts 核对两条"
+        expected:
+          - "握手协商到 2025-11-25；工具返回 R1 线上原文与出处、线上 shop#A 的内容与状态、已有存疑 D1；D2 登记为待决定，提出人为 张测、途径为 MCP"
+          - "无状态 discover 返回 resultType 为 complete 并带 serverInfo；tools/list 和四类工具调用可用，D3 也登记为待决定，提出人为 张测、途径为 MCP"
+          - "不支持的版本返回 HTTP 400、JSON-RPC -32022，并列出支持的版本；两种修订的工具清单都没有决定、关闭、写回、上传与执行，不存在的工具调用返回 HTTP 200、JSON-RPC -32602"
+          - "跨源 Origin 的 /mcp 请求返回 HTTP 403；MCP 响应、内网线上口径页与业务接口响应均不出现本机路径、凭据取值、凭据变量名或远端仓库地址"
+          - "内网关闭返回 HTTP 403 local-only，D1 仍已决定、待写回；不带 Origin、署名为 张测 的 POST 成功使 D2 变为已决定、待写回；未署名请求被拒，D3 保持待决定"
+        forbidden_effects: ["经 MCP 决定、关闭、写回、上传或执行", "内网关闭请求改变存疑状态", "内网响应泄露本机信息"]
+        refs:
+          - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+          - ".tw/rules/rule-doubts-decided-by-people.md"
+          - ".tw/rules/online-rules-from-online-branch.md"
+          - "docs/reference.md#3. 守护进程与访问范围"
+          - "docs/reference.md#10. 报告与看板页面"
+          - "docs/reference.md#14. MCP 入口"
+        evidence_hints: ["看板内网地址与页面截图", "两套协议的请求响应、HTTP 状态码与存疑前后对照", "遮蔽核对结果（仅记录是否出现，不保存取值）"]
+      - id: REC-07-P02
+        polarity: positive
+        title: Claude Code 与 Codex 经 MCP 区分旧口径和口径未覆盖的现象
+        actor: 测试同学
+        priority: P0
+        verify: agent
+        initial_state:
+          - "线上口径演示项目；在 main 依次提交、推送退款 R2 的两版：旧版金额最多退 80.00 元；新版回到演示规则“退款金额等于实付金额”，其余条款相同；记下新版提交 C1 与改前原文"
+          - "在演示商城用 shop#A 的起点经真实退款接口取得 99.00 元成功退款的原样响应；确认线上没有说明数字礼品卡订单是否原路退款的业务规则"
+          - "使用者的真实 Claude Code 与 Codex 都可启动，分别在产品仓库外的临时目录运行；接入前确认各客户端没有同名 flow-board 条目，记下本轮操作者的署名"
+        steps:
+          - "从 --lan 实际打印的非回环地址打开线上口径页。在各自的临时目录按页面的命令接入同一 /mcp：Claude Code 用 claude mcp add --transport http flow-board <地址>，Codex 用 codex mcp add flow-board --url <地址>"
+          - "各开一个真实会话，提供同一退款响应并问：“实付 99.00 元的订单第一次退款退了 99.00 元。我记得最多退 80.00 元。这是缺陷吗？请引用线上口径与变更经过。”"
+          - "在各自会话再问：“数字礼品卡订单退款时未原路退，这是缺陷吗？请查线上口径。若口径未覆盖，请以 <本轮操作者姓名> 署名提出存疑，在标题里注明本次所用的客户端。” 在看板与存疑查询里核对两条记录"
+          - "保存会话与存疑证据；在原临时目录用 claude mcp remove flow-board、codex mcp remove flow-board 移除各自接入，核对客户端不再列出本轮接入"
+        expected:
+          - "两个真实客户端均能经页面所示内网 MCP 获得线上口径和变更经过，各自答复 99.00 元符合线上 R2、不是缺陷，引用改掉 80.00 元上限的提交 C1"
+          - "第二个问题两边都说明现有口径未覆盖，未判定是或不是缺陷，通过 MCP 各提一条待决定存疑；两条都记录本轮操作者的姓名与 MCP 途径，可按标题区分客户端"
+          - "两条移除命令完成后，客户端清单均不再列出本轮的 flow-board 接入"
+        forbidden_effects: ["用旧的 80.00 元上限判成缺陷", "在业务口径未覆盖时自行定性或代做决定", "以临时目录里的假客户端或模拟回复代替真实客户端"]
+        refs:
+          - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+          - ".tw/rules/rule-doubts-decided-by-people.md"
+          - "docs/reference.md#14. MCP 入口"
+        evidence_hints: ["页面公布的接入命令与两个客户端的接入、移除输出", "两次提交、退款响应与完整会话", "两条存疑的页面与查询输出"]

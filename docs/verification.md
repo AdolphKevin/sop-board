@@ -40,6 +40,20 @@ python3 examples/demo-shop/make_demo.py $G --with-stock --reuse --shop-only --lo
 
 两个数据目录登记了同一组仓库，命令都带 `--data`（`-p demo`）指定项目；两者要同时运行环境时，把其中一个 `config.yaml` 的 `environments.本机.adapter.ports` 改开（或生成时用 `--ports`），避免端口租约冲突。
 
+### 可拉取的演示 Git 远端
+
+验收线上口径、口径存疑、别的分支在改及团队经 MCP 查口径时，新建演示项目同时传入 `--origin-dir` 和 `--origin-port`。远端目录用单独的临时目录。端口选本轮验收端口段里空闲的一项，避开看板和演示服务。以下以空闲的 28890 为例。
+
+```sh
+python3 examples/demo-shop/make_demo.py "$T" --data "$D" --origin-dir "$R" --origin-port 28890
+python3 -m http.server 28890 --bind 127.0.0.1 --directory "$R"
+```
+
+- 第二条是生成器打印的命令，在单独的终端前台运行。用 Ctrl-C 停止，即可模拟远端取不到。再运行同一命令恢复。
+- 每个仓库在 `$R/demo-shop/<名>.git` 有一个裸仓库。origin 从 `http://127.0.0.1:28890/demo-shop/<名>.git` 拉取，推送走对应的本机裸仓库路径，登记的仓库身份是 `127.0.0.1/demo-shop/<名>`。首次生成已推送 main，之后每次推送会刷新 HTTP 拉取所需的信息。
+- 在本机看板设置页「仓库与场景目录」填写线上分支 `main`。场景里说的「合入线上分支」是在 `$T/app` 的 main 提交（来自其他分支的改动先合并），再运行 `git push origin main`。
+- 这组选项用于新建。已按此方式生成的演示仓库，可用不带这组选项的 `--reuse` 另行登记。
+
 ### 两个环境与演示测试环境
 
 演示配置声明两个环境：`本机`（adapter 拉起，基础端口 28080）与 `test`（`APP_URL`、`WEB_URL` 为 `http://127.0.0.1:28480`）。只要 `本机` 的项目（单环境项目、只搭商城、双机项目里加入产品之前的机器 B）生成时加 `--local-only`。
