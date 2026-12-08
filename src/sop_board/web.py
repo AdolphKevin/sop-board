@@ -544,8 +544,8 @@ def releases_page(app, request):
     context = context_for(app, requested, fallback=True)
     with app.store.records() as db:
         listing = releases.load(db, app.store.product).listing()
-    found = scenarios.scan(context.checkout.scenarios_dir(app.project), set(app.project.entries)) if app.project.configured \
-        else dict(files={}, scenarios={})
+    directory = context.checkout.scenarios_dir(app.project, readable=True)
+    found = scenarios.scan(directory, set(app.project.entries)) if directory else dict(files={}, scenarios={})
     items = [dict(item, at=local_time(item['at']), detail=releases.summary(context, item['id'], found=found)) for item in listing]
     return html_response(page(app.project.name, context.checkout.name, items, local=request.local, operator=operator_for(request),
                               branch=checkout_store.branch_of(app.project, context.checkout),
@@ -588,7 +588,7 @@ def attention_page(app, request):
     from .pages import attention as page
     requested = request.query.get('checkout')
     context = context_for(app, requested, fallback=True)
-    directory = context.checkout.scenarios_dir(app.project) if app.project.configured else None
+    directory = context.checkout.scenarios_dir(app.project, readable=True)
     found = scenarios.scan(directory, set(app.project.entries)) if directory else dict(files={}, scenarios={})
     scenes = found['scenarios']
     ledger.close_moot_holds(app.store, context.checkout.name, scenes if directory and not scenarios.invalid_files(found) else None)
@@ -789,7 +789,8 @@ def sop_api(app, request):
     from .sop_markdown import sections
     from . import sop_rules
     context = context_for(app, request.query.get('checkout'), fallback=True)
-    changes = scene_board(context)[1]['inflight'] if app.project.configured else None
+    directory = context.checkout.scenarios_dir(app.project, readable=True)
+    changes = scene_board(context)[1]['inflight'] if directory else None
     with context.store.records() as db:
         doubted = doubts.pending_by_rule(db, context.store.product)
     documents = []

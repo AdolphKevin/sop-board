@@ -99,7 +99,7 @@ def scene_board(context, active=None, scope=None):
     不给时是全部，执行、标注与处置这些按场景编号操作的命令都不给。"""
     from . import guards, inflight, online, sop_rules
     project, checkout = context.project, context.checkout
-    directory = checkout.scenarios_dir(project)
+    directory = checkout.scenarios_dir(project, readable=True)
     found = scenarios.scan(directory, set(project.entries)) if directory else dict(files={}, scenarios={})
     # 已经不用人处理的卡住项先自动关闭（场景这一版有了结论、或本检出的场景内容改了），再推导状态。
     from . import ledger
@@ -112,13 +112,18 @@ def scene_board(context, active=None, scope=None):
         reviews = status.draft_reviews(db, context.store.product, found['scenarios'])
         registered, others = inflight.load(db, view)
     # 进行中的改动以线上分支为比较的底；没有声明线上分支时不登记，声明了但这次读不到时不动已登记的。
-    base, note, reason = online.baseline(project, checkout.paths[project.scenario_repo]) if directory else (None, None, None)
+    can_compare = directory is not None and project.configured
+    if can_compare:
+        base, note, reason = online.baseline(project, checkout.paths[project.scenario_repo])
+    else:
+        base, reason = None, None
+        note = '项目配置不合格，保留已登记的分支改动' if directory and project.online_branch else None
     unreadable = base is None and bool(directory and project.online_branch)
     others = inflight.live(others, base)
     # 本检出进行中的改动随内容同步到业务记录库，别处据此知道谁在改哪条规则与场景；有不合格的文件时先不动已登记的。
     rules = sop_rules.scan(directory)
     mine = registered if unreadable else inflight.current(rules, found['scenarios'], base, view.branch)
-    if directory and not unreadable and not scenarios.invalid_files(found) and inflight.stale(mine, registered, view.branch):
+    if can_compare and not unreadable and not scenarios.invalid_files(found) and inflight.stale(mine, registered, view.branch):
         inflight.sync(context.store, view, mine, registered, by=config.operator())
     changes = inflight.View(mine, others, found['scenarios'], rules, book.names, base=base, note=note, reason=reason)
     selected = status.scope_of(book, scope)
@@ -253,7 +258,8 @@ def cmd_status(args):
     except ValueError as error:
         return fail('invalid-arguments', [dict(field='filter', problem=str(error))], 2)
     result.update(counts=dict(disposed=dict.fromkeys(dispositions.LABELS, 0)), disposed=[])
-    if project.configured:
+    show_scenes = project.configured or context.checkout.scenarios_dir(project, readable=True) is not None
+    if show_scenes:
         try:
             found, derived = scene_board(context, active, args.scope)
         except ValueError as error:
@@ -305,13 +311,15 @@ def cmd_status(args):
           + (f" · 产品 {result['product']['name']}（{result['product']['id']}，共享库）" if result.get('product', {}).get('shared') else '')
           + (f" · 分支 {result['branch']}" if result.get('branch') else '')
           + (f" · 筛选 {status.describe_filters(result['filters'])}" if result.get('filters') else ''))
-    if not project.configured:
+    if not show_scenes:
         daemon_state = result['daemon']
         print('看板守护进程：' + (f"运行中 {daemon_state['url']}" if daemon_state['running']
                                else f'未运行（启动命令 {project.serve_command()}）'))
+    if not project.configured:
         print('配置不合格：')
         for item in project.problems:
             print(f"  {item['field']}：{item['problem']}")
+    if not show_scenes:
         return 0
     from .time_format import local_time
     counts = result['counts']
@@ -1160,7 +1168,7 @@ def cmd_attention(args):
     from . import ledger
     context = load(args, require=False)
     if args.action == 'list':
-        directory = context.checkout.scenarios_dir(context.project) if context.project.configured else None
+        directory = context.checkout.scenarios_dir(context.project, readable=True)
         found = scenarios.scan(directory, set(context.project.entries)) if directory else None
         scenes = found['scenarios'] if found else {}
         ledger.close_moot_holds(context.store, context.checkout.name,
@@ -1189,8 +1197,9 @@ def cmd_note(args):
         return fail('invalid-arguments', [dict(field='text', problem='add、edit、dispute 需要 --text，其他操作不接受')], 2)
 
     def target():
-        files = scenarios.scan(context.checkout.scenarios_dir(context.project), set(context.project.entries))['files'] \
-            if context.project.configured else {}
+        directory = context.checkout.scenarios_dir(context.project, readable=args.action == 'list') \
+            if args.action == 'list' or context.project.configured else None
+        files = scenarios.scan(directory, set(context.project.entries))['files'] if directory else {}
         return notes.target_of(args.entry, args.file, entries=context.project.entries,
                                files=set(files))
 

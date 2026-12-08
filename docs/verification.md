@@ -69,12 +69,12 @@ python3 examples/demo-shop/test_env.py $G     # 库存演示项目：另起库�
 - 动手之前先核对，不合格时只报告、不删除任何文件：副本目录（`--dir`）与演示目录不能相同或互相包含；端口能绑定（不论占着端口的服务应答什么）；已有的副本目录须是本脚本建的（有归属标记 `.sop-board-test-env.json`）、归属同一个演示目录、记下的进程都已退出。同一副本目录同时只运行一个。
 - 测试环境的商城每次启动随机生成自己的会话签名密钥：本机商城的登录 cookie（同一主机、不同端口，浏览器会一并带来）在这里验不过，两个环境各登录一次（ACC-02）。
 - 商城的请求日志（每行带请求编号）打在这个终端里，用来核对入口探测与执行请求发到了哪个环境；终端输出的进程号用来核对看板没有启停它。Ctrl-C 停止。
-- 合成账号的密码从启动它的终端环境读取：设置与看板相同的 `DEMO_MERCHANT_PASSWORD`、`DEMO_MERCHANT2_PASSWORD`。
+- 启动看板和演示测试环境前，各自在终端设置 `DEMO_MERCHANT_PASSWORD`、`DEMO_MERCHANT2_PASSWORD`，取值自定，两处用相同的值。本机商城和测试环境的商城都继承启动者的环境变量。缺少某个变量时商城照常启动，对应账号无法登录。
 - 数据配方 `seed-order` 在 `本机` 写本检出的演示 SQLite；写明可用环境 test 之后，在测试环境经 `APP_URL` 的 `POST /api/orders` 写订单。
 - 现状命令 `orders`（`state.py`）只读列出本检出演示 SQLite 里的订单与退款状态，每轮准备时写进 brief 的「测试数据现状」；没有写可用环境，在 test 里写明本轮没有取得。它把 `DEMO_SEED_TOKEN` 写进输出，用来核对 brief 与 `state.jsonl` 遮蔽了凭据取值。
 - 一台机器同一时刻只能跑一份演示测试环境（端口固定）；演示项目与库存演示项目轮流用，或用 `--port`、`--stock-port` 换端口并同步改 `environments.test.addresses`。
 
-`--data` 时脚本合并 init 写入的 `repos`、`identities` 与 `data/config.yaml`（库存演示项目用 `with-stock/config.yaml`），复制 `env.py`、`worktree.py`、`seed.py`、`probe.py`、`state.py`；被测版本不在 PATH 上时加 `--sop-board "uv run --project <本仓检出> sop-board"`。启动看板守护进程时在同一环境设置凭据变量：`DEMO_SEED_TOKEN`（任意值，配方的写库凭据）与 `DEMO_MERCHANT_PASSWORD`（缺省 merchant-pass）与 `DEMO_MERCHANT2_PASSWORD`（缺省 merchant2-pass）。验证运行时安装或缺失时，看板与 CLI 都设同一个临时 `SOP_BOARD_HOME`。
+`--data` 时脚本合并 init 写入的 `repos`、`identities` 与 `data/config.yaml`（库存演示项目用 `with-stock/config.yaml`），复制 `env.py`、`worktree.py`、`seed.py`、`probe.py`、`state.py`；被测版本不在 PATH 上时加 `--sop-board "uv run --project <本仓检出> sop-board"`。启动看板守护进程时还要设置 `DEMO_SEED_TOKEN`，取值自定，供数据配方使用。验证运行时安装或缺失时，看板与 CLI 都设同一个临时 `SOP_BOARD_HOME`。
 
 ### 双机项目
 

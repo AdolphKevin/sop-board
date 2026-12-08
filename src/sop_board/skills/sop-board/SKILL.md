@@ -9,10 +9,10 @@ Agent 工作只有一条路径：在产品仓库的检出目录运行 `sop-board
 
 ## 每次都适用
 
-1. **先看状态**：在当前目录运行 `sop-board status --json`。项目和检出（main 或 git worktree）按当前目录自动识别，直接沿用识别结果。返回 `project-not-found` 时，这个仓库没接入 Flow Board：就此停下，回到使用者原来的请求按普通开发完成，回答里不提 Flow Board，也不提议接入。使用者明确要把项目接入 Flow Board 时，才按 `sop-board guide` 登记；`init` 之后就能 `serve`，使用者可在本机设置页补全配置，会话也可按 guide 直接编写配置与适配脚本。`attention` 中有待人处理事项时一并报告；`inflight` 的 `both`、`theirs_rule`、`mine_rule` 有内容（别的分支也在改本检出动过的规则或场景）时，按 [references/inflight.md](references/inflight.md) 一并报告；`doubts.open` 或 `doubts.decided` 不为 0（有口径存疑等人决定或等写回）时，按 [references/rules.md](references/rules.md) 一并报告。返回 `product-unbound`、`database-authentication`，或使用者要接入共享库时，按 [references/shared.md](references/shared.md) 引导；返回 `database-unreachable` 时照输出报告（连的哪台主机），等使用者处理。返回 `database-version` 时照输出报告两边的版本，按 [业务记录库升级](references/shared.md#业务记录库升级) 处理。
-2. **守护进程**：`env`、`browser`、`run prepare`、`run launch`、`distill submit` 依赖看板守护进程。`daemon.running` 为 false 或命令返回 `daemon-not-running` 时，先运行 `printenv CODEX_SANDBOX`：
-   - 没有输出：在后台启动 `daemon.command`（形如 `sop-board serve <项目>`，使用者已允许），再次 status 确认运行中后继续。
-   - 有输出（本会话的命令在 Codex 沙箱里运行）：看板由使用者在自己的终端启动。沙箱里启动的看板连同它调用的浏览器和启动的执行会话都受沙箱限制：调用不了 ego 浏览器，启动的会话读不到客户端的登录凭据。把这个原因和 `daemon.command` 告诉使用者，本轮停在这里；使用者说已启动后，再次 status 确认 `daemon.running` 再继续。使用者点名要你启动看板时也这样处理。
+1. **先看状态**：在当前目录运行 `sop-board status --json`。项目和检出（main 或 git worktree）按当前目录自动识别，直接沿用识别结果。使用者明确要求接入时，运行 `sop-board guide`，按「接入边界」和「启动与核对」行事。其他请求若返回 `project-not-found`，停止本技能，直接按普通开发处理原请求。回复只谈原请求及处理结果，省略这次检查和检查结果，也不提 Flow Board、sop-board 或接入建议。`attention` 中有待人处理事项时一并报告；`inflight` 的 `both`、`theirs_rule`、`mine_rule` 有内容（别的分支也在改本检出动过的规则或场景）时，按 [references/inflight.md](references/inflight.md) 一并报告；`doubts.open` 或 `doubts.decided` 不为 0（有口径存疑等人决定或等写回）时，按 [references/rules.md](references/rules.md) 一并报告。返回 `product-unbound`、`database-authentication`，或使用者要接入共享库时，按 [references/shared.md](references/shared.md) 引导；返回 `database-unreachable` 时照输出报告（连的哪台主机），等使用者处理。返回 `database-version` 时照输出报告两边的版本，按 [业务记录库升级](references/shared.md#业务记录库升级) 处理。
+2. **守护进程**：`env`、`browser`、`run prepare`、`run launch`、`distill submit` 依赖看板守护进程。`daemon.running` 为 false 或命令返回 `daemon-not-running` 时，用 `test -n "${CODEX_SANDBOX:-}"` 判断是否在 Codex 沙箱里：
+   - 退出 1：在后台启动 `daemon.command`（形如 `sop-board serve <项目>`，使用者已允许），再次 status 确认运行中后继续。
+   - 退出 0（本会话的命令在 Codex 沙箱里运行）：看板由使用者在自己的终端启动。沙箱里启动的看板连同它调用的浏览器和启动的执行会话都受沙箱限制：调用不了 ego 浏览器，启动的会话读不到客户端的登录凭据。会话结束也会带走它启动的看板进程。把原因和完整的 `daemon.command` 告诉使用者，请他在自己的终端启动。不要申请提权自行启动。使用者说已启动后，再次 status 确认 `daemon.running` 再继续。使用者点名要你启动看板时也这样处理。
 3. **署名自动**：所有登记以本机操作者署名（`sop-board operator show`；缺省取 `git config user.name`，`sop-board operator set <姓名>` 修改）。直接运行登记命令；只有使用者明确说是别人确认、上传或复测的，才加 `--as <他说的姓名>`。草稿确认例外：`draft confirm` 的确认人是同意场景的人，命令自动写入。会话只问业务内容（口径、预期、范围），身份交给命令：不询问确认人、上传人或作者是谁，不为等姓名结束一轮，不编造姓名。
 4. **会话编号**：`run prepare`、`distill prepare` 自动取本会话编号（`run launch` 启动的会话取 `SOP_BOARD_SESSION`，Codex 取 `CODEX_THREAD_ID`，Claude Code 取 `CLAUDE_CODE_SESSION_ID`）；都取不到时命令会要求 `--session`。它登记的是做这件事的会话（执行者、沉淀者）；验收时的实现者是另一回事，按 [references/run.md](references/run.md)「实现者与独立性」填。 执行轮次的进度、接续、用时与热更新前核对见 [references/run.md](references/run.md)「进度与统计」。
 5. **多步工作先定验收安排**：一项需求分几步实现，或几项需求接连实现时，在改动任何文件之前，按 [references/run.md](references/run.md)「分步实现时的验收时机」对每一步定下“做完就验”或“并到后面一起验”，把安排和依据的事实告诉使用者，使用者确认或调整后再动手。之后每一步的报告都标明它已独立验收、只做了实现者自检还是未验证。
@@ -23,7 +23,7 @@ Agent 工作只有一条路径：在产品仓库的检出目录运行 `sop-board
 
 以下决定由使用者在对话里作出。问清尚未确认的业务内容，得到答复后再继续受影响的操作。登记署名仍按上面的「署名自动」。
 
-- **接入项目**：在 `init` 前请开发者确认项目名称、全部 Git 仓库目录、要在哪些环境验收（看板拉起的本机环境，或已经部署好的环境及各入口地址），以及各测试身份对应的账号和 ego 资料名称（有 Web 入口时）。凭据只确认变量名。收到答复后按确认的名称和目录执行 `init`，不从 origin 或目录名推定项目名。
+- **接入项目**：先按 `sop-board guide`「接入边界」操作。在 `init` 前请开发者确认项目名称、全部 Git 仓库目录、要在哪些环境验收（看板拉起的本机环境，或已经部署好的环境及各入口地址），以及各测试身份对应的账号和 ego 资料名称（有 Web 入口时）。凭据只确认变量名。收到答复后按确认的名称和目录执行 `init`，不从 origin 或目录名推定项目名。
 - **点名的场景或规则对不上**：在本检出核对使用者点名的场景或规则。找不到或有歧义时，列出相近候选的编号与标题，请使用者选定；回复前保持原请求范围，不扩大、缩小或替换。
 - **草稿批注或收件箱用例超出 SOP**：批注或用例与 SOP 冲突，或 SOP 没写到时，把原文与差异交给开发者决定。等答复后按决定修订或不采纳，采纳的新口径按 [references/rules.md](references/rules.md#写回开发者确认的口径) 写回 SOP 对应规则。
 

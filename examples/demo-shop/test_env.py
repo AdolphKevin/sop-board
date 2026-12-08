@@ -14,7 +14,8 @@ Ctrl-C 停止。演示仓库本身不改；副本目录每次启动时重建，�
 且标记里记的进程都已退出（实例不在用）。脚本建副本时写这个标记，运行中把进程号写进去。
 
 演示项目的 config.yaml 声明的环境 test 指向这里的地址（APP_URL、WEB_URL 为 http://127.0.0.1:28480）。
-合成账号的密码与本机环境相同：商城从启动它的终端环境里读 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD。
+启动前在终端设置 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD，取值自定，与启动看板时一致。
+商城继承这两个变量。缺少某个变量时商城照常启动，对应账号无法登录。
 """
 import argparse
 import json

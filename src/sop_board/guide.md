@@ -11,6 +11,12 @@ sop-board skills install          # 把 sop-board、regression-distill 链接到
 
 先读 sop-board 技能「每次都适用 → 停下问使用者」的接入项，收到开发者的答复后登记项目。
 
+### 接入边界
+
+- **产品仓库只读**。只查看现有文件与 Git 状态（例如 `git --no-optional-locks status --short`）。不要在产品仓库写任何文件，连试探写入权限的临时文件也不要建。只运行不会往仓库写文件的命令，适配脚本的日志与临时文件放在看板数据目录。
+- **凭据只核对变量名**。用 `sop-board check` 或只检查是否设置的方式（例如 `test -n "${APP_TOKEN:-}"`）核对。不要打印环境变量取值，也不要在回复里引用源码中的凭据取值。
+- **通过命令确认数据位置**。数据根目录由命令按 `--data`、`SOP_BOARD_HOME` 选择。用 `init`、`status`、`check` 的输出确认项目与配置，别直接列出或读取数据根目录（包括 `~/.sop-board`）或其中的其他项目。按本指引把配置和适配写到 `init` 返回的本项目目录。
+
 ```sh
 sop-board init <项目> <仓库目录>... [--data <根目录>]
 ```
@@ -21,7 +27,7 @@ sop-board init <项目> <仓库目录>... [--data <根目录>]
 
 当前会话不能写数据目录时，Codex 用 `--add-dir <数据目录>`，Claude Code 用 `/add-dir <数据目录>`。
 
-登记后即可运行 `sop-board serve <项目>`，在本机工作台点“设置”逐节补全；也可由会话按下文直接编写 config.yaml 与适配脚本。配置尚不完整不妨碍启动看板。
+登记后即可按第 6 节启动看板，在本机工作台点“设置”逐节补全；也可由会话按下文直接编写 config.yaml 与适配脚本。配置尚不完整不妨碍启动看板。
 
 ## 2. 查清实际环境
 
@@ -132,6 +138,8 @@ sop-board note list
 
 ## 6. 启动与核对
 
+Claude Code 会话在后台运行 `sop-board serve <项目>`。Codex 会话在沙箱里时，由开发者在自己的终端启动；会话不要申请提权自行启动，因为会话结束时它启动的看板进程也会退出。向开发者说明原因并给出 `sop-board status --json` 的 `daemon.command` 中完整的启动命令（例如 `sop-board serve demo`）。等开发者回复已启动，再运行 `sop-board status --json` 确认 `daemon.running` 为 true，随后运行 `sop-board check`。
+
 ```sh
 sop-board serve <项目> [--lan]   # 守护进程：网页、按检出的本机环境、浏览器、无头会话
 sop-board stop|restart [项目]    # 停止看板；或换守护进程（ego 任务空间、会话与进行中的运行保留，环境重新拉起）
@@ -173,7 +181,7 @@ docker run -d --name sopboard-pg --restart unless-stopped -p 5432:5432 \
 
 测试、产品、项目经理不执行场景，他们要的是线上代码现在实现的业务规则。做两件事：
 
-1. 问使用者线上代码在场景仓库的哪个分支，写进 `scenarios.online_branch`（或本机设置页“仓库与场景目录”）。`sop-board rule list` 能列出规则即生效；返回 `online-branch-not-found` 时核对分支名与这个仓库能否 fetch。
+1. 接入完成后，问使用者线上代码在场景仓库的哪个分支，写进 `scenarios.online_branch`（或本机设置页“仓库与场景目录”）。`sop-board rule list` 能列出规则即生效；返回 `online-branch-not-found` 时核对分支名与这个仓库能否 fetch。
 2. 在一台常开、内网地址固定的机器上以 `sop-board serve <项目> --lan` 运行看板。看板的“线上口径”页列出 MCP 地址与各客户端的接入命令，把它发给团队成员；他们的 agent 就能查口径、查场景、提出口径存疑。口径存疑由人在这个页面署名决定，写回业务 SOP 的做法见随包技能的 references/rules.md。
 
 ## 交给开发者的产品仓库约定

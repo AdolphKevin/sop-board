@@ -27,10 +27,15 @@ class Checkout:
     def offset(self, project):
         return self.slot * project.adapter.get('port_step', 0)
 
-    def scenarios_dir(self, project):
-        if not project.scenario_repo:
+    def scenarios_dir(self, project, *, readable=False):
+        """取声明的场景目录；只读查询可要求目录当前可读。"""
+        repo = self.paths.get(project.scenario_repo)
+        if repo is None:
             return None
-        return self.paths[project.scenario_repo] / project.scenario_path
+        directory = repo / project.scenario_path
+        if readable and not (os.access(directory, os.R_OK | os.X_OK) and directory.is_dir()):
+            return None
+        return directory
 
     def public(self, *, local):
         result = dict(id=self.id, name=self.name, slot=self.slot, kind=self.kind)
