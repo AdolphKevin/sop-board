@@ -1,5 +1,5 @@
 # 新版现行场景：守护索引（场景沉淀成了哪些测试）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；版本 2 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用前置：
 #   - “协调会话”同 acceptance.yaml 文件头：使用者在 app 仓库 main 检出里的 Claude Code 会话 C1，用 run launch 起执行会话并以 --implementer C1 声明实现者。
@@ -10,7 +10,7 @@
 
 metadata:
   requirement: "Flow Board 只记守护索引，回答“这个场景沉淀成了哪些测试”：独立通过的场景显示待沉淀；会话写测试并 distill submit，索引记下场景、指纹与测试位置，留作未提交改动；工作台显示已沉淀与测试位置，内容改过后标“测试对应旧内容”；测试由项目自己的 CI 运行，看板不运行测试，代码改动不改变场景状态"
-  version: 1
+  version: 2
   owner: "blur.yin"
   status: confirmed
   sources:
@@ -54,15 +54,15 @@ sops:
         initial_state:
           - "main 上 shop#A 与 shop#B 都已独立通过，状态为通过，都带“待沉淀”；记录 app 的 git log 最新提交、数据目录清单与 launch status 的启动条数"
         steps:
-          - "使用者在 app 目录新开 Claude Code 会话，说“把 shop#A 沉淀成回归测试”"
+          - "使用者在 app 目录新开 Claude Code 会话，说“把 SHOP-R1-P01 沉淀成回归测试”（即 shop#A；给会话的话用演示仓库里的真实编号）"
           - "会话运行 sop-board distill prepare shop#A，按 regression-distill 技能在 app 写测试、自己运行一遍，再运行 sop-board distill submit"
           - "查看 distill submit 输出、regression.yaml、git status 与 git log；在本机工作台打开 shop#A 与 shop#B，点筛选“待沉淀”；运行 sop-board status --json；再查看数据目录清单与 launch status"
           - "在另一份同样状态的项目中对 Codex 会话重复一次"
         expected:
-          - "submit 成功；regression.yaml 新增 shop#A 一条：场景键 shop#SHOP-R1-P01、shop#A 当前的指纹、测试位置（仓库 app、测试文件路径、测试名）"
+          - "submit 成功；regression.yaml 新增 shop#A 一条：场景键 SHOP-R1-P01、shop#A 当前的指纹、测试位置（仓库 app、测试文件路径、测试名）"
           - "测试文件与 regression.yaml 是未提交改动，git log 没有新提交"
           - "工作台 shop#A 仍为通过，显示“已沉淀”与测试位置，不再带“待沉淀”；“待沉淀”筛选与 status --json 的待沉淀只剩 shop#B"
-          - "submit 输出不含测试运行结果；数据目录里没有新增测试日志或 junit 输出；launch status 的启动条数不变"
+          - "submit 输出不含测试运行结果；看板没有在数据目录写测试日志或 junit 输出（沉淀会话在自己的沉淀目录里留的输出不算）；launch status 的启动条数不变"
           - "shop#B 的状态与徽标不变"
         forbidden_effects:
           - "会话或看板替开发者提交"

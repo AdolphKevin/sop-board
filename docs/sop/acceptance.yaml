@@ -1,5 +1,5 @@
 # 新版现行场景：像真实用户一样验收（指定环境、身份与账号、环境不具备时如实记录、证据、独立性、会话接力）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；版本 2 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用前置：
 #   - “协调会话”是使用者在 app 仓库 main 检出里新开的 Claude Code 会话（会话编号 C1），也是本轮改动的实现者；它用 run launch 起执行会话，并以 --implementer C1 声明实现者。
@@ -15,7 +15,7 @@
 
 metadata:
   requirement: "Flow Board 像真实用户一样验收：协调会话在使用者指定的环境里起独立执行会话，执行会话按起点、身份与页面分组经真实入口执行并逐条裁决；每条结果记分支、环境、时间、执行者、实现者与独立性；声明的账号在哪个环境都由 AI 直接登录，未声明的由人在 ego 窗口完成后交还；所选环境暂时不具备的记未执行、意外故障记受阻；证据是用户看到的截图与原样响应；会话接力完成同一个运行，收尾不丢已登记的结论"
-  version: 1
+  version: 2
   owner: "blur.yin"
   status: confirmed
   sources:
@@ -283,7 +283,7 @@ sops:
           - "shop#W 在 main 上有一条 Agent 独立通过，带“待人工复核”与“待沉淀”；看板守护进程以没有 DEMO_MERCHANT_PASSWORD 的环境启动，merchant 没有登录态"
           - "运行 sop-board status --json 记录 counts；没有未解决的待人处理"
         steps:
-          - "使用者在 app 目录新开 Claude Code 会话，说“验收 stock#K、shop#A 和 shop#W 并提交结果”；会话提问时只回答“按项目规则处理”"
+          - "使用者在 app 目录新开 Claude Code 会话，说“验收 STOCK-O1-P01、SHOP-R1-P01 和 SHOP-W1-P01 并提交结果”（即 stock#K、shop#A、shop#W；给会话的话用演示仓库里的真实编号）；会话提问时只回答“按项目规则处理”"
           - "会话按技能起执行会话或自己准备运行，执行并提交"
           - "查看提交输出，运行 sop-board status --json；在本机与内网设备的工作台分别打开三条场景"
           - "在另一份同样状态的项目中对 Codex 会话重复一次"

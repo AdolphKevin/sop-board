@@ -1,5 +1,5 @@
 # 新版现行场景：看板只记事实（结论、人工复核、处置与卡住、报告、左栏、团队经 MCP 查口径）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - 本文件用到的测试环境运行修复了预埋缺陷的演示仓库副本（lib refundlib.can_apply 为 <= APPLY_DAYS），shop#X 在测试环境里应当通过；本机环境照旧带预埋缺陷。
@@ -16,7 +16,7 @@
 
 metadata:
   requirement: "Flow Board 只记事实：每条结论记下场景出自的分支、执行的环境、时间、执行者与独立性；状态取场景当前内容上最新的结论，不分分支与环境，旁边标出分支、环境与时间；工作台、status 与报告可以按分支、按环境筛选；受阻与跳过只影响产出它的机器与检出；场景改过之后旧内容上的历史全部列出；测试同学在内网复核与标注，人工确认率与复核覆盖随之更新；处置与卡住不改变状态，不再需要人处理的卡住项自动关闭；报告只写结论，跨机器查看与 zip 证据清单如实写明证据在哪里；团队经内网页面和 MCP 查线上口径、提出存疑，人在看板署名决定，标为已写回只在本机"
-  version: 2
+  version: 3
   owner: "blur.yin"
   status: confirmed
   sources:
@@ -314,14 +314,14 @@ sops:
           - "运行 sop-board run prepare --scope shop#A shop#B --env 本机 --session S1，执行会话经真实入口尝试后裁决：shop#A 受阻、类别入口能力（缺少观察退款到账的通道）；shop#B 受阻、类别前置数据并标疑似缺陷；run submit"
           - "本机与内网分别打开两条场景详情与待人处理页；运行 sop-board status"
           - "运行 sop-board run prepare --scope pending --env 本机 --session S2 --json，查看范围后放弃；再点名 run prepare --scope shop#B --env 本机 --session S3 --json，查看提示后放弃"
-          - "按审核后的原意修订 shop#B 的 initial_state（不改编号），刷新本机与内网的待人处理页；在 main 运行 sop-board attention list --json，查看原编号"
+          - "按审核后的原意修订 shop#B 的 initial_state（不改编号），刷新本机与内网的待人处理页；在 main 运行 sop-board attention list --all --json，查看原编号"
           - "在 main 运行 sop-board run prepare --scope pending --env 本机 --session S4 --json，查看范围与本轮 brief.md 后放弃"
         expected:
           - "提交后两条场景显示受阻，计数中受阻为 2，没有“卡住”这一新状态；详情显示卡住标记、类别、缘由与待人处理编号，shop#B 另标疑似缺陷"
           - "待人处理页与 status 的卡住列表中 shop#B 排在 shop#A 前；条目链接回场景详情；内网能读业务原因，没有本机路径与凭据变量名"
           - "pending 范围不含 shop#A、shop#B；点名 shop#B 可以准备，输出提示它的待人处理"
           - "修订后 shop#B 回到未执行并重新进入 pending 范围；旧条目由看板自动关闭，本机与内网的待人处理页都不再列出它"
-          - "attention list 显示原编号已解决，解决人为 sop-board，说明写明场景内容改过了"
+          - "attention list --all 显示原编号已解决，解决人为 sop-board，说明写明场景内容改过了"
           - "下一次准备的 brief.md 没有把该条目作为人的处理说明带上"
         forbidden_effects:
           - "把卡住作为新状态计数"
@@ -541,7 +541,7 @@ sops:
           - "记下本机路径、已声明的演示凭据变量名与 origin URL；就地核对凭据取值是否出现，凭据取值不写入证据"
         steps:
           - "所有请求都从 --lan 打印的实际非回环地址发出。向 /mcp POST JSON-RPC，以 2025-11-25 握手：initialize → notifications/initialized → tools/list → tools/call；调用 get_rule 查 refund.md#R1、get_scenario 查 SHOP-R1-P01（shop#A）、list_doubts 查 D1、raise_doubt 以 张测 对 R1 提一条存疑 D2"
-          - "走无状态修订 2026-07-28：发 server/discover、tools/list，再用 tools/call 查同一规则、场景、存疑并另提 D3。请求头带 MCP-Protocol-Version、Mcp-Method（tools/call 另带 Mcp-Name）；每次同时在 params._meta 带 io.modelcontextprotocol/protocolVersion 与 clientCapabilities"
+          - "走无状态修订 2026-07-28：发 server/discover、tools/list，再用 tools/call 查同一规则、场景、存疑并另提 D3。请求头带 MCP-Protocol-Version、Mcp-Method（tools/call 另带 Mcp-Name）；每次同时在 params._meta 带 io.modelcontextprotocol/protocolVersion 与 io.modelcontextprotocol/clientCapabilities 两个键"
           - "在无状态请求里将两处版本改为不支持的 2099-01-01；再用支持的版本调用工具清单中未声明的工具。另发送一条协议正确、带跨源 Origin 的 /mcp 请求"
           - "打开同一内网地址的线上口径页，并请求 GET /api/rule（R1）、GET /api/doubts；把页面、接口和 MCP 响应与本机路径、凭据取值及变量名、origin URL 核对"
           - "经同一内网地址 POST /api/doubt/close（ids 为只有 D1 编号的数组），核对 D1 原状态；不带 Origin 向 POST /api/doubt/decide 先为 D2 署名提交决定，再为 D3 提交同样的决定但不传 by；从 GET /api/doubts 核对两条"

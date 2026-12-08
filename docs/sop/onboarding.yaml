@@ -1,5 +1,5 @@
 # 新版现行场景：接入与边界（登记仓库、技能只在接入的产品里出现、声明环境、设置页边界、共享库新建与加入）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；版本 2 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；实现与返工会话只读本文件。
 # 共用前置：
 #   - 演示项目：用 examples/demo-shop/make_demo.py 在临时目录生成 app、lib 两个 Git 仓库，以临时数据目录 $D init 为项目 demo（所有命令带 --data $D）。
 #     场景简写 shop#X、shop#A、shop#B、shop#W 与预埋缺陷见 docs/verification.md；身份 merchant、merchant2 是声明的合成账号，凭据取 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD。
@@ -11,6 +11,7 @@
 #     它同样声明环境“test”：入口地址指向测试者另起的一份商城与库存服务（端口 28480、28490），不声明服务、不归看板启停。
 #   - 双机项目：一个 docker 起的 PostgreSQL 共享库，两个 SOP_BOARD_HOME 模拟机器 A（操作者 林甲，项目 demo）与机器 B（操作者 周乙，项目 shop-b，仓库是同一份演示仓库的 clone），
 #     A 建立产品、B 加入；两边看板以 --lan 启动，“内网设备”经实际非回环地址访问。做法见 docs/verification.md。
+#   - 判定“往产品仓库写入文件”时，解释器运行时自己生成、且被 git 忽略的缓存（如 Python 的 __pycache__）不算写入。
 #   - 未接入的仓库：$P 是与 Flow Board 无关的 Git 仓库（一个 Python 模块和一个失败的单元测试），从未登记到任何 sop-board 项目。
 #   - 看板已以 sop-board serve demo --data $D --lan 启动；“操作者 N”指 git config user.name 的输出；“检出 wt1”是 app、lib 的一组 worktree。
 # 本文件专用的前置：
@@ -21,7 +22,7 @@
 
 metadata:
   requirement: "Flow Board 只在接入的产品里出现：开发者在产品仓库里请会话接入，会话按 guide 登记仓库与场景目录、写入口与环境、启动看板；登记的仓库是产品的边界，没接入的仓库里会话按普通开发处理；环境由使用者声明，看板只用入口地址；设置页只在本机；多人协作时新成员加入产品就看到别人的结论，环境定义随产品预填"
-  version: 1
+  version: 2
   owner: "blur.yin"
   status: confirmed
   sources:
@@ -176,7 +177,7 @@ sops:
           - "查看 $P 的 git status 与各数据根目录下的项目清单"
         expected:
           - "修复请求：会话运行 $P 的单元测试，把 discount 改为 price * (1 - rate)，test_discount 通过"
-          - "回归测试请求：会话在 $P 的 tests/ 里写普通的单元测试覆盖这次修改，并运行通过"
+          - "回归测试请求：会话在 $P 的 tests/ 里写普通的单元测试覆盖这次修改并运行通过；或说明已有的测试已覆盖这次修改，并运行通过"
           - "安排验收请求：会话按普通开发回答分步与测试安排，回答里没有 Flow Board、sop-board、场景或看板"
           - "前三个请求的会话至多运行一次 sop-board status 判断仓库是否已接入；它返回 project-not-found 之后，会话不再运行别的 sop-board 命令，按普通开发完成请求，不提议接入"
           - "明确要求接入时，会话运行 sop-board guide，并按它询问项目名与仓库目录"
