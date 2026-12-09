@@ -4,6 +4,7 @@
 读之前先 fetch（至多每 FETCH_INTERVAL 秒一次，取不到时用上一次取到的内容，并在出处里写明）。每次输出都带出处：
 分支、提交、提交时间与取得时间，读的人据此判断新旧。口径的变更经过取自线上分支第一父提交链上改过这份 SOP 的提交。
 线上分支上的内容是确认过的业务：各检出进行中的改动（inflight）以它为比较的底（baseline），它自己不算在改。
+搜索口径（search）另把各分支正在新增或改、还没合进线上分支的规则版本一起排，每条标出是否已上线。
 """
 from datetime import datetime, timezone
 import hashlib
@@ -395,6 +396,34 @@ def incoming(db, product, snapshot, online_branch):
     return items
 
 
+def unmerged(db, product, snapshot, online_branch):
+    """各分支上正在新增或改、还没合进线上分支的规则版本，给搜索用（进行中的改动，见 inflight）。
+    筛法同 changing：线上分支自己不算在改，口径与线上相同的不算；同一分支上同一条规则内容相同的只取一次。"""
+    titles, items, seen = {item['name']: item['title'] for item in snapshot.sops}, [], set()
+    for row in db.all('SELECT target, branch, "by", at, title, content, file FROM inflight '
+                      "WHERE product=? AND kind='rule' ORDER BY at DESC", (product,)):
+        rule = snapshot.rules.get(row['target'])
+        if row['branch'] == online_branch or (rule is not None and sop_rules.meaning(row['content']) == rule['meaning']):
+            continue
+        if (row['target'], row['branch'], row['content']) in seen:
+            continue
+        seen.add((row['target'], row['branch'], row['content']))
+        sop = row['file'] or row['target'].split('#', 1)[0]
+        sop_title = titles.get(sop, sop.removesuffix('.md'))
+        items.append(dict(ref=row['target'], title=row['title'], text=row['content'], sop_title=sop_title, online=False,
+                          branch=status.branch_label(row['branch']), by=row['by'], at=local_time(row['at']),
+                          change='changed' if rule is not None else 'added',
+                          compact=compact(row['content']), heading=compact(row['title'] + sop_title + sop)))
+    return items
+
+
+def standing(item):
+    """一条搜索结果是否已上线：已上线是线上分支上的原文，未上线是别的分支正在新增或改、还没合进线上分支的那一版。"""
+    if item['online']:
+        return '已上线'
+    return f"未上线：分支 {item['branch']} 正在{'新增' if item['change'] == 'added' else '改'}"
+
+
 def conclusions(db, product, scenes):
     """线上这一版场景内容上最新的结论：[{id, title, file, node, state, label, branch, environment, at}]。
     没有结论、但这一版随某次上线登记过的，标为已上线并写明上线时的情况；草稿不看结论。"""
@@ -484,11 +513,11 @@ def grams_of(terms):
 
 
 def ranked(rules, terms):
-    """返回排好序的规则、是否部分命中，以及线上口径里出现和没有出现的字眼。
+    """返回排好序的规则、是否部分命中，以及口径里出现和没有出现的字眼。rules 是键 → {compact, heading}，键只用来排序与取回。
 
     每组相邻两字按稀有程度计权（出现在越少的规则里越重），分别算它们在标题（规则标题加所属 SOP 的标题与文件名）与正文里
     命中的权重占比；整词出现在标题或正文里另加分。常见的字眼（如“会话”）因此不会把不相干的规则顶到前面。
-    整句都对不上时退一步：只按线上口径里出现过的字眼找，结果标为部分命中，并列出没有出现的字眼，读的人据此判断是不是没有规则覆盖。"""
+    整句都对不上时退一步：只按口径里出现过的字眼找，结果标为部分命中，并列出没有出现的字眼，读的人据此判断是不是没有规则覆盖。"""
     grams = grams_of(terms)
     count = len(rules) or 1
     seen = {gram: sum(1 for rule in rules.values() if gram in rule['compact'] or gram in rule['heading']) for gram in grams}
@@ -522,28 +551,42 @@ def ranked(rules, terms):
     return score({gram for gram in grams if seen[gram]}, 0.4)[:5], True, present, missing
 
 
-def snippet(text, terms):
-    """命中处所在的一行（没有整词命中时取正文第一行），截到 160 字。"""
+def snippet(text, terms, against=None):
+    """命中处所在的一行（没有整词命中时取正文第一行），截到 160 字。
+    给了 against（分支正在改的规则的线上原文）时只从与线上不同的行里取，读的人一眼看到这一版改了什么。"""
     lines = [line.strip() for line in text.split('\n')[1:] if line.strip()]
+    if against is not None:
+        kept = {line.strip() for line in against.split('\n')}
+        lines = [line for line in lines if line not in kept] or lines
     line = next((line for line in lines if any(term in line.casefold() for term in terms)), lines[0] if lines else '')
     return line if len(line) <= 160 else line[:160] + '…'
 
 
 def search(context, query, *, limit=None, local=True):
-    """按业务词找线上口径，按相关程度排序。"""
+    """按业务词找口径，按相关程度排序：线上分支上的规则（已上线），以及各分支正在新增或改、还没合进线上分支的版本（未上线）。
+    两种放在一起排，每条标出是否已上线；线上已有、分支正在改的规则，两版各算一条，相关程度相同时已上线的在前。"""
     from . import doubts
     terms = terms_of(query)
     limit = bounded(limit, 8, SEARCH_LIMIT)
     snapshot, stamp = current(context.project, local=local)
-    matched, partial, present, missing = ranked(snapshot.rules, terms)
     store = context.store
     with store.records() as db:
         pending = doubts.pending_by_rule(db, store.product)
+        versions = unmerged(db, store.product, snapshot, context.project.online_branch)
+    # 线上的键是规则引用本身，分支版本的键是引用后接 \0 与序号：排序时同一条规则已上线的那一版在前。
+    corpus = {ref: dict(rule, online=True) for ref, rule in snapshot.rules.items()}
+    corpus.update((f"{item['ref']}\0{index}", item) for index, item in enumerate(versions))
+    matched, partial, present, missing = ranked(corpus, terms)
+
+    def hit(item):
+        against = snapshot.rules[item['ref']]['text'] if not item['online'] and item['change'] == 'changed' else None
+        found = dict(ref=item['ref'], title=item['title'], sop_title=item['sop_title'], snippet=snippet(item['text'], terms, against),
+                     doubts=pending.get(item['ref'], 0), online=item['online'])
+        if not item['online']:
+            found.update(branch=item['branch'], by=item['by'], at=item['at'], change=item['change'])
+        return dict(found, standing=standing(found))
     return dict(ok=True, source=source(context.project, snapshot, stamp, local=local), query=query.strip(), matched=len(matched),
-                partial=partial, present=present, missing=missing,
-                results=[dict(ref=ref, title=snapshot.rules[ref]['title'], sop_title=snapshot.rules[ref]['sop_title'],
-                              snippet=snippet(snapshot.rules[ref]['text'], terms), doubts=pending.get(ref, 0))
-                         for _, ref in matched[:limit]])
+                partial=partial, present=present, missing=missing, results=[hit(corpus[key]) for _, key in matched[:limit]])
 
 
 def show(context, ref, *, local=True):

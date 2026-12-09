@@ -326,7 +326,7 @@ sops:
     actor: 测试同学
     entry: "sop-board rule list、rule show、rule search；看板设置页与线上口径页"
     must:
-      - "按声明的线上分支读取规则，给出处、变更经过和引用它的线上场景结论；可按业务词查找"
+      - "按声明的线上分支读取规则，给出处、变更经过和引用它的线上场景结论；可按业务词查找，别的分支正在改的口径一并列出，逐条标明是否已上线"
       - "可主动重新读取；远端取不到时标明情况并使用上次取得的内容"
       - "缺少可读的线上分支时写明原因，口径存疑仍可查看和提出"
     scenarios:
@@ -348,14 +348,15 @@ sops:
           - "在 wt1 运行 sop-board rule show 'refund.md#R1' --json，在线上口径页打开 R1 查看它的验证场景；用 scenario show shop#A 对照 wt1 当前内容的状态"
         expected:
           - "保存后无需重启，命令目录与页面列出 C1 的 R2 标题，详情的线上原文为 C1 的实付金额与每单只退一次；出处为分支 main、提交 C1、C1 提交时间与取得时间"
-          - "“退款金额”命中 R2；搜索结果按相关程度列出，标题与正文都直接讨论退款金额的 R2 优先。整句查不到时仍命中 R2，标明只命中的字眼，并指出“海外仓调拨”未命中"
+          - "“退款金额”命中 R2；搜索结果按相关程度列出，标题与正文都直接讨论退款金额的 R2 优先。C1 的 R2 标为已上线；wt1 改出的 R2 另列一条，标为未上线，写明 wt1 所在的分支，摘要取自改出的“退款金额固定为 1 元”。整句查不到时仍命中 R2，标明只命中的字眼，并指出“海外仓调拨”未命中"
           - "R1 列出线上版 shop#A，状态为通过，结论出处对应较晚的 T2 与环境 test；wt1 的新版 shop#A 显示未执行"
         forbidden_effects:
-          - "把 wt1 改出的标题或原文当成线上口径"
+          - "把 wt1 改出的标题或原文当成线上口径，或在搜索结果里标为已上线"
           - "把 wt1 的新版场景状态或 T1 的旧结论当作线上版 shop#A 的当前结论"
           - "查询改变当前分支或工作区文件"
         refs:
           - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
+          - ".tw/decisions/2026-12-09-search-lists-unreleased-rules.md"
           - ".tw/rules/online-rules-from-online-branch.md"
           - "docs/reference.md#线上口径与口径存疑"
           - "docs/reference.md#13. 设置接口"

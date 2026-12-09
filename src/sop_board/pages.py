@@ -561,12 +561,15 @@ def rules(project, *, catalog, results, query, detail, problem, doubts, counts, 
                 if results['results']:
                     head = (f'没有整体相关的口径，下面 {len(results["results"])} 条只命中了部分字眼' if results['partial']
                             else f'找到 {results["matched"]} 条相关口径，按相关程度列出前 {len(results["results"])} 条')
+                    head += '。已上线是线上分支上的原文，未上线是别的分支正在新增或改、还没合进线上分支的那一版'
                 else:
-                    head = '没有找到相关的线上口径：换成更短的业务词再找；仍然找不到，很可能没有规则覆盖这个业务点'
-                present = f'<p class="muted small">线上口径里出现的字眼：{escape("、".join(results["present"]))}</p>' if results['partial'] and results['present'] else ''
-                missing = f'<p class="muted small">线上口径里没有出现的字眼：{escape("、".join(results["missing"]))}</p>' if results['missing'] else ''
+                    head = '没有找到相关的口径，线上和别的分支上正在改的都没有：换成更短的业务词再找；仍然找不到，很可能没有规则覆盖这个业务点'
+                present = f'<p class="muted small">口径里出现的字眼：{escape("、".join(results["present"]))}</p>' if results['partial'] and results['present'] else ''
+                missing = f'<p class="muted small">口径里没有出现的字眼（线上和别的分支上都没有）：{escape("、".join(results["missing"]))}</p>' if results['missing'] else ''
                 rows = ''.join(
-                    f'<li>{rule_link(project, item["ref"], item["title"])} <span class="muted small">{escape(item["sop_title"])}</span>'
+                    f'<li><span class="pill {"shipped" if item["online"] else "draft"}">{escape(item["standing"])}</span> '
+                    + f'{rule_link(project, item["ref"], item["title"])} <span class="muted small">{escape(item["sop_title"])}'
+                    + ('' if item['online'] else f' · {escape(item["by"] or "未署名")}，{escape(item["at"])}') + '</span>'
                     + (f' <span class="pill warn">存疑 {item["doubts"]}</span>' if item['doubts'] else '')
                     + f'<p class="muted small">{escape(item["snippet"])}</p></li>' for item in results['results'])
                 listing = f'<p>{head}　<a href="{home}">看目录</a></p>{present}{missing}<ul class="plain">{rows}</ul>'

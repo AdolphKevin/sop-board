@@ -1498,7 +1498,7 @@ def parser():
         return p
     p = rule_action('list', '线上口径的目录：各份 SOP 的规则引用与标题')
     p.add_argument('--sop', metavar='文件', help='只列这份 SOP（文件名，可不带 .md）')
-    p = rule_action('search', '按业务词找线上口径，按相关程度排序')
+    p = rule_action('search', '按业务词找口径，按相关程度排序；线上的与别的分支正在新增或改的一起列，每条标出是否已上线')
     p.add_argument('words', nargs='+', metavar='业务词')
     p.add_argument('--limit', type=int, default=None, help='最多列出几条（缺省 8，最多 20）')
     p = rule_action('show', '一条口径：线上原文与出处、变更经过、别的分支正在改成什么、验证它的场景与结论、还没写回的存疑')

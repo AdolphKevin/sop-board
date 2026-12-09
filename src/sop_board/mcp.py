@@ -20,9 +20,11 @@ CACHE_MS = 300_000   # 2026-07-28：工具清单与 server/discover 的结果可
 PARSE, INVALID_REQUEST, NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
 HEADER_MISMATCH, UNSUPPORTED_VERSION = -32020, -32022
 
-INSTRUCTIONS = '''Flow Board 给出这个产品的线上口径：线上代码所实现的业务规则（线上分支上的业务 SOP），以及验证这些规则的场景与结论。
+INSTRUCTIONS = '''Flow Board 给出这个产品的线上口径：线上代码所实现的业务规则（线上分支上的业务 SOP），以及验证这些规则的场景与结论；也给出别的分支正在新增或改、还没上线的口径。
 
 查口径：search_rules 用简短的业务词找（多个词用空格分开），get_rule 取一条规则的线上原文、变更经过、别的分支正在改成什么、验证它的场景与还没写回的口径存疑；list_rules 看目录。转述口径时带上规则引用和出处里的分支、提交时间。
+
+search_rules 的每条结果都标出是否已上线：已上线是线上分支上的原文；未上线是某个分支正在新增或改、还没合进线上分支的版本，转述时说明是哪个分支、还没上线。核对线上产品的行为以已上线的原文为准；测的是还没上线的功能（例如测试环境上某个分支的版本）时，对照那个分支那一版。
 
 核对疑似缺陷时，先找到相关口径，再按三种情况处理：
 - 产品行为违反线上原文：是缺陷，报缺陷时写上规则引用。
@@ -103,21 +105,24 @@ def search_rules(context, arguments):
     result = online.search(context, arguments.get('query'), limit=arguments.get('limit'), local=False)
     lines = [source_line(result['source'])]
     if not result['results']:
-        lines.append(f"没有找到与“{result['query']}”相关的线上口径。换成更短的业务词再找一次；仍然找不到，说明很可能没有规则覆盖这个业务点。")
+        lines.append(f"没有找到与“{result['query']}”相关的口径，线上和别的分支上正在改的都没有。"
+                     '换成更短的业务词再找一次；仍然找不到，说明很可能没有规则覆盖这个业务点。')
     else:
         head = f"找到 {result['matched']} 条相关口径，按相关程度列出前 {len(result['results'])} 条："
         if result['partial']:
             head = f"没有整体相关的口径，下面 {len(result['results'])} 条只命中了查询里的部分字眼，很可能不相关："
-        lines.append(head)
+        lines += [head, '（已上线：线上分支上的原文；未上线：别的分支正在新增或改、还没合进线上分支的那一版，写明分支、改的人与时间）']
         for index, item in enumerate(result['results'], 1):
-            lines.append(f"{index}. `{item['ref']}` {item['title']} —— {item['sop_title']}" + (f"  [存疑 {item['doubts']} 条未写回]" if item['doubts'] else ''))
+            who = f"，{item['by'] or '未署名'}，{item['at']}" if not item['online'] else ''
+            lines.append(f"{index}. [{item['standing']}{who}] `{item['ref']}` {item['title']} —— {item['sop_title']}"
+                         + (f"  [存疑 {item['doubts']} 条未写回]" if item['doubts'] else ''))
             if item['snippet']:
                 lines.append('   ' + item['snippet'])
-        lines.append('用 get_rule 取全文再下结论；列出的都不相关时，说明很可能没有规则覆盖这个业务点。')
+        lines.append('用 get_rule 取全文再下结论（未上线的版本在“别的分支正在改”里）；列出的都不相关时，说明很可能没有规则覆盖这个业务点。')
     if result['partial'] and result['present']:
-        lines.append('线上口径里出现的字眼：' + '、'.join(result['present']))
+        lines.append('口径里出现的字眼：' + '、'.join(result['present']))
     if result['missing']:
-        lines.append('线上口径里没有出现的字眼：' + '、'.join(result['missing']))
+        lines.append('口径里没有出现的字眼（线上和别的分支上都没有）：' + '、'.join(result['missing']))
     return text_of(lines)
 
 
@@ -212,8 +217,9 @@ def text_property(description, **extra):
 
 
 TOOLS = (
-    dict(name='search_rules', title='搜索线上口径', handler=search_rules, read_only=True,
-         description='按业务词找线上的业务规则，按相关程度排序，给出规则引用、标题与命中处的一行。'
+    dict(name='search_rules', title='搜索口径', handler=search_rules, read_only=True,
+         description='按业务词找业务规则，按相关程度排序，给出规则引用、标题、命中处的一行，并标出是否已上线：'
+                     '线上分支上的原文是已上线，别的分支正在新增或改、还没合进线上分支的版本是未上线（写明分支与改的人）。'
                      '核对一个现象是不是缺陷、整理新需求要对照已有口径时先用它。查询写简短的业务词，多个词用空格分开（如“额度 锁定”）。',
          properties=dict(query=text_property('要找的业务词'), limit=dict(type='integer', description='最多列出几条，缺省 8，最多 20', minimum=1, maximum=20)),
          required=['query']),
