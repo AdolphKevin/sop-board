@@ -604,12 +604,12 @@ def rules(project, *, catalog, results, query, detail, problem, doubts, counts, 
   <details{' open' if not doubts else ''}><summary>提出口径存疑</summary>{doubt_form()}</details></div>""")
         if addresses:
             listed = '、'.join(f'<span class="mono">{escape(address)}</span>' for address in addresses)
-            connect = (f'把 MCP 服务地址 {listed} 加到自己的 agent 客户端，agent 就能查线上口径、提出口径存疑：</p>'
+            connect = (f'把 MCP 服务地址 {listed} 加到自己的 agent 客户端，agent 就能查线上口径、提出口径存疑，并转达人在对话里明确说出的决定：</p>'
                        f'<ul class="plain small"><li>Claude Code：<span class="mono">claude mcp add --transport http flow-board {escape(addresses[0])}</span></li>'
                        f'<li>Codex：<span class="mono">codex mcp add flow-board --url {escape(addresses[0])}</span></li></ul><p class="muted small">'
-                       '口径存疑只由人决定：agent 可以查、可以提，不能决定。')
+                       '口径存疑只由人决定：agent 只转达人明确说出的决定，署名写做决定的人，不能替人决定。')
         else:
-            connect = '看板带 --lan 启动后，团队成员的 agent 可以经 MCP 查线上口径、提出口径存疑。' if not lan else ''
+            connect = '看板带 --lan 启动后，团队成员的 agent 可以经 MCP 查线上口径、提出口径存疑、转达人的决定。' if not lan else ''
         if connect:
             blocks.append(f'<div class="card"><h2>给团队成员的 agent 接入</h2><p class="muted">{connect}</p></div>')
     body = f'<section class="page">{page_head("线上口径", lead)}{"".join(blocks)}</section>'

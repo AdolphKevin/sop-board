@@ -2,11 +2,12 @@
 
 看板的 /mcp 路径，内网级：与内网页面同一个端口、同一套遮蔽。只提供工具，无状态：一次 POST 一条 JSON-RPC 消息，回一个 JSON 响应，
 不发事件流、不维持会话。两种协议修订都支持：2026-07-28（每个请求在 _meta 与请求头里带协议版本）与握手式的 2025-11-25 及更早（先 initialize）。
-agent 能查口径与场景、能提出口径存疑；决定存疑不在这里，只由人在看板页面上做。
+agent 能查口径与场景、提出口径存疑。存疑只由人决定，record_decision 只转达人在对话里明确说出的决定，署名写做决定的人。
+决定由开发者的会话写回业务 SOP 后关闭，MCP 不提供写回或关闭工具。
 """
 import base64
 import json
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from . import doubts, online
 from .errors import APIError
@@ -33,7 +34,8 @@ search_rules 的每条结果都标出是否已上线：已上线是线上分支�
 
 整理新需求时，把需求逐条对照相关口径，标出沿用、修改（写明规则引用与改成什么）、新增；与“别的分支正在改”的内容相撞时一并标出。
 
-口径存疑只由人决定，这里没有决定的工具。一条口径带“待决定”的存疑时，在人决定之前不按自己的理解实现或下结论；带“已决定，待写回”的存疑时，以决定为准。'''
+口径存疑只由人决定。只有人在对话里明确说出了决定，才用 record_decision 转达，by 写做决定的人。决定由开发者的会话写回业务 SOP 后关闭，MCP 不提供写回或关闭工具。
+一条口径带“待决定”的存疑时，在人决定之前不按自己的理解实现或下结论；带“已决定，待写回”的存疑时，以决定为准。'''
 
 
 def text_of(lines):
@@ -193,27 +195,51 @@ def get_scenario(context, arguments):
     return text_of(lines)
 
 
-def list_doubts(context, arguments):
+def doubt_url(app, number):
+    base = app.addresses[0] if app.lan and app.addresses else f'http://127.0.0.1:{app.port}'
+    return f'{base}/p/{quote(app.project.name)}/rules#doubt-{number}'
+
+
+def list_doubts(context, arguments, app):
     state = arguments.get('state') or 'pending'
     result = doubts.listing(context, state=None if state == 'all' else state, rule=arguments.get('rule') or None)
     counts = result['counts']
     lines = [f"口径存疑：待决定 {counts['open']} 条，已决定待写回 {counts['decided']} 条，已写回 {counts['closed']} 条。"]
     for item in result['doubts']:
+        item['url'] = doubt_url(app, item['id'])
         lines += doubt_lines(item)
     if not result['doubts']:
         lines.append('没有符合条件的存疑。')
-    return text_of(lines)
+    return text_of(lines), dict(doubts=result['doubts'], counts=counts)
 
 
-def raise_doubt(context, arguments):
+def raise_doubt(context, arguments, app):
     result = doubts.raise_doubt(context, title=arguments.get('title'), text=arguments.get('text'), by=arguments.get('by'),
                                 via='mcp', rule=arguments.get('rule'))
-    return (f"已提出口径存疑 #{result['doubt']}（{result['label']}）" + (f"，挂在 {result['rule']} 上" if result['rule'] else '，没有规则覆盖')
-            + '。由人在看板的“线上口径”页决定；决定之前不要按自己的理解实现这条口径或下结论。用 list_doubts 查看决定。')
+    text = (f"已提出口径存疑 #{result['doubt']}（{result['label']}）" + (f"，挂在 {result['rule']} 上" if result['rule'] else '，没有规则覆盖')
+            + '。等人决定后可用 list_doubts 查看决定。决定之前不要按自己的理解实现这条口径或下结论。')
+    return text, dict(doubt=result['doubt'], state=result['state'], rule=result['rule'], url=doubt_url(app, result['doubt']))
+
+
+def record_decision(context, arguments, _app):
+    result = doubts.decide(context.store, arguments['doubt'], arguments['text'], by=arguments['by'])
+    text = f"已记录{result['decided_by']}对口径存疑 #{result['doubt']} 的决定。待开发者的会话写回业务 SOP 后关闭。"
+    return text, dict(doubt=result['doubt'], state=result['state'], decided_by=result['decided_by'])
 
 
 def text_property(description, **extra):
     return dict(type='string', description=description, **extra)
+
+
+def object_schema(properties, *, optional=None):
+    return dict(type='object', properties={**properties, **(optional or {})}, required=list(properties))
+
+
+STRING = dict(type='string')
+NULLABLE_STRING = dict(type=['string', 'null'])
+INTEGER = dict(type='integer')
+DOUBT_ITEM = object_schema(dict(id=INTEGER, title=STRING, text=STRING, state=dict(type='string', enum=list(doubts.STATES)),
+                                rule=NULLABLE_STRING, raised_by=STRING, decision=NULLABLE_STRING, decided_by=NULLABLE_STRING, url=STRING))
 
 
 TOOLS = (
@@ -247,7 +273,8 @@ TOOLS = (
          properties=dict(state=text_property('pending（缺省：待决定与已决定待写回）、open（待决定）、decided（已决定待写回）、closed（已写回）或 all',
                                              enum=['pending', 'open', 'decided', 'closed', 'all']),
                          rule=text_property('只列挂在这条规则上的（规则引用）')),
-         required=[]),
+         required=[], outputSchema=object_schema(dict(doubts=dict(type='array', items=DOUBT_ITEM)),
+                                                  optional=dict(counts=object_schema(dict.fromkeys(doubts.STATES, INTEGER))))),
     dict(name='raise_doubt', title='提出口径存疑', handler=raise_doubt, read_only=False,
          description='口径没写到某个情况、写得有歧义、与看到的产品行为对不上而拿不准谁对，或使用者认为口径应当调整时，提出一条口径存疑，交给人决定。'
                      '提出之前先用 search_rules 和 get_rule 确认没有现成的答案，也没有同样的存疑。',
@@ -255,16 +282,29 @@ TOOLS = (
                          text=text_property('看到的现象、原来的预期，以及为什么与口径对不上或口径没写到'),
                          by=text_property('提出人的姓名：你所代表的那个人'),
                          rule=text_property('存疑的规则引用（<SOP 文件>.md#R<n>）；没有规则覆盖这个业务点时不给')),
-         required=['title', 'text', 'by']),
+         required=['title', 'text', 'by'],
+         outputSchema=object_schema(dict(doubt=INTEGER, state=dict(type='string', enum=['open']), url=STRING), optional=dict(rule=NULLABLE_STRING))),
+    dict(name='record_decision', title='转达口径存疑的决定', handler=record_decision, read_only=False,
+         description='只转达人在对话里明确说出的决定。by 写做决定的人，不能写 agent 自己。决定由开发者的会话写回业务 SOP 后关闭，这里不关闭。',
+         properties=dict(doubt=dict(type='integer', description='口径存疑的编号', minimum=1, maximum=2**63 - 1),
+                         text=text_property('决定原文，最长 4000 字', maxLength=4000),
+                         by=text_property('在对话里明确做出决定的人的姓名')),
+         required=['doubt', 'text', 'by'],
+         outputSchema=object_schema(dict(doubt=INTEGER, state=dict(type='string', enum=['decided'])), optional=dict(decided_by=STRING))),
 )
 BY_NAME = {tool['name']: tool for tool in TOOLS}
 
 
 def definitions():
-    return [dict(name=tool['name'], title=tool['title'], description=tool['description'],
-                 inputSchema=dict(type='object', properties=tool['properties'], required=tool['required'], additionalProperties=False),
-                 annotations=dict(readOnlyHint=tool['read_only'], destructiveHint=False, openWorldHint=False))
-            for tool in TOOLS]
+    result = []
+    for tool in TOOLS:
+        definition = dict(name=tool['name'], title=tool['title'], description=tool['description'],
+                          inputSchema=dict(type='object', properties=tool['properties'], required=tool['required'], additionalProperties=False),
+                          annotations=dict(readOnlyHint=tool['read_only'], destructiveHint=False, openWorldHint=False))
+        if 'outputSchema' in tool:
+            definition['outputSchema'] = tool['outputSchema']
+        result.append(definition)
+    return result
 
 
 def server_info(app):
@@ -331,8 +371,14 @@ def call_tool(app, params):
         problems = invalid(tool, arguments)
         if problems:
             raise APIError(422, 'invalid-arguments', problems)
-        text = tool['handler'](context_for(app, None), arguments)
-        return dict(content=[dict(type='text', text=text)], isError=False)
+        context = context_for(app, None)
+        result = dict(isError=False)
+        if 'outputSchema' in tool:
+            text, result['structuredContent'] = tool['handler'](context, arguments, app)
+        else:
+            text = tool['handler'](context, arguments)
+        result['content'] = [dict(type='text', text=text)]
+        return result
     except APIError as error:
         # 业务上的拒绝（规则不存在、还没声明线上分支、参数不合格）是工具的执行结果，让模型看到原因后自己改正。
         problems = getattr(error, 'lan_problems', error.problems)

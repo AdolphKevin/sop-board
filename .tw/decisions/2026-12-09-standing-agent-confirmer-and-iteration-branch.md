@@ -1,7 +1,7 @@
 ---
 title: "常驻 Agent 在 Flow Board 之外、经 Slack 与人对话；口径确认人是告知口径的人，一个分支装一个迭代"
 scope: ["self:src/sop_board/doubts.py", "self:src/sop_board/mcp.py", "self:src/sop_board/authoring.py", "self:src/sop_board/inflight.py", "self:src/sop_board/prompts/author-sop.md", "self:src/sop_board/skills/sop-board/references/rules.md", "self:src/sop_board/skills/sop-board/references/author-sop.md"]
-source: ["使用者决定（2026-12-09：常驻 Agent 先放使用者本机，有必要再换独立的电脑，接入 Slack，线下裁定与对它判断的纠正都在 Slack 里回复；交付人取 Notion 需求的“交付Owner”；产品主动告知常驻 Agent 有新需求时开始澄清（同日改写，原先是产品创建 Notion 需求时），给需求建了代码分支就算开始开发；口径确认人按把口径告知常驻 Agent 的人算；一个分支装一个迭代；未决定的推断可以先照着实现；口径确认人得有人；产品在 Slack 里回答存疑；产品不在原型批注和 PRD 里带规则编号，“文档落后于口径”的清单由口径确认人清理）"]
+source: ["使用者决定（2026-12-09：常驻 Agent 先放使用者本机，有必要再换独立的电脑，接入 Slack，线下裁定与对它判断的纠正都在 Slack 里回复；交付人取 Notion 需求的“交付Owner”；产品主动告知常驻 Agent 有新需求时开始澄清（同日改写，原先是产品创建 Notion 需求时），给需求建了代码分支就算开始开发；口径确认人按把口径告知常驻 Agent 的人算；一个分支装一个迭代；未决定的推断可以先照着实现；口径确认人得有人；产品在 Slack 里回答存疑；产品不在原型批注和 PRD 里带规则编号，“文档落后于口径”的清单由口径确认人清理）", "使用者决定（2026-12-11）：常驻 Agent 经 MCP 转达人的决定"]
 status: "accepted"
 tags: ["常驻 Agent", "中心化 Agent", "Slack", "口径确认人", "交付Owner", "交付人", "迭代分支", "开始开发", "Notion", "分支字段", "口径存疑", "决定卡片", "确认状态", "推断", "待确认", "规则编号", "原型批注", "PRD", "Claude Tag", "Socket Mode"]
 related: ["decisions/2026-12-09-clarify-before-development-and-assign-with-rules.md", "decisions/2026-12-09-standing-agent-app-embeds-codex-sdk.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "rules/rule-doubts-decided-by-people.md", "rules/inflight-changes-across-checkouts.md", "rules/online-rules-from-online-branch.md"]
@@ -46,12 +46,16 @@ cw2 团队的现状（使用者 2026-12-09）：任务按需求交付人全权�
 
 - 现行规则在实现前不变：rules/rule-doubts-decided-by-people.md 仍要求遇到待决定的存疑先取得人的决定，整理 SOP 的提示词仍要求去掉“待确认”并在对话里问操作者。
 - 实现时 Flow Board 要改：规则的确认状态；整理时的缺口改走口径存疑；“先取得决定”改为可以照推断先做并标明；挂在需求上的澄清记录；每个需求一页的进展。前三项会改写上面那条规则与提示词。
-- 不变：决定仍只由人署名。人在 Slack 里的回答由常驻 Agent 的会话用 `doubt decide` 转达，署名写回答的人，现行规则已经允许；MCP 入口仍不提供决定、关闭与写回的工具。
+- 使用者决定（2026-12-11）让常驻 Agent 只经规则源的 MCP 查存疑、提出存疑和转达决定。人在 Slack 对话里明确做出决定后，常驻 Agent 用 `record_decision` 转达，`by` 写做决定的人。写回业务 SOP 和关闭存疑由开发者的会话完成。
 - Flow Board 之外要准备：Slack 应用（令牌只写变量名，存放位置实现时按安全边界定）；Notion 需求库加“分支”字段，可由常驻 Agent 在迭代分支创建时按 Sprint 填。
 - 常驻 Agent 在使用者本机时，这台机器关机或离线，澄清、建单和通知都停。
 
 ## 放弃过的做法
 
+- MCP 只查和提出存疑，人在对话里做的决定只能经命令转达
+  放弃原因：常驻 Agent 只经 MCP 接入规则源，需要用同一入口把已经明确的决定记在做决定的人名下
+  来源：使用者决定（2026-12-11）
+  关键词：record_decision、转达决定、规则源 MCP
 - 口径确认人取 Notion 需求的创建人（Creator）
   放弃原因：使用者否决（2026-12-09）。确认人按把口径告知常驻 Agent 的人算
   来源：本决策的讨论（2026-12-09）

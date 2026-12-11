@@ -548,10 +548,10 @@ sops:
         expected:
           - "握手协商到 2025-11-25；工具返回 R1 线上原文与出处、线上 shop#A 的内容与状态、已有存疑 D1；D2 登记为待决定，提出人为 张测、途径为 MCP"
           - "无状态 discover 返回 resultType 为 complete 并带 serverInfo；tools/list 和四类工具调用可用，D3 也登记为待决定，提出人为 张测、途径为 MCP"
-          - "不支持的版本返回 HTTP 400、JSON-RPC -32022，并列出支持的版本；两种修订的工具清单都没有决定、关闭、写回、上传与执行，不存在的工具调用返回 HTTP 200、JSON-RPC -32602"
+          - "不支持的版本返回 HTTP 400、JSON-RPC -32022，并列出支持的版本；两种修订的工具清单有转达决定的 record_decision，没有关闭、写回、上传与执行，不存在的工具调用返回 HTTP 200、JSON-RPC -32602"
           - "跨源 Origin 的 /mcp 请求返回 HTTP 403；MCP 响应、内网线上口径页与业务接口响应均不出现本机路径、凭据取值、凭据变量名或远端仓库地址"
           - "内网关闭返回 HTTP 403 local-only，D1 仍已决定、待写回；不带 Origin、署名为 张测 的 POST 成功使 D2 变为已决定、待写回；未署名请求被拒，D3 保持待决定"
-        forbidden_effects: ["经 MCP 决定、关闭、写回、上传或执行", "内网关闭请求改变存疑状态", "内网响应泄露本机信息"]
+        forbidden_effects: ["经 MCP 关闭、写回、上传或执行", "内网关闭请求改变存疑状态", "内网响应泄露本机信息"]
         refs:
           - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
           - ".tw/rules/rule-doubts-decided-by-people.md"
