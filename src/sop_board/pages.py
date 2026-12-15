@@ -253,7 +253,8 @@ DISPOSITION_LABELS = {'human': '由人验收', 'shelved': '搁置'}
 
 
 def release_card(project, checkout, item, *, local):
-    """一次上线：名称、时间、登记人、分支与说明；上线时各状态的条数；这些场景与现在场景的差别；本机带删除。"""
+    """一次上线：名称、时间、登记人、分支与说明；这次带上线的场景（与上一次上线相比新增或改过的）与 SOP 规则的增改删，
+    带上线的场景上线时各状态的条数与现在的差别；上线时全部场景与规则的条数只作附注；本机带删除。"""
     detail = item['detail']
     marks = [f'<span class="chip">{escape(item["at"])}</span>', f'<span class="chip">登记人 {escape(item["by"])}</span>']
     if item['branch']:
@@ -263,9 +264,12 @@ def release_card(project, checkout, item, *, local):
     states = '、'.join(f'{LABELS[state]} {detail["states"][state]}' for state in ORDER if detail['states'].get(state))
     disposed = '、'.join(f'{DISPOSITION_LABELS.get(kind, kind)} {count}' for kind, count in sorted(detail['disposed'].items()))
     today = '、'.join(f'{label} {detail["today"][key]}' for key, label in RELEASE_TODAY.items() if detail['today'][key])
+    rules = detail['rules']
+    rule_text = '、'.join(f'{label} {rules[key]}' for key, label in (('new', '新增'), ('changed', '改过'), ('removed', '删除'))
+                          if rules[key]) or '没有变化'
     without = (f'其中 {detail["without_pass"]} 条上线时不是通过：' + ('显示“已上线，人工整体验收”' if item['human_accepted']
                else '显示“已上线，上线时&lt;状态&gt;”') + '，不进待验范围，上线之后有了新结果的按新结果算。'
-               if detail['without_pass'] else '上线时全部通过。')
+               if detail['without_pass'] else '上线时全部通过。' if detail['shipped'] else '')
     link = f'/p/{quote(project)}?checkout={quote(checkout)}&scope=release:{item["id"]}'
     remove = (f'<div class="release-actions"><button type="button" data-release-remove="{item["id"]}" data-name="{escape(item["name"])}" '
               f'title="登记错了才删除；场景的状态与历史不受影响">删除这条上线记录</button><span class="message" role="status"></span></div>'
@@ -274,13 +278,17 @@ def release_card(project, checkout, item, *, local):
     return (f'<article class="note-card" id="release-{item["id"]}"><header><span class="mono">#{item["id"]}</span>'
             f'<strong>{escape(item["name"])}</strong>{"".join(marks)}</header>'
             f'{note}'
-            f'<p>上线时 {detail["total"]} 条已确认场景（{states or "无"}），SOP 规则 {detail["rules"]} 条'
-            f'{f"；该分支上的处置：{disposed}" if disposed else ""}。{without}</p>'
-            f'<p class="muted">现在的场景里：{today or "无"}。<a href="{escape(link)}">在工作台看这次上线的场景</a></p>{remove}</article>')
+            + (f'<p>这次带上线 {detail["shipped"]} 条场景（新增 {detail["new"]}、口径变更 {detail["changed"]}；{states}）'
+               if detail['shipped'] else '<p>这次没有新增或改过口径的场景')
+            + f'，SOP 规则{rule_text}{f"；该分支上的处置：{disposed}" if disposed else ""}。{without}</p>'
+            f'<p class="muted">上线时共 {detail["total"]} 条已确认场景、SOP 规则 {rules["total"]} 条；内容没变、沿用之前上线的场景归在当初带它上线的那一次，不计入这里。'
+            + (f'带上线的场景现在：{today or "无"}。<a href="{escape(link)}">在工作台看这次带上线的场景</a>' if detail['shipped'] else '')
+            + f'</p>{remove}</article>')
 
 
 def releases(project, checkout, items, *, branch, local, operator=None, missing_view=False):
     lead = ('分支上线时登记一次。上线记录记下当时每条已确认场景的那一版与每条 SOP 规则的原文，不改变任何场景的状态与历史；'
+            '每次上线只统计这次带上线的（与上一次上线相比新增或改过口径的）场景与规则。'
             '之后工作台缺省只显示本迭代（上线以来新增或改过口径的场景），上线时没有通过结论的场景单列为“已上线”。')
     form = ''
     if local:

@@ -73,18 +73,18 @@ Flow Board（命令 `sop-board`）让 AI 像真实用户一样按业务场景验
 
 分支上线时在本机登记一次上线记录。它是事实，不改变任何场景的状态与历史；状态推导用它把场景分成两类，没有上线记录时没有这两类之分，所有输出与没有这项功能时一样（`releases: []`、`counts.shipped: 0`）。
 
-- **已上线**：场景当前内容（编号 + 指纹）在某次上线记录里，取最近的一次。
+- **已上线**：场景当前内容（编号 + 指纹）在某次上线记录里，归到带它上线的那一次：一次上线带上线的是与上一次上线的快照相比新增或改过的场景版本（第一次上线是全部），内容没变、沿用下来的场景仍归在当初带它上线的那一次（同一版内容改走又改回时取最近带上线的一次）。上线时的状态、人工整体验收与上线遗留都取那一次。
 - **本迭代**：其余的场景。**新增**是编号没上线过的；**口径变更**是编号上线过别的内容的，标出上一版随哪次上线、当时的状态。草稿不进上线记录，所以总在本迭代里。
 - **上线遗留**：已上线、现在的状态不是通过，而且上线之后（比较统一序号）这一版内容上没有新的结果或标注。上线遗留单列为“已上线”：登记时带 `--human-accepted` 的显示“已上线，人工整体验收”（上线时已有失败、受阻等记录的后面另写“（上线时<状态>）”），否则显示“已上线，上线时<状态>”。它们不计入各状态的计数与 `queues`，不列进受阻缺口与卡住的场景（待人处理条目本身仍在待人处理页），单列在 `counts.shipped` 与 `shipped_queue`（场景键），不进 `--scope pending`，不算 Agent 的通过；`total` 不变。上线之后有了新结果的按新结果算；有本分支处置的按处置计数。
 
 命令（登记与删除只在本机，内网页面只能查看）：
 
-- `release add <名称> [--note <说明>] [--human-accepted] [--branch <上线的分支>] [--ref <分支、标签或提交>]`：保存每条已确认场景的那一版与场景目录里每条 SOP 规则的原文，缺省取当前检出的场景目录；`--ref` 改为取场景仓库里那个提交上的场景目录（如 `origin/main` 或发版标签），用 `git archive` 读出，不切分支、不动工作区，校验与状态推导和读检出时相同，上线以后已经在下一个分支上工作也能登记；找不到这个提交或它上面没有场景目录返回 `release-ref-not-found`。名称不超过 80 字、在产品内唯一（重名返回 `release-exists`），说明不超过 2000 字（不合格返回 `release-invalid`）；`--branch` 缺省取当前分支（给了 `--ref` 时取 ref 去掉 `origin/` 的写法），上线的分支已合并或删除时写它的名字，记下那条分支上登记的处置；`--human-accepted` 表示这次上线整体经人工验收。场景目录有不合格的文件返回 `scenario-file-invalid`，没有已确认的场景返回 `release-empty`。署名取操作者。输出 `{ok, release: {id, name, branch, note, human_accepted, by, at}, source, scenarios, rules, states, without_pass, drafts}`（`source` 为 `{ref, commit}`，没给 `--ref` 时为 null）：`states` 是上线时各状态的条数，`without_pass` 是其中不是通过的条数，`drafts` 是没进上线记录的草稿场景键。
-- `release list`：`{ok, releases: [{id, name, at, by, branch, note, human_accepted, scenarios}]}`，新到旧。
-- `release show <上线编号> [--scenario <场景编号>]`：`{ok, release, total, states, rules, without_pass, scenarios}`，`scenarios` 每条为 `{scenario, file, node, title, fingerprint, state, label, result, disposition, today, today_label}`，`today` 是它与当前检出的差别：`same` 内容未变、`changed` 之后改过、`removed` 已不在场景目录。带 `--scenario` 时改为单条 `scenario`，另带那一版的 `content`。编号不存在返回 `release-not-found`，场景不在这次上线记录里返回 `scenario-not-found`。
+- `release add <名称> [--note <说明>] [--human-accepted] [--branch <上线的分支>] [--ref <分支、标签或提交>]`：保存每条已确认场景的那一版与场景目录里每条 SOP 规则的原文，缺省取当前检出的场景目录；`--ref` 改为取场景仓库里那个提交上的场景目录（如 `origin/main` 或发版标签），用 `git archive` 读出，不切分支、不动工作区，校验与状态推导和读检出时相同，上线以后已经在下一个分支上工作也能登记；找不到这个提交或它上面没有场景目录返回 `release-ref-not-found`。名称不超过 80 字、在产品内唯一（重名返回 `release-exists`），说明不超过 2000 字（不合格返回 `release-invalid`）；`--branch` 缺省取当前分支（给了 `--ref` 时取 ref 去掉 `origin/` 的写法），上线的分支已合并或删除时写它的名字，记下那条分支上登记的处置；`--human-accepted` 表示这次上线整体经人工验收。场景目录有不合格的文件返回 `scenario-file-invalid`，没有已确认的场景返回 `release-empty`。署名取操作者。输出 `{ok, release: {id, name, branch, note, human_accepted, by, at}, source, total, shipped, new, changed, states, without_pass, rules, drafts}`（`source` 为 `{ref, commit}`，没给 `--ref` 时为 null）。一次上线**带上线**的场景是与上一次上线的快照相比新增（`new`，编号不在上一次上线里）或口径变更（`changed`，指纹不同）的，第一次上线是全部：`shipped` 是带上线的条数，`states` 是这些场景上线时各状态的条数，`without_pass` 是其中不是通过的条数；内容没变、沿用之前上线的场景归在当初带它上线的那一次，不计入。`total` 是上线时全部已确认场景的条数（快照仍保存全部）。`rules` 为 `{total, new, changed, removed}`：上线时 SOP 规则的条数，与上一次上线相比新增、原文改过与删除的条数。`drafts` 是没进上线记录的草稿场景键。
+- `release list`：`{ok, releases: [{id, name, at, by, branch, note, human_accepted, shipped, total}]}`，新到旧；`shipped` 是带上线的场景条数，`total` 是上线时全部已确认场景的条数。
+- `release show <上线编号> [--scenario <场景编号>]`：`{ok, release, total, shipped, new, changed, states, without_pass, rules, scenarios}`，条数含义同 `release add`；`scenarios` 列出快照里的全部场景，每条为 `{scenario, file, node, title, fingerprint, state, label, result, disposition, change, today, today_label}`，`change` 是与上一次上线相比的变化：`new`、`changed`，沿用的为 null；`today` 是它与当前检出的差别：`same` 内容未变、`changed` 之后改过、`removed` 已不在场景目录。带 `--scenario` 时改为单条 `scenario`，另带那一版的 `content`。编号不存在返回 `release-not-found`，场景不在这次上线记录里返回 `scenario-not-found`。
 - `release remove <上线编号>`：删掉登记错的上线记录连同当时保存的场景与规则，场景的状态与历史不受影响。输出 `{ok, removed: {id, name}}`。
 
-**查看范围**：`status`、`scenario list` 与 `report` 接受 `--scope current|all|release:<上线编号>`：`current` 是本迭代，`release:<上线编号>` 是当前内容在那次上线记录里的场景，`all`（缺省）是全部；写法不对或上线编号不存在为参数错误（退出码 2）。给了范围时场景、计数与队列只含范围内的，输出的 `scope` 为 `{kind, label}`（某次上线另带 `release`）。工作台与报告页的查询参数同名，工作台缺省 `current`（没有上线记录时本迭代就是全部）。`status --json` 另给 `iteration: {new, changed, shipped}`（按全部场景统计的新增、口径变更与已上线条数，不随范围变化）与 `releases`（同 `release list`）。
+**查看范围**：`status`、`scenario list` 与 `report` 接受 `--scope current|all|release:<上线编号>`：`current` 是本迭代，`release:<上线编号>` 是当前内容由那次上线带上线的场景，`all`（缺省）是全部；写法不对或上线编号不存在为参数错误（退出码 2）。给了范围时场景、计数与队列只含范围内的，输出的 `scope` 为 `{kind, label}`（某次上线另带 `release`）。工作台与报告页的查询参数同名，工作台缺省 `current`（没有上线记录时本迭代就是全部）。`status --json` 另给 `iteration: {new, changed, shipped}`（按全部场景统计的新增、口径变更与已上线条数，不随范围变化）与 `releases`（同 `release list`）。
 
 场景项（`scenario list|show`、工作台）带 `release` 与 `leftover`：`release` 为 `{id, name, at, changed, state}`，`changed` 为 false 时是当前内容所在的上线，为 true 时是上一版所在的上线（另带那一版的 `fingerprint`），新增的场景为 null；`leftover` 为上线遗留的 `{release, name, at, state, human_accepted, label}`，不是上线遗留时为 null。`scenario list --status shipped` 列出上线遗留，按别的状态查找时不含它们。
 
@@ -736,7 +736,7 @@ fixtures:
 
 `report` 导出当前检出的 `report.md`（缺省目录 `<数据目录>/reports/<检出>-<时间>/`，不写进产品仓库），只写结论，给人看结果：标题写项目与分支（不写检出名）；开头写导出时间（时间写到分钟，注明时区）、产品与导出机器、声明的环境、生效的筛选、范围与上线记录、状态取哪些结论，并提示证据在工作台场景详情里看、原文用 `--zip` 导出（内网的报告页与下载只写前一句，不出现命令）。「概况」是各状态计数（有上线遗留时另列“已上线，上线后没有新结果”的现有条数）、Agent 通过率与一次通过率、处置条数、人工复测覆盖与通过率、Agent 独立通过的人工确认率与复核覆盖、独立性计数。然后逐条列出要关注的，没有条目的状态不写：失败、受阻、需求变更、跳过各一节，每条一行：场景键、标题、原因与结论出处（人工复测谁，或 Agent 及独立性；分支、环境、时间），附原因类别与疑似缺陷、人工复测记下的缺陷、卡住时的待人处理编号；「待人工复核」只写条数，逐条到工作台用同名筛选看；「误判明细」「未执行范围」（未执行、草稿，每条附当前指纹上最近一次未执行：谁、时间、运行、原因类别与说明），有条目时另有「处置」；有上线记录时另有「上线遗留」；「待沉淀」同样只写条数；有守护测试时「已沉淀」（测试位置，内容改过时注明测试对应旧内容）。报告不逐条列出全部场景，场景本身在工作台看。
 
-「上线遗留」是上线记录里的快照，不随之后的结果、改动与处置更新：写明那次上线的编号、名称、时间、登记人、分支与是否人工整体验收，按上线时的状态分组列出那时没有通过的场景（编号与上线时的标题，上线时有处置的注明种类与原因），附补验命令 `sop-board run prepare --scope shipped`。缺省取最近一次上线，`--scope release:<上线编号>` 取那一次，`--scope current` 不写这一节；`--file` 按上线时所在的文件筛选。现在的状态在工作台与 `status` 里看。
+「上线遗留」是上线记录里的快照，不随之后的结果、改动与处置更新：写明那次上线的编号、名称、时间、登记人、分支与是否人工整体验收，按上线时的状态分组列出那次带上线、那时没有通过的场景（编号与上线时的标题，上线时有处置的注明种类与原因），附补验命令 `sop-board run prepare --scope shipped`。缺省取最近一次上线，`--scope release:<上线编号>` 取那一次，`--scope current` 不写这一节；`--file` 按上线时所在的文件筛选。现在的状态在工作台与 `status` 里看。
 
 报告不写执行历史、会话编号、证据文件名与 sha256、产品快照与提交号，也不列别的机器与检出上的非结论。
 
@@ -770,7 +770,7 @@ fixtures:
 | （左栏，工作台与业务 SOP 页共用） | | 缺省展开：工作台展开全部文件，场景不超过 40 条的文件连节点一起展开；业务 SOP 页只展开当前打开的文档。点名称与点箭头都是展开或收起。工作台在每个标签页、每个分支视图记住滚动位置，刷新后恢复；轮询与点击树中的场景保留树的展开状态与滚动位置。树中分组都已展开时按钮显示「全部收起」，否则显示「全部展开」；有筛选或搜索时只作用于当前显示的结果，不改记住的状态，清除后按记住的状态显示。「全部展开 / 全部收起」切换与手动展开收起一样按项目与页面记在浏览器 localStorage；「隐藏左栏」后右栏占满，左侧窄栏里的「显示左栏」恢复，隐藏状态两页共用。左栏右边缘的手柄拖拽调宽，范围 240px 到窗口宽度的 60%，双击恢复 360px；宽度记在 localStorage（`sop-board-sidebar-width`），两页共用、不分项目，刷新、轮询、隐藏再显示后保持，窗口变窄时按新边界显示。文件、节点与场景标题悬停显示全文。这些都只改本浏览器，不向看板写入 |
 | `GET /p/<项目>/runs[?checkout=]` | lan | 运行记录：一张表，每行一次执行（一次无头会话启动连同它产生的运行，或会话自己准备的一次运行或沉淀），新到旧先显示 20 条，「加载更早的 20 条」往后翻；点一行才取它的详情 |
 | `GET /p/<项目>/report[?checkout=&file=&branch=&environment=&scope=&download=1]` | lan | 报告预览（Markdown 渲染成标题、表格与列表，场景编号链接到工作台的场景详情）与 Markdown 下载；场景文件不存在为 404 `scenario-file-not-found` |
-| `GET /p/<项目>/releases[?checkout=]` | lan | 上线记录：每次上线的名称、时间、操作者、分支、说明、是否整体经人工验收、上线时各状态的条数与处置条数、SOP 规则条数，以及这些场景与当前检出的差别；本机页面另有登记表单与每条记录的删除，内网只读 |
+| `GET /p/<项目>/releases[?checkout=]` | lan | 上线记录：每次上线的名称、时间、操作者、分支、说明、是否整体经人工验收，这次带上线的场景条数（新增、口径变更）与它们上线时各状态的条数、处置条数、SOP 规则的增改删，带上线的场景与当前检出的差别，以及上线时全部场景与规则的条数；本机页面另有登记表单与每条记录的删除，内网只读 |
 | `GET /api/release?id=<上线编号>[&scenario=<场景键>][&checkout=]` | lan | 同 `release show` |
 | `POST /api/release/add`、`/api/release/remove` | local | 登记（`{checkout, name, note, human_accepted, branch, ref}`）与删除（`{checkout, id}`），行为与输出同 `release add\|remove`；内网请求为 403 `local-only` |
 | `GET /api/inflight?target=<场景键\|规则引用>[&checkout=]` | lan | 同 `inflight show`：一条规则或场景的线上、本检出、别处各版内容，时间按本机时区 |

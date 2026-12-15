@@ -2,7 +2,7 @@
 title: "上线记录是事实，不改变状态：已上线、本迭代与上线遗留由它推导"
 scope: ["self:src/sop_board/releases.py", "self:src/sop_board/status.py", "self:src/sop_board/runs.py", "self:src/sop_board/reports.py", "self:src/sop_board/scene_query.py", "self:src/sop_board/cli.py", "self:src/sop_board/web.py", "self:src/sop_board/pages.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/sop-board/references/release.md"]
 source: ["使用者决定（2026-12-04，已定决策 35）", "self:docs/reference.md"]
-verified: {"self": {"commit": "a6712aacc5741228a63660c82c0a2ccb02c46e2d", "date": "2026-12-04"}}
+verified: {"self": {"commit": "b28ca6fe02cd55e2c48e79406a561debcad46921", "date": "2026-12-15"}}
 tags: ["上线", "上线登记", "上线记录", "release", "release add", "已上线", "本迭代", "口径变更", "上线遗留", "人工整体验收", "迭代", "范围", "scope", "shipped", "counts.shipped", "human-accepted"]
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/disposition-keeps-results.md", "rules/scenario-identity-by-id.md", "rules/inflight-changes-across-checkouts.md"]
 ---
@@ -11,15 +11,19 @@ related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "
 
 状态推导（`status.shipping`）用上线记录把场景分开，先后只比较统一序号：
 
-- **已上线**：场景当前内容（编号 + 指纹）在某次上线记录里，取最近的一次。**本迭代**：其余的，分为新增（编号没上线过）与口径变更（编号上线过别的内容，标出上一版随哪次上线、当时的状态）。
+- **已上线**：场景当前内容（编号 + 指纹）在某次上线记录里，归到带它上线的那一次：一次上线带上线的是与上一次上线的快照相比新增或改过的场景版本（第一次上线是全部），内容没变、沿用下来的场景仍归在当初带它上线的那一次（同一版内容改走又改回时取最近带上线的一次）。上线时的状态、人工整体验收与上线遗留都取那一次。**本迭代**：其余的，分为新增（编号没上线过）与口径变更（编号上线过别的内容，标出上一版随哪次上线、当时的状态）。
 - **上线遗留**：已上线、现在的状态不是通过、上线之后这一版内容上没有新的结果或标注。单列为“已上线”：带 `--human-accepted` 登记的显示“已上线，人工整体验收”，上线时已有失败、受阻等记录的后面照实写“（上线时<状态>）”，不让整体验收盖住它；否则显示“已上线，上线时<状态>”。
 - 上线遗留不计入各状态的计数与 `queues`，不列进受阻缺口（`gaps`）与卡住的场景（`held`，待人处理条目仍在），单列 `counts.shipped` 与 `shipped_queue`，不进 `--scope pending`，不算 Agent 的通过；`total` 不变，各状态计数、`counts.shipped` 与 `counts.disposed` 之和等于 `total`。上线之后有了新结果的按新结果算；有本分支处置的按处置计数。
 - 自动范围 `shipped` 只选上线遗留，用于补验；`all` 照旧包含它们。
 
-查看范围 `current`（本迭代）、`all`、`release:<上线编号>`（当前内容在那次上线记录里的）用于 `status`、`scenario list`、`report` 与工作台：命令缺省全部，工作台缺省本迭代；没有上线记录时本迭代就是全部，所有输出与没有上线记录时一样。`iteration` 的三个条数按全部场景统计，不随范围变化。执行、标注、处置这些按场景编号操作的命令不受范围影响。
+查看范围 `current`（本迭代）、`all`、`release:<上线编号>`（当前内容由那次上线带上线的）用于 `status`、`scenario list`、`report` 与工作台：命令缺省全部，工作台缺省本迭代；没有上线记录时本迭代就是全部，所有输出与没有上线记录时一样。`iteration` 的三个条数按全部场景统计，不随范围变化。执行、标注、处置这些按场景编号操作的命令不受范围影响。
 
 处置仍按分支登记，上线时记下的处置只是上线记录里的事实。
 
+上线记录保存当时全部已确认场景与规则的快照，但一次上线的统计（`release add` 的输出、`release show`、上线记录页、报告的「上线遗留」）只算这次带上线的场景与规则：场景给带上线的条数（新增、口径变更）与它们上线时各状态的条数，规则给与上一次上线相比新增、改过与删除的条数；上线时全部的条数只作附注。
+
 ## 依据
+
+2026-12-15 使用者指出：第四次上线（f-blur-1214-language）的登记把全部 1294 条场景的状态（失败 20、受阻 59、未执行 257……）都算成这次上线的，迭代发布看起来像有问题；上线记录应记录本分支迭代的情况。曾经的做法是统计整份快照、已上线取最近一次上线，第二次上线起就把之前所有迭代的遗留都算到最新一次头上（人工整体验收的标记也随之丢失），已放弃。
 
 使用者决定（2026-12-04，decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md）。cw2 第一个迭代整体经人工验收后上线、分支随后删除：256 条没有结论的场景永远留在待验里，旧分支上的 68 条处置在新分支上全部不生效，新需求的草稿与上一个迭代的遗留混在一起。上线遗留单列而不记成通过，是为了分清 Agent 经真实入口的通过与人工整体签收。

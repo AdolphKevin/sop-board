@@ -19,10 +19,11 @@
 未执行记录（运行记录里的未执行清单）不参与推导，只显示在场景详情里。
 草稿场景另有审阅状态（draft_review）：annotated 有批注 / approved 已同意 / pending 待审；同意按 产品 + 场景 + 指纹 记录。
 上线登记（releases.py）不改变状态，只把场景分成两类：
-- 已上线：当前内容（编号 + 指纹）出现在某次上线记录里。其中现在不是通过、上线之后也没有新结果的是“上线遗留”，
+- 已上线：当前内容（编号 + 指纹）出现在某次上线记录里，归到带它上线的那一次（与上一次上线相比新增或改过时登记的那次）。
+  其中现在不是通过、上线之后也没有新结果的是“上线遗留”，
   单列为“已上线”，不进自动范围、不计入各状态的计数；上线之后有了新结果的照新结果算。
 - 本迭代：其余的场景版本，新增（编号没上线过）或口径变更（编号上线过别的内容）。
-范围（scope_of）决定工作台、status、scenario list 与报告列出哪些场景：current 只列本迭代，all 列全部，release:<上线编号> 列那次上线的。
+范围（scope_of）决定工作台、status、scenario list 与报告列出哪些场景：current 只列本迭代，all 列全部，release:<上线编号> 列那次带上线的。
 """
 from collections import namedtuple
 from datetime import datetime, timezone
@@ -322,7 +323,7 @@ def scope_of(book, value):
 
 
 def narrow(book, scenes, scope):
-    """按范围取场景：本迭代是当前内容没上线过的（新增与口径变更，含草稿）；某次上线是当前内容在那次上线记录里的。"""
+    """按范围取场景：本迭代是当前内容没上线过的（新增与口径变更，含草稿）；某次上线是当前内容由那次上线带上线的。"""
     if scope['kind'] == 'all':
         return scenes
     if scope['kind'] == 'current':
