@@ -10,7 +10,7 @@
    - 预期不变：保持原样，记下不变的理由（哪条口径没变）。
 
    两类场景都留在原文件里继续承担验证，新草稿不另写与它们起点、步骤、预期都相同的场景。这份清单在第 6 步交给使用者。
-3. 依据 SOP 写 `<场景目录>/<名称>.yaml`。写法遵循 sop-board 仓库 [docs/sop-guide.md](https://github.com/AdolphKevin/sop-board/blob/main/docs/sop-guide.md) 的“四要素”“场景粒度”“正向与反向”三节：预期只来自 SOP 原文和使用者的答复；SOP 没写明的结果在对话中问使用者，代码现状不当作预期；每个节点至少一条正向与一条反向场景，确实没有反向时写 `negative_exempt` 理由。
+3. 依据 SOP 写 `<场景目录>/<名称>.yaml`。写法遵循 sop-board 仓库 [docs/sop-guide.md](https://github.com/AdolphKevin/sop-board/blob/main/docs/sop-guide.md) 的“四要素”“场景粒度”“选能区分对错的例子”“正向与反向”四节：预期只来自 SOP 原文和使用者的答复；每条场景都问一句“实现不按这条规则做（用默认值、沿用上一次的状态或只看另一个输入）时，它还会通过吗”，会通过就换一个例子，不另加场景；SOP 没写明的结果在对话中问使用者，代码现状不当作预期；每个节点至少一条正向与一条反向场景，确实没有反向时写 `negative_exempt` 理由。
 4. 结构如下。`status: draft` 单独一行、`sources:` 用块格式，`draft confirm` 依赖这两点：
 
    ```yaml
