@@ -79,7 +79,7 @@ Flow Board（命令 `sop-board`）让 AI 像真实用户一样按业务场景验
 
 命令（登记与删除只在本机，内网页面只能查看）：
 
-- `release add <名称> [--note <说明>] [--human-accepted] [--branch <上线的分支>]`：保存当前检出里每条已确认场景的那一版与场景目录里每条 SOP 规则的原文。名称不超过 80 字、在产品内唯一（重名返回 `release-exists`），说明不超过 2000 字（不合格返回 `release-invalid`）；`--branch` 缺省取当前分支，上线的分支已合并或删除时写它的名字，记下那条分支上登记的处置；`--human-accepted` 表示这次上线整体经人工验收。场景目录有不合格的文件返回 `scenario-file-invalid`，没有已确认的场景返回 `release-empty`。署名取操作者。输出 `{ok, release: {id, name, branch, note, human_accepted, by, at}, scenarios, rules, states, without_pass, drafts}`：`states` 是上线时各状态的条数，`without_pass` 是其中不是通过的条数，`drafts` 是没进上线记录的草稿场景键。
+- `release add <名称> [--note <说明>] [--human-accepted] [--branch <上线的分支>] [--ref <分支、标签或提交>]`：保存每条已确认场景的那一版与场景目录里每条 SOP 规则的原文，缺省取当前检出的场景目录；`--ref` 改为取场景仓库里那个提交上的场景目录（如 `origin/main` 或发版标签），用 `git archive` 读出，不切分支、不动工作区，校验与状态推导和读检出时相同，上线以后已经在下一个分支上工作也能登记；找不到这个提交或它上面没有场景目录返回 `release-ref-not-found`。名称不超过 80 字、在产品内唯一（重名返回 `release-exists`），说明不超过 2000 字（不合格返回 `release-invalid`）；`--branch` 缺省取当前分支（给了 `--ref` 时取 ref 去掉 `origin/` 的写法），上线的分支已合并或删除时写它的名字，记下那条分支上登记的处置；`--human-accepted` 表示这次上线整体经人工验收。场景目录有不合格的文件返回 `scenario-file-invalid`，没有已确认的场景返回 `release-empty`。署名取操作者。输出 `{ok, release: {id, name, branch, note, human_accepted, by, at}, source, scenarios, rules, states, without_pass, drafts}`（`source` 为 `{ref, commit}`，没给 `--ref` 时为 null）：`states` 是上线时各状态的条数，`without_pass` 是其中不是通过的条数，`drafts` 是没进上线记录的草稿场景键。
 - `release list`：`{ok, releases: [{id, name, at, by, branch, note, human_accepted, scenarios}]}`，新到旧。
 - `release show <上线编号> [--scenario <场景编号>]`：`{ok, release, total, states, rules, without_pass, scenarios}`，`scenarios` 每条为 `{scenario, file, node, title, fingerprint, state, label, result, disposition, today, today_label}`，`today` 是它与当前检出的差别：`same` 内容未变、`changed` 之后改过、`removed` 已不在场景目录。带 `--scenario` 时改为单条 `scenario`，另带那一版的 `content`。编号不存在返回 `release-not-found`，场景不在这次上线记录里返回 `scenario-not-found`。
 - `release remove <上线编号>`：删掉登记错的上线记录连同当时保存的场景与规则，场景的状态与历史不受影响。输出 `{ok, removed: {id, name}}`。
@@ -369,7 +369,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | | `activity [--json]` | 只读本项目活动文件，供查看看板是否空闲；见 §3 |
 | 场景 | `scenario show <键> [--branch] [--env]` / `scenario list [--status] [--file] [--since] [--ref] [--text] [--branch] [--env] [--scope]` | 查询当前状态、处置和历史，见 §1 |
 | | `disposition set <键…> --kind human\|shelved --reason 原因` / `disposition clear <键…>` / `disposition list` | 设置、撤销、查询当前分支处置，见 §1 |
-| | `release add <名称> [--note 说明] [--human-accepted] [--branch 分支]` / `release list` / `release show <上线编号> [--scenario 键]` / `release remove <上线编号>` | 登记上线、查看与删除上线记录，见 §1“上线记录与迭代范围” |
+| | `release add <名称> [--note 说明] [--human-accepted] [--branch 分支] [--ref 提交]` / `release list` / `release show <上线编号> [--scenario 键]` / `release remove <上线编号>` | 登记上线、查看与删除上线记录，见 §1“上线记录与迭代范围” |
 | | `inflight list [--branch 分支] [--kind rule\|scenario]` / `inflight show <键\|规则引用>` / `inflight conflicts [--branch 分支]` | 别的分支与检出正在改的规则与场景、各版内容、合并分支前两边都改过的清单，见 §1“别处在改” |
 | 口径 | `rule list [--sop 文件] [--fetch]` / `rule search <业务词…> [--limit N] [--fetch]` / `rule show <规则引用> [--fetch]` | 线上口径：线上分支上的业务规则、变更经过、别的分支正在改成什么、验证它的场景；搜索同时找别的分支正在改的，逐条标出是否已上线；见 §1“线上口径与口径存疑” |
 | | `doubt list [--state] [--rule]` / `doubt show <编号>` / `doubt raise --title … --text … [--rule] [--as]` / `doubt decide <编号> --text … [--as]` / `doubt close <编号…> [--note] [--as]` | 口径存疑：提出、查看、转达人的决定、写回后关闭；见同一节 |
@@ -772,7 +772,7 @@ fixtures:
 | `GET /p/<项目>/report[?checkout=&file=&branch=&environment=&scope=&download=1]` | lan | 报告预览（Markdown 渲染成标题、表格与列表，场景编号链接到工作台的场景详情）与 Markdown 下载；场景文件不存在为 404 `scenario-file-not-found` |
 | `GET /p/<项目>/releases[?checkout=]` | lan | 上线记录：每次上线的名称、时间、操作者、分支、说明、是否整体经人工验收、上线时各状态的条数与处置条数、SOP 规则条数，以及这些场景与当前检出的差别；本机页面另有登记表单与每条记录的删除，内网只读 |
 | `GET /api/release?id=<上线编号>[&scenario=<场景键>][&checkout=]` | lan | 同 `release show` |
-| `POST /api/release/add`、`/api/release/remove` | local | 登记（`{checkout, name, note, human_accepted, branch}`）与删除（`{checkout, id}`），行为与输出同 `release add\|remove`；内网请求为 403 `local-only` |
+| `POST /api/release/add`、`/api/release/remove` | local | 登记（`{checkout, name, note, human_accepted, branch, ref}`）与删除（`{checkout, id}`），行为与输出同 `release add\|remove`；内网请求为 403 `local-only` |
 | `GET /api/inflight?target=<场景键\|规则引用>[&checkout=]` | lan | 同 `inflight show`：一条规则或场景的线上、本检出、别处各版内容，时间按本机时区 |
 | `GET /p/<项目>/rules[?q=<业务词>][?rule=<规则引用>]` | lan | 线上口径。页首写出处（线上分支、提交与提交时间、取得时间）与「重新读取」。目录视图：搜索框与按 SOP 列出的规则目录（规则上有还没写回的存疑时标“存疑 N”，线上还没有、分支上正在新增的规则另列），其后是口径存疑：待决定（每条带决定表单）、已决定待写回（可改决定；本机另有「已写回业务 SOP，关闭」）、已写回（折叠）与提出表单，最后是团队成员的 agent 接入 MCP 的地址与命令。带 `q` 时目录换成搜索结果，每条标出已上线，或未上线与分支、改的人、时间；带 `rule` 时只看这一条口径：线上原文、变更经过、别的分支正在改成什么、验证它的场景与状态、还没写回的存疑与对这条口径提出存疑的表单。没有声明线上分支或读不到时页面写明原因，口径存疑照常可以看和处理。提出与决定须署名（顶栏署名，同答复与批注） |
 | `GET /api/rules[?q=&limit=&sop=]`、`GET /api/rule?ref=<规则引用>`、`POST /api/rules/refresh` | lan | 同 `rule list`（带 `q` 时同 `rule search`）、`rule show`、立刻重新读取线上分支（返回 `{ok, source}`） |

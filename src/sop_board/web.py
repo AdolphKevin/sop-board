@@ -569,7 +569,7 @@ def release_add_api(app, request):
     context = context_for(app, request.json_field('checkout'))
     return json_response(releases.add(context, request.json_field('name'), note=request.json_field('note') or None,
                                       human_accepted=request.json_field('human_accepted') is True,
-                                      branch=request.json_field('branch') or None))
+                                      branch=request.json_field('branch') or None, ref=request.json_field('ref') or None))
 
 
 @route('POST', '/api/release/remove', 'local')

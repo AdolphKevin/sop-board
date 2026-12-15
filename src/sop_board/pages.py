@@ -285,9 +285,10 @@ def releases(project, checkout, items, *, branch, local, operator=None, missing_
     form = ''
     if local:
         form = f'''<div class="card"><h2>登记上线</h2>
-  <p class="muted">登记的是分支 {escape(branch_label(branch))} 现在的场景：先切到上线的那份代码（通常是合并后的主分支）再登记。草稿不进上线记录。</p>
+  <p class="muted">缺省登记分支 {escape(branch_label(branch))} 现在的场景；已经在下一个分支上工作时，在“读取自”填上线的那份代码（如 origin/main 或发版标签），不用切分支。草稿不进上线记录。</p>
   <form id="release-add" class="stack" data-checkout="{escape(checkout)}">
     <label class="field"><span>名称</span><input name="name" required maxlength="80" placeholder="需求名或版本号，一个产品里不重复"></label>
+    <label class="field"><span>读取自</span><input name="ref" maxlength="200" placeholder="留空读当前分支；或填 origin/main、发版标签、提交"></label>
     <label class="field"><span>上线的分支</span><input name="branch" maxlength="200" value="{escape(branch or '')}" placeholder="记下这个分支上的处置；分支已删除也可以填"></label>
     <label class="field"><span>说明</span><textarea name="note" rows="2" maxlength="2000"></textarea></label>
     <label class="check"><input type="checkbox" name="human_accepted"> 这次上线整体经人工验收（上线时没有通过结论的场景显示“已上线，人工整体验收”）</label>

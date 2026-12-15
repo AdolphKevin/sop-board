@@ -1,12 +1,18 @@
 """上线登记：分支上线时在本机登记一次，记下当时每条已确认场景的那一版与每条 SOP 规则的原文。
 
-上线记录是事实，不改变任何场景的状态与历史。状态推导（status.py）用它把场景分成已上线与本迭代：
+上线记录是事实，不改变任何场景的状态与历史。场景与规则缺省取当前检出的场景目录；给了 ref 时取场景仓库里那个提交上的，
+不切分支、不动工作区，上线以后已经在下一个分支上工作也能登记。状态推导（status.py）用它把场景分成已上线与本迭代：
 当前内容（编号 + 指纹）出现在某次上线记录里的是已上线，取最近的一次；其余是本迭代（新增或口径变更）。
 记录按业务记录库分配的序号排先后，与结果、标注共用一串序号，所以能判断某条结果在上线之前还是之后。
 """
+import io
 import json
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
 
-from . import sop_rules
+from . import gitops, sop_rules
 from .errors import reject
 from .store import dumps, now
 
@@ -63,26 +69,63 @@ def _text(value, field, limit, *, required):
     return value.strip() or None
 
 
-def add(context, name, *, note=None, human_accepted=False, branch=None):
-    """登记一次上线：保存当前检出里每条已确认场景的那一版、当时的状态与所取的结论、上线分支上的处置，以及每条 SOP 规则的原文。"""
+def _at_ref(context, ref):
+    """场景仓库里 ref 那个提交上的场景与 SOP 规则：(found, derived, rules, commit)。
+    用 git archive 取出那个提交的场景目录来读，校验与状态推导和读检出时一样；不切分支、不动工作区。"""
+    from . import scenarios, status
+    project, checkout = context.project, context.checkout
+    root = checkout.paths.get(project.scenario_repo)
+    if root is None:
+        reject(409, 'scenario-dir-missing', 'scenarios', '当前检出里没有声明的场景仓库')
+    try:
+        commit = gitops.text(root, 'rev-parse', '--verify', '--quiet', f'{ref}^{{commit}}')
+    except (subprocess.CalledProcessError, OSError):
+        commit = ''
+    if not commit:
+        reject(422, 'release-ref-not-found', 'ref', f'场景仓库里找不到 {ref}：远端分支写 origin/<分支>，先 git fetch')
+    directory = project.scenario_path.as_posix()
+    try:
+        archive = gitops.git(root, 'archive', '--format=tar', commit, '--', directory)
+    except (subprocess.CalledProcessError, OSError):
+        reject(422, 'release-ref-not-found', 'ref', f'{ref} 上没有场景目录 {directory}')
+    with tempfile.TemporaryDirectory(prefix='sop-board-release-') as temporary:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(temporary, filter='data')
+        found = scenarios.scan(Path(temporary) / directory, set(project.entries))
+        rules = sop_rules.scan(Path(temporary) / directory)
+    with context.store.records() as db:
+        book = status.Book(db, status.viewer(context))
+    return found, status.board(book, found['scenarios']), rules, commit
+
+
+def add(context, name, *, note=None, human_accepted=False, branch=None, ref=None):
+    """登记一次上线：保存每条已确认场景的那一版、当时的状态与所取的结论、上线分支上的处置，以及每条 SOP 规则的原文。
+
+    场景与规则缺省取当前检出的场景目录；ref 给了场景仓库里的分支、标签或提交（如 origin/main）时取那个提交上的，
+    这时上线的分支缺省为 ref 去掉 origin/ 的写法，而不是当前检出所在的分支。"""
     from . import config, scenarios
     from .cli import scene_board
     from .status import branch_label
     name = _text(name, 'name', 80, required=True)
     note = _text(note, 'note', 2000, required=False)
     branch = _text(branch, 'branch', 200, required=False)
-    found, derived = scene_board(context)
+    ref = _text(ref, 'ref', 200, required=False)
+    if ref:
+        found, derived, rules, commit = _at_ref(context, ref)
+    else:
+        found, derived = scene_board(context)
+        rules, commit = sop_rules.scan(context.checkout.scenarios_dir(context.project)), None
     problems = scenarios.invalid_files(found)
     if problems:
+        files = {Path(p['file']).name if ref else p['file'] for p in problems}
         reject(422, 'scenario-file-invalid', 'scenarios', '场景目录里有不合格的文件，上线记录须包含全部已确认的场景；先修正：'
-               + '；'.join(sorted({p['file'] for p in problems})))
+               + '；'.join(sorted(files)))
     book = derived['book']
-    branch = branch or book.viewer.branch
+    branch = branch or (ref.removeprefix('origin/') if ref else book.viewer.branch)
     scenes = {key: scene for key, scene in found['scenarios'].items() if scene['status'] != 'draft'}
     if not scenes:
         reject(409, 'release-empty', 'scenarios', f'分支 {branch_label(book.viewer.branch)} 上没有已确认的场景')
     store = context.store
-    rules = sop_rules.scan(context.checkout.scenarios_dir(context.project))
     by, at = config.require_operator(), now()
     counts = {}
     with store.records_tx() as db:
@@ -106,6 +149,7 @@ def add(context, name, *, note=None, human_accepted=False, branch=None):
                 db.execute('INSERT INTO release_rules(release, sop, rule, title, digest, text) VALUES (?,?,?,?,?,?)',
                            (release, sop, rule['rule'], rule['title'], rule['digest'], rule['text']))
     return dict(ok=True, release=dict(id=release, name=name, branch=branch, note=note, human_accepted=bool(human_accepted), by=by, at=at),
+                source=dict(ref=ref, commit=commit) if ref else None,
                 scenarios=len(scenes), rules=sum(len(items) for items in rules.values()), states=counts,
                 without_pass=sum(count for state, count in counts.items() if state != 'pass'),
                 drafts=sorted(key for key, scene in found['scenarios'].items() if scene['status'] == 'draft'))

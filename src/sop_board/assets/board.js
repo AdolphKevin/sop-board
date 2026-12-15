@@ -2147,9 +2147,12 @@
       event.preventDefault();
       const message = form.querySelector('.message'), field = name => form.elements.namedItem(name);
       message.textContent = '正在登记…';
+      // 填了“读取自”而上线的分支还是预填的当前分支时不传分支，由服务端按 ref 推定，免得记成正在开发的分支。
+      const ref = field('ref').value.trim(), branchField = field('branch');
+      const branch = ref && branchField.value === branchField.defaultValue ? '' : branchField.value;
       try {
         const result = await post('/api/release/add', {checkout: form.dataset.checkout, name: field('name').value, note: field('note').value,
-          branch: field('branch').value, human_accepted: field('human_accepted').checked});
+          branch, ref, human_accepted: field('human_accepted').checked});
         message.textContent = `已登记：${result.scenarios} 条场景、${result.rules} 条规则`;
         location.reload();
       } catch (error) { message.textContent = '没有登记：' + error.message; }

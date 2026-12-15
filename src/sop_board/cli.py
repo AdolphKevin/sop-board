@@ -483,7 +483,7 @@ def cmd_release(args):
     context = load(args)
     if args.action == 'add':
         emit(releases.add(context, args.name, note=getattr(args, 'note', None), human_accepted=getattr(args, 'human_accepted', False),
-                          branch=getattr(args, 'branch', None)))
+                          branch=getattr(args, 'branch', None), ref=getattr(args, 'ref', None)))
     elif args.action == 'list':
         with context.store.records() as db:
             emit(dict(ok=True, releases=releases.load(db, context.store.product).listing()))
@@ -1317,12 +1317,13 @@ def parser():
     action(disposition, 'list', '列出本分支处置')
 
     release = actions('release', cmd_release)
-    p = action(release, 'add', '登记一次上线：记下当前检出里每条已确认场景的那一版与每条 SOP 规则的原文')
+    p = action(release, 'add', '登记一次上线：记下每条已确认场景的那一版与每条 SOP 规则的原文（缺省取当前检出，--ref 取那个提交）')
     p.add_argument('name', metavar='名称', help='这次上线的名称，如需求名或版本号；一个产品里不重复')
     p.add_argument('--note', help='说明')
     p.add_argument('--human-accepted', dest='human_accepted', action='store_true',
                    help='这次上线整体经人工验收：上线时没有通过结论的场景显示“已上线，人工整体验收”')
-    p.add_argument('--branch', help='上线的分支（缺省为当前检出所在分支）；记下该分支上的处置')
+    p.add_argument('--branch', help='上线的分支（缺省为当前检出所在分支，给了 --ref 时为 ref 去掉 origin/）；记下该分支上的处置')
+    p.add_argument('--ref', help='从场景仓库的这个分支、标签或提交读场景与规则（如 origin/main），不切分支；缺省读当前检出的场景目录')
     action(release, 'list', '列出上线记录')
     p = action(release, 'show', '一次上线记录里的场景、当时的状态与现在的差别')
     p.add_argument('release', type=int, metavar='上线编号')

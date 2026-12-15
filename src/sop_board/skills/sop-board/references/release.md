@@ -9,9 +9,9 @@
 
 使用者说某个分支已经上线时：
 
-1. 在上线那份代码的检出里（通常是合并后的主分支）运行 `sop-board status --json`：`invalid_files` 为空才能登记；`counts.draft` 的草稿不进上线记录，告诉使用者有几条。
+1. 定下读哪份场景：当前检出就是上线的那份代码时直接登记；已经在别的分支上工作时用 `--ref <上线的那个提交>`（如 `origin/main` 或发版标签，先 `git fetch`），不要切分支，也不要在带着未上线场景的分支上不带 `--ref` 登记，否则那些场景会被记成已上线。不带 `--ref` 时运行 `sop-board status --json`，`invalid_files` 为空才能登记；`counts.draft` 的草稿不进上线记录，告诉使用者有几条。
 2. 问清两件事（使用者已经说了的不问）：这次上线的名称；是否整体经人工验收。
-3. `sop-board release add <名称> [--human-accepted] [--branch <上线的分支>] [--note <说明>]`。上线的分支已合并或删除时用 `--branch` 写它的名字，记下那条分支上登记的处置。
+3. `sop-board release add <名称> [--ref <上线的那个提交>] [--human-accepted] [--branch <上线的分支>] [--note <说明>]`。上线的分支已合并或删除时用 `--branch` 写它的名字，记下那条分支上登记的处置；给了 `--ref` 而不写 `--branch` 时分支取 ref 去掉 `origin/`。
 4. 转述输出：场景数、规则数、`states`（上线时各状态的条数）与 `without_pass`（上线时不是通过的条数）。
 
 登记错了用 `sop-board release remove <上线编号>`，场景的状态与历史不受影响。`release list` 列出上线记录；`release show <上线编号> [--scenario <场景编号>]` 给出当时的场景与状态、与现在的差别（内容未变、之后改过、已不在场景目录），以及某条场景上线时的那一版内容。
