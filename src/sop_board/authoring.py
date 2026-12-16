@@ -361,6 +361,125 @@ def sop_submit(context, file, *, by, work_id=None, settles=()):
     return result
 
 
+def write_back(context, file, rules, *, doubt_ids, by, branch=None):
+    """按人已作出的决定改写一份业务 SOP 的规则，并关闭这些口径存疑（MCP 的 settle_doubts，常驻 Agent 写回用）。
+
+    rules 是改写后或新增的规则整节 [{rule, text}]：text 以这条规则的标题开头，到下一条规则之前为止；已有的规则整节替换，
+    新增的编号接着往后排、放在「业务规则」一节末尾。文件取本机检出场景目录里的这份 SOP（几个检出都有时用 branch 指定）。
+    校验与 sop submit 相同，存疑没有人的决定、挂在别的 SOP 上或改完不合格时，文件不动、存疑不关。
+    合格时去掉原来的确认记录再追加一条：确认人是做决定的人，写明按哪几条存疑的决定、由谁写回，原来的确认行保留在后面。"""
+    from . import checkouts, doubts, sop_rules
+    by = signer_name(by)
+    ids = list(dict.fromkeys(doubt_ids or []))
+    with context.store.records() as db:
+        rows = doubts.decided_rows(db, context.store.product, ids)
+    name = file.strip() if isinstance(file, str) else ''
+    if not name.endswith('.md') or Path(name).name != name:
+        reject(422, 'sop-invalid', 'file', '写 SOP 的文件名（如 某业务口径.md），不带目录')
+    for row in rows:
+        own = sop_rules.split_reference(row['rule']) if row['rule'] else None
+        if row['rule'] and (own is None or own[0] != name):
+            reject(422, 'doubt-invalid', 'doubts', f"#{row['id']} 挂在 {row['rule']} 上，不是 {name} 的规则；分别写回各自的 SOP")
+    with context.store.local() as db:
+        found = [checkout for checkout in checkouts.active(db)
+                 if (directory := checkout.scenarios_dir(context.project, readable=True)) and (directory / name).is_file()]
+    branches = {checkout.name: checkouts.branch_of(context.project, checkout) for checkout in found}
+    if branch:
+        found = [checkout for checkout in found if branches[checkout.name] == branch]
+    if not found:
+        reject(404, 'sop-not-found', 'file', f'本机看板的检出里没有 {name}' + (f'（分支 {branch}）' if branch else '')
+               + '；这份 SOP 只在别的机器或没有登记的检出里时，在那里写回')
+    if len(found) > 1:
+        reject(409, 'sop-ambiguous', 'branch', f'{name} 在几个检出里都有：'
+               + '、'.join(f"{checkout.name}（分支 {branches[checkout.name] or '游离'}）" for checkout in found) + '；用 branch 指定写回哪个分支')
+    checkout = found[0]
+    directory = checkout.scenarios_dir(context.project)
+    path = directory / name
+    raw = path.read_text(encoding='utf-8')
+    head, marker, tail = raw.partition('\n' + CONFIRMATION)
+    earlier = [line for line in tail.split('\n') if line.startswith('- ')] if marker else []
+    shape = sop_rules.layout(head)
+    if shape is None:
+        reject(422, 'sop-invalid', 'file', f'{name} 没有「业务规则」一节')
+    lines, spans = shape['lines'], shape['spans']
+    numbers = [int(re.match(r'R([0-9]+)', rule)[1]) for rule in spans]
+    level = min((span[2] for span in spans.values()), default=3)
+    replaced, added, problems = {}, [], []
+    if not isinstance(rules, list) or not rules:
+        reject(422, 'sop-invalid', 'rules', '至少给出一条改写或新增的规则')
+    for item in rules:
+        rule, text = (item.get('rule') or '').strip(), (item.get('text') or '').strip('\n')
+        body = text.replace('\r\n', '\n').split('\n')
+        heading = HEADING.match(body[0]) if body else None
+        title = inline(re.sub(r'[ \t]+#+[ \t]*$', '', heading[2]))[1].strip() if heading else ''
+        found_rule = sop_rules.RULE.match(title)
+        if not re.fullmatch(r'R[0-9]+', rule) or not found_rule or found_rule[1] != rule:
+            problems.append(f'{rule or "（没写编号）"} 的 text 要以这条规则的标题开头（如 ### {rule or "R1"} 标题）')
+            continue
+        if any((inner := HEADING.match(line)) and len(inner[1]) <= len(heading[1]) for line in body[1:]):
+            problems.append(f'{rule} 的 text 只含这一条规则，不带别的同级或更高级标题')
+            continue
+        if rule in replaced or any(rule == other for other, _ in added):
+            problems.append(f'{rule} 给了两次')
+            continue
+        if rule in spans:
+            if len(heading[1]) != spans[rule][2]:
+                problems.append(f'{rule} 的标题级别要和原来一样（{"#" * spans[rule][2]}）')
+                continue
+            # 来源摘录（> 开头的行）引用的是需求原文，决定改不了原文说过什么。
+            kept = {line.rstrip() for line in body if line.lstrip().startswith('>')}
+            changed = [line.strip() for line in lines[spans[rule][0]:spans[rule][1]]
+                       if line.lstrip().startswith('>') and line.rstrip() not in kept]
+            if changed:
+                problems.append(f'{rule} 的来源摘录（> 开头的行）要照原文保留，这一行被改掉或删掉了：{changed[0][:80]}')
+                continue
+            replaced[rule] = body
+        else:
+            if numbers and int(rule[1:]) <= max(numbers):
+                problems.append(f'{rule} 不在 {name} 的业务规则里；新增的规则编号接着往后排（现有到 R{max(numbers)}），已有编号不改、不复用')
+                continue
+            if len(heading[1]) != level:
+                problems.append(f'新增的 {rule} 用和其他规则一样的标题级别（{"#" * level}）')
+                continue
+            added.append((rule, body))
+    if problems:
+        reject(422, 'sop-invalid', 'rules', '；'.join(problems))
+    output, index = [], 0
+    for rule, (start, end, _) in sorted(((rule, spans[rule]) for rule in replaced), key=lambda pair: pair[1][0]):
+        output += lines[index:start] + replaced[rule] + ['']
+        index = end
+        while index < len(lines) and not lines[index].strip():
+            index += 1
+    before_end = lines[index:shape['end']] if index <= shape['end'] else []
+    output += before_end
+    while output and not output[-1].strip():
+        output.pop()
+    for rule, body in sorted(added, key=lambda pair: int(pair[0][1:])):
+        output += [''] + body
+    output += [''] + lines[max(index, shape['end']):]
+    text = '\n'.join(output).rstrip() + '\n'
+    problems = sop_check(text, name, directory)
+    if problems:
+        reject(422, 'sop-invalid', 'rules', '；'.join(problems))
+    deciders = list(dict.fromkeys(row['decided_by'] for row in rows))
+    numbers_text = '、'.join(f'#{number}' for number in ids)
+    stamp = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')
+    record = [CONFIRMATION, '', f"- 确认人：{'、'.join(deciders)}（口径存疑 {numbers_text} 的决定，{by} 经 MCP 写回，{stamp}）", *earlier]
+    staged = path.with_name(path.name + '.writing')
+    staged.write_text(text.rstrip() + '\n\n' + '\n'.join(record) + '\n', encoding='utf-8')
+    staged.replace(path)
+    written = [*sorted(replaced, key=lambda rule: int(rule[1:])), *(rule for rule, _ in sorted(added, key=lambda pair: int(pair[0][1:])))]
+    closed = doubts.close(context.store, ids, by=by, note=f"随 {name} 的 {'、'.join(written)} 写回（{by} 经 MCP）")
+    try:
+        # 改过的规则马上登记为这个检出进行中的改动，别处取口径时看到的就是写回后的一版。
+        from .cli import Context, scene_board
+        scene_board(Context(context.project, context.store, checkout))
+    except Exception:   # noqa: BLE001 —— 写回与关闭已经完成；登记失败时下次扫描这个检出会补上
+        pass
+    return dict(ok=True, file=name, checkout=checkout.name, branch=branches[checkout.name], rules=written,
+                settled=closed['closed'], unchanged=closed['unchanged'])
+
+
 def sop_files(context):
     directory = context.checkout.scenarios_dir(context.project)
     return sorted(directory.glob('*.md')) if directory and directory.is_dir() else []

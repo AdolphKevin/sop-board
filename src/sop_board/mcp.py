@@ -3,13 +3,13 @@
 看板的 /mcp 路径，内网级：与内网页面同一个端口、同一套遮蔽。只提供工具，无状态：一次 POST 一条 JSON-RPC 消息，回一个 JSON 响应，
 不发事件流、不维持会话。两种协议修订都支持：2026-07-28（每个请求在 _meta 与请求头里带协议版本）与握手式的 2025-11-25 及更早（先 initialize）。
 agent 能查口径与场景、提出口径存疑。存疑只由人决定，record_decision 只转达人在对话里明确说出的决定，署名写做决定的人。
-决定由开发者的会话写回业务 SOP 后关闭，MCP 不提供写回或关闭工具。
+已决定的存疑写回业务 SOP 后关闭：开发者的会话用 sop submit --settles，常驻 Agent 用 settle_doubts（使用者决定，2026-12-16）。
 """
 import base64
 import json
 from urllib.parse import quote, urlsplit
 
-from . import doubts, online
+from . import authoring, doubts, online
 from .errors import APIError
 from .server import Response, route
 
@@ -34,7 +34,8 @@ search_rules 的每条结果都标出是否已上线：已上线是线上分支�
 
 整理新需求时，把需求逐条对照相关口径，标出沿用、修改（写明规则引用与改成什么）、新增；与“别的分支正在改”的内容相撞时一并标出。
 
-口径存疑只由人决定。只有人在对话里明确说出了决定，才用 record_decision 转达，by 写做决定的人。决定由开发者的会话写回业务 SOP 后关闭，MCP 不提供写回或关闭工具。
+口径存疑只由人决定。只有人在对话里明确说出了决定，才用 record_decision 转达，by 写做决定的人。
+已决定的存疑写回业务 SOP 后关闭：用 settle_doubts 按决定改写规则，看板校验通过后写进本机检出的 SOP 并关闭这些存疑。只写人已经决定的内容，不写自己的推断。
 一条口径带“待决定”的存疑时，在人决定之前不按自己的理解实现或下结论；带“已决定，待写回”的存疑时，以决定为准。'''
 
 
@@ -223,8 +224,19 @@ def raise_doubt(context, arguments, app):
 
 def record_decision(context, arguments, _app):
     result = doubts.decide(context.store, arguments['doubt'], arguments['text'], by=arguments['by'])
-    text = f"已记录{result['decided_by']}对口径存疑 #{result['doubt']} 的决定。待开发者的会话写回业务 SOP 后关闭。"
+    text = f"已记录{result['decided_by']}对口径存疑 #{result['doubt']} 的决定。写回业务 SOP 后关闭（settle_doubts 或开发者的会话）。"
     return text, dict(doubt=result['doubt'], state=result['state'], decided_by=result['decided_by'])
+
+
+def settle_doubts(context, arguments, _app):
+    result = authoring.write_back(context, arguments['file'], arguments['rules'], doubt_ids=arguments['doubts'], by=arguments['by'],
+                                  branch=arguments.get('branch'))
+    text = (f"已把口径存疑 {'、'.join(f'#{n}' for n in arguments['doubts'])} 的决定写回 {result['file']}"
+            f"（检出 {result['checkout']}，分支 {result['branch'] or '游离'}）：{'、'.join(result['rules'])}。"
+            + (f"关闭了 {'、'.join(f'#{n}' for n in result['settled'])}。" if result['settled'] else '')
+            + (f"{'、'.join(f'#{n}' for n in result['unchanged'])} 之前已关闭。" if result['unchanged'] else '')
+            + '改动还没提交，随这个分支由开发者提交。')
+    return text, {field: result[field] for field in ('file', 'checkout', 'branch', 'rules', 'settled', 'unchanged')}
 
 
 def text_property(description, **extra):
@@ -285,12 +297,29 @@ TOOLS = (
          required=['title', 'text', 'by'],
          outputSchema=object_schema(dict(doubt=INTEGER, state=dict(type='string', enum=['open']), url=STRING), optional=dict(rule=NULLABLE_STRING))),
     dict(name='record_decision', title='转达口径存疑的决定', handler=record_decision, read_only=False,
-         description='只转达人在对话里明确说出的决定。by 写做决定的人，不能写 agent 自己。决定由开发者的会话写回业务 SOP 后关闭，这里不关闭。',
+         description='只转达人在对话里明确说出的决定。by 写做决定的人，不能写 agent 自己。决定写回业务 SOP 后关闭（settle_doubts），这里不关闭。',
          properties=dict(doubt=dict(type='integer', description='口径存疑的编号', minimum=1, maximum=2**63 - 1),
                          text=text_property('决定原文，最长 4000 字', maxLength=4000),
                          by=text_property('在对话里明确做出决定的人的姓名')),
          required=['doubt', 'text', 'by'],
          outputSchema=object_schema(dict(doubt=INTEGER, state=dict(type='string', enum=['decided'])), optional=dict(decided_by=STRING))),
+    dict(name='settle_doubts', title='把决定写回业务 SOP 并关闭存疑', handler=settle_doubts, read_only=False,
+         description='按人已经作出的决定改写一份业务 SOP 的规则，写进本机检出里的这份 SOP，并关闭这些口径存疑。'
+                     'rules 每项是一条规则改写后的整节（以 ### R<n> 标题开头，到下一条规则之前），已有规则整节替换；'
+                     '没有规则覆盖的决定新增一条，编号接着往后排。先用 get_rule 取原文（未上线的在“别的分支正在改”里），只改决定涉及的句子，来源摘录（> 开头的行）原样保留。'
+                     '校验与 sop submit 相同：存疑没有人的决定、挂在别的 SOP 上，或改完不合格时什么都不改。改动不提交，随分支由开发者提交。',
+         properties=dict(file=text_property('SOP 文件名，如 某业务口径.md，取自规则引用 # 前面的部分'),
+                         doubts=dict(type='array', description='这次写回的口径存疑编号，都须已有人的决定、挂在这份 SOP 上或没有规则覆盖',
+                                     items=dict(type='integer', minimum=1, maximum=2**63 - 1), minItems=1, maxItems=50),
+                         rules=dict(type='array', description='改写或新增的规则整节',
+                                    items=object_schema(dict(rule=text_property('规则编号，如 R4'),
+                                                             text=text_property('这条规则的整节 Markdown，以它的标题开头', maxLength=20000))),
+                                    minItems=1, maxItems=40),
+                         by=text_property('写回的人：你所代表的那个人或 agent 的名字，确认人另取做决定的人'),
+                         branch=text_property('这份 SOP 在本机几个检出里都有时，写回哪个分支')),
+         required=['file', 'doubts', 'rules', 'by'],
+         outputSchema=object_schema(dict(file=STRING, checkout=STRING, branch=NULLABLE_STRING, rules=dict(type='array', items=STRING),
+                                         settled=dict(type='array', items=INTEGER), unchanged=dict(type='array', items=INTEGER)))),
 )
 BY_NAME = {tool['name']: tool for tool in TOOLS}
 
@@ -345,16 +374,39 @@ def invalid(tool, arguments):
     problems += [dict(field=field, problem='必须给出') for field in tool['required'] if field not in arguments]
     for field, value in arguments.items():
         declared = tool['properties'].get(field)
-        if declared is None:
-            continue
-        if declared['type'] == 'string':
-            if not isinstance(value, str):
-                problems.append(dict(field=field, problem='须为字符串'))
-            elif 'enum' in declared and value not in declared['enum']:
-                problems.append(dict(field=field, problem='应为 ' + '、'.join(declared['enum'])))
-        elif type(value) is not int or not declared['minimum'] <= value <= declared['maximum']:
-            problems.append(dict(field=field, problem=f"须为 {declared['minimum']}～{declared['maximum']} 的整数"))
+        if declared is not None:
+            problems += mismatches(field, value, declared)
     return problems
+
+
+def mismatches(field, value, declared):
+    """一个参数对不上声明的地方：字符串（可带 enum、maxLength）、带上下限的整数、数组（条数上下限，每项按 items 核对）、
+    对象（只认声明的字段，required 的都要有）。"""
+    kind = declared['type']
+    if kind == 'string':
+        if not isinstance(value, str):
+            return [dict(field=field, problem='须为字符串')]
+        if 'enum' in declared and value not in declared['enum']:
+            return [dict(field=field, problem='应为 ' + '、'.join(declared['enum']))]
+        if 'maxLength' in declared and len(value) > declared['maxLength']:
+            return [dict(field=field, problem=f"最长 {declared['maxLength']} 字")]
+        return []
+    if kind == 'integer':
+        if type(value) is not int or not declared['minimum'] <= value <= declared['maximum']:
+            return [dict(field=field, problem=f"须为 {declared['minimum']}～{declared['maximum']} 的整数")]
+        return []
+    if kind == 'array':
+        if not isinstance(value, list) or not declared.get('minItems', 0) <= len(value) <= declared.get('maxItems', len(value)):
+            return [dict(field=field, problem=f"须为数组，{declared.get('minItems', 0)}～{declared.get('maxItems', '不限')} 项")]
+        return [problem for index, item in enumerate(value) for problem in mismatches(f'{field}[{index}]', item, declared['items'])]
+    if kind == 'object':
+        if not isinstance(value, dict):
+            return [dict(field=field, problem='须为对象')]
+        found = [dict(field=f'{field}.{name}', problem='没有这个字段') for name in sorted(set(value) - set(declared['properties']))]
+        found += [dict(field=f'{field}.{name}', problem='必须给出') for name in declared.get('required', []) if name not in value]
+        return found + [problem for name, item in value.items() if name in declared['properties']
+                        for problem in mismatches(f'{field}.{name}', item, declared['properties'][name])]
+    return []
 
 
 def call_tool(app, params):

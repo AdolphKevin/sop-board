@@ -94,6 +94,37 @@ def rules_in(raw, name):
     return rules, duplicates
 
 
+def layout(raw):
+    """「业务规则」一节的位置：{lines, spans: 规则编号 → (起始行, 结束行, 标题级别), end: 这一节结束的行}；没有这一节时返回 None。
+    行号对应 lines（统一换行后按行切开），结束行不含在内。同编号再出现（规则正文里的同编号小标题或重复的规则）只取第一处。"""
+    lines = raw.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    headings, fence = [], None
+    for index, line in enumerate(lines):
+        opening = FENCE.match(line)
+        if fence:
+            if re.fullmatch(r' {0,3}' + re.escape(fence[0]) + '{' + str(len(fence)) + r',}\s*', line):
+                fence = None
+            continue
+        if opening:
+            fence = opening[1]
+            continue
+        heading = HEADING.match(line)
+        if heading:
+            headings.append((index, len(heading[1]), inline(re.sub(r'[ \t]+#+[ \t]*$', '', heading[2]))[1].strip()))
+    section = next((position for position, (_, level, text) in enumerate(headings) if level == 2 and text == SECTION), None)
+    if section is None:
+        return None
+    closing = next((position for position, (_, level, _) in enumerate(headings) if position > section and level <= 2), len(headings))
+    end = headings[closing][0] if closing < len(headings) else len(lines)
+    spans = {}
+    for position in range(section + 1, closing):
+        index, level, text = headings[position]
+        found = RULE.match(text)
+        if found and found[1] not in spans:
+            spans[found[1]] = (index, next((later for later, other, _ in headings[position + 1:closing] if other <= level), end), level)
+    return dict(lines=lines, spans=spans, end=end)
+
+
 def sop_names(directory):
     """场景目录里的 SOP 文件名（只列名字，不读内容）。"""
     if directory is None or not directory.is_dir():

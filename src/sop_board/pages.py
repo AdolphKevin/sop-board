@@ -602,8 +602,8 @@ def rules(project, *, catalog, results, query, detail, problem, doubts, counts, 
         decided = [item for item in doubts if item['state'] == 'decided']
         closed = [item for item in doubts if item['state'] == 'closed']
         cards = lambda items: ''.join(doubt_card(project, item, local=local) for item in items)   # noqa: E731
-        how = ('决定须署名。已决定的由开发者的会话写回业务 SOP（sop-board sop submit --settles &lt;编号&gt;），写回后关闭。'
-               if local else '决定须署名。已决定的由开发者的会话写回业务 SOP，写回后关闭。')
+        how = ('决定须署名。已决定的写回业务 SOP 后关闭：开发者的会话用 sop-board sop submit --settles &lt;编号&gt;，常驻 Agent 经 MCP 的 settle_doubts 自动写回。'
+               if local else '决定须署名。已决定的写回业务 SOP 后关闭：由开发者的会话或常驻 Agent 写回。')
         blocks.append(f"""<div class="card" id="doubts"><h2>口径存疑</h2>
   <p class="muted">{how}</p>
   <h3>待决定（{counts["open"]}）</h3><div class="note-list">{cards(open_items) or '<p class="muted">没有等人决定的存疑</p>'}</div>

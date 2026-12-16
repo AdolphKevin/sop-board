@@ -81,7 +81,7 @@ claude mcp add --transport http flow-board http://<看板内网地址>:8787/mcp 
 codex mcp add flow-board --url http://<看板内网地址>:8787/mcp               # Codex
 ```
 
-agent 可以查口径、查场景和提出存疑。只有人在对话里明确做出决定后，agent 才能用 `record_decision` 转达，并署做决定的人的姓名。[MCP 工具与返回字段](docs/reference.md#14-mcp-入口)
+agent 可以查口径、查场景和提出存疑。只有人在对话里明确做出决定后，agent 才能用 `record_decision` 转达，并署做决定的人的姓名。常驻 Agent 在一条需求的存疑都定下后，用 `settle_doubts` 把决定写回本机检出里的业务 SOP 并关闭存疑，校验与 `sop submit` 相同。[MCP 工具与返回字段](docs/reference.md#14-mcp-入口)
 
 ## 角色与入口
 
