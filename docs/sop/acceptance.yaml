@@ -182,7 +182,7 @@ sops:
     entry: "sop-board run launch|prepare --env …、browser do、identity record；browser open --headed、browser release、browser status"
     must:
       - "声明的账号不论在哪个环境都由 AI 用凭据变量直接登录，账号权限能做什么就做什么，像真实用户一样操作，不篡改数据；取值只在环境变量里，记录里遮蔽"
-      - "真实用户本人与未声明账号的登录、人机验证、只发到本人设备的验证码由人在 ego 窗口完成，之后 browser release 交还，标签页与登录保留"
+      - "真实用户本人的账号或未声明账号的登录、只发到本人设备的验证码和浏览器自己弹出的权限请求由使用者在 ego 窗口处理，之后 browser release 交还，标签页与登录保留"
       - "身份租约整机独占，不按环境分开；被别的运行或真人占着时准备返回占用，--wait 排队"
     scenarios:
       - id: ACC-02-P01

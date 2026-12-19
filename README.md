@@ -54,7 +54,7 @@ sop-board check
 - **多 worktree**：同一项目的 main 与各个 git worktree 自动识别为不同检出，环境与端口、受阻与跳过各自隔离，结论旁标出它出自的分支。
 - **环境由你声明和指定**：环境是你起的名字（本机、test、prod），写明各入口在那里的地址；只声明一个时缺省用它，声明了多个时用 `--env` 指定，没说用哪个时会话先问你。每条结论标出它在哪个环境取得，要不要换个环境重验由你决定。
 - **本机环境按产品来**：“本机”由看板按检出拉起，仓库与服务只是搭环境的材料，不要求全部在运行；用不到某个服务的场景照常执行，所选环境暂时不具备条件的场景记未执行（不改变状态），意外故障才记受阻。需要依赖故障的场景在本机用 `sop-board env stop|start <服务>` 模拟，提交时自动恢复；测试、生产环境看板不启停，这类场景记未执行。
-- **身份浏览器用 ego**：每个身份是 ego 浏览器里一份资料上的任务空间（各检出共用，多个身份可以共用一份资料），看板经 `sop-board browser do` 替会话操作它；真人登录、人机验证与浏览器权限由人在 ego 窗口里完成后交还。
+- **身份浏览器用 ego**：每个身份是 ego 浏览器里一份资料上的任务空间（各检出共用，多个身份可以共用一份资料），看板经 `sop-board browser do` 替会话操作它；真实用户本人的账号与未声明账号的登录、只发到本人设备的验证码和浏览器弹出的权限请求由人在 ego 窗口里处理后交还。
 - **自动署名**：登记以本机操作者（缺省 `git config user.name`）署名，会话不再反复询问确认人；草稿的确认人是在看板上同意它的测试同学。
 
 ## 多人共享验收记录
@@ -103,7 +103,7 @@ agent 可以查口径、查场景和提出存疑。只有人在对话里明确�
 | 修好缺陷后复验 | 按项目自己的流程修好后，`sop-board run launch --scope <场景>… --implementer <修复会话>` 由新会话重新执行 |
 | 查线上口径、处理口径存疑 | `sop-board rule search <业务词>`、`sop-board rule show <规则引用>`；`sop-board doubt list`，写回时 `sop-board sop submit --file <SOP> --settles <编号>` |
 | worktree | `sop-board checkout list`，`sop-board checkout create <名称>` |
-| 真人登录与验证 | `sop-board browser open --identity <身份> --headed` 把任务空间交给你，在 ego 窗口里完成后 `browser release` 交还（标签页不关） |
+| 真人登录、本人设备验证码与浏览器权限 | `sop-board browser open --identity <身份> --headed` 把任务空间交给你，在 ego 窗口里完成后 `browser release` 交还（标签页不关） |
 | 看各服务状态、模拟依赖故障 | `sop-board env status`；运行中 `sop-board env stop <服务>` / `env start <服务>` |
 | 接入共享库 | 首选本机看板“设置 → 共享库”；已写连接时，`init <项目>` 列出产品 → 使用者选择 → `init <项目> --join <ID>` 或 `--new` |
 | 验收别人实现的功能 | `sop-board run submit --run N --implemented-by <实现者的操作者>` |

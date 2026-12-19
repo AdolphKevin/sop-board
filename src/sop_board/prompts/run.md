@@ -49,7 +49,7 @@
 
 执行不了的场景按性质写，不看发生在开始前还是执行中：
 
-- **not-executed**（未执行：所选环境暂时不具备，补齐、换一台机器或换一个环境就能执行）：场景用到的服务本机未搭建或被人停着；场景起点要求某个依赖故障而所选环境不能停启服务（finding 写“所选环境 <名称> 不能停启服务”）；缺少入口声明的凭据变量；等人处理的事，即真实账号或未声明账号的登录、人机验证、浏览器权限请求、只发到使用者本人设备的验证码、身份使用次数到上限。写 scenario、status、cause、finding，不附证据。未执行不登记结果、不改变场景状态；是否自动入选取决于有无处置或卡住。
+- **not-executed**（未执行：所选环境暂时不具备，补齐、换一台机器或换一个环境就能执行）：场景用到的服务本机未搭建或被人停着；场景起点要求某个依赖故障而所选环境不能停启服务（finding 写“所选环境 <名称> 不能停启服务”）；缺少入口声明的凭据变量；等人处理的事，即真实用户本人的账号或未声明账号的登录、只发到使用者本人设备的验证码、浏览器自己弹出的权限请求、身份使用次数到上限。写 scenario、status、cause、finding，不附证据。未执行不登记结果、不改变场景状态；是否自动入选取决于有无处置或卡住。
 - **blocked**（受阻：意外故障，或全队都不具备的能力）：服务异常退出（finding 写入口上看到的现象，例如连不上、返回 5xx）；浏览器不可用（`browser-unavailable`，finding 照抄原因）；前置数据准备失败；证据丢失；出现 browser may not be secure；入口或观察能力还没建设；需要停外部共享中间件或不可停服务的故障场景。finding 写明原因。
 - **运行中服务异常退出**：依赖该服务的场景记 blocked、cause: environment。发现后不回头复核起点，照常经入口做完场景余下的步骤，finding 写受影响那一步上看到的现象与请求编号；例如下单前库存服务退出，就照常下单，写下单返回了什么。用 `sop-board attention add --kind 环境问题 --run $run --text "<服务名与入口上看到的现象>"` 登记待人处理，同一服务同一轮只登记一条。
 - **入口整体不可用**：同一个入口看起来对任何操作都失败时，先运行 `sop-board env probe <入口>`，结合真实操作判断。连续挡住 2 条场景时，中止这个入口的其余场景。这 2 条写 blocked、cause: environment，finding 写入口上看到的现象与能看到的请求编号。其余写 not-executed、同类别，finding 写“入口 <名称> 不可用，本轮中止”。用 `sop-board attention add --kind 环境问题 --run $run --text <入口与现象>` 登记一条。同一故障已按服务异常退出登记时沿用原条目。别的入口的场景照常执行，最后照常提交。
@@ -90,7 +90,7 @@ pass、fail 和 skip 沿用原字段。疑似缺陷只在 blocked 行标记，�
 
 用 `sop-board browser do --identity <身份>` 操作本轮持有的身份浏览器。每个身份是 ego 浏览器里的一个任务空间，会话、标签页与登录态由看板保管，所有浏览器操作都经这条命令。identities.json 里带 `problem` 的身份用不了：它的场景写 blocked、cause: environment，finding 照抄 problem。
 
-遇到 iframe、弹窗、新标签页、未知遮挡、要只读探测界面，或入口是 Shopify 后台时，读 sop-board 技能的 references/web.md。
+遇到 iframe、弹窗、新标签页、站点的连接验证页、未知遮挡、要只读探测界面，或入口是 Shopify 后台时，读 sop-board 技能的 references/web.md。
 
 - **一次调用一段脚本**：`browser do --identity <身份> --script -` 从标准输入读一段 ego 脚本（用带引号的 heredoc，`<<'JS'`），短脚本也可以写在 `--` 之后。脚本是异步函数体：`page` 是本身份的当前标签页（ego 的 Page），`task` 是本身份的任务空间（ego 的 TaskSpace），另有 `board` 与 `console`；`return` 的值就是 `result.output`，`console.log` 的内容在 `result.logs`。API 是 ego 原生的，不是 Playwright（没有 `getByRole`、`locator`、`expect`、`context()`）：第一次写之前运行 `ego-browser skill` 读说明，在脚本里 `help("page.click")` 打印某个方法的签名。例：
 
@@ -106,7 +106,8 @@ pass、fail 和 skip 沿用原字段。疑似缺陷只在 blocked 行标记，�
 - **看返回**：`result.ok` 为 false 表示脚本抛出了错误，`result.output` 是错误原文，页面停在出错那一刻，按返回的页面结构决定下一步。`snapshot.text` 是脚本结束后当前标签页的页面结构（ego 格式），元素后的 `[ref=N]` 在下一段脚本里写成 `"@N"` 作为目标；也可以用 `"text=<文字>"`、`"loc=role:button[name='<名称>']"` 或 CSS 选择器。页面变了之后用新的页面结构里的引用。iframe 里的内容也在页面结构里；只看某个区域（包括某个 iframe）加 `--region @N`，或 `--depth <层数>`。只要 `return` 的值时加 `--no-snapshot`。
 - **标签页**：返回里的 `tabs` 列出任务空间的标签页，`current` 是当前标签页，也是下一次调用的 `page`。换标签页用 `board.use("<标签>")`（或传 ego 的 Page），它返回那个标签页，并把之后的页面结构、截图和下一次的 `page` 换过去；`board.current()` 给出当前标签。点击打开的新标签页在 `await task.tabs()` 里，没有标签的先 `await task.adopt(...)`。自己 `task.newPage()` 开的标签页用完 `close()`；当前标签页被关掉时看板回落到活动的或第一个标签页。原生对话框写在返回的 `page.dialog`，用 `page.acceptDialog()` 或 `page.dismissDialog()` 处理。
 - **看板管的事**：任务空间的结束、交出与释放（`task.finish/handOff/release`）、`task.cdp`、取用别的任务空间与资料（`taskSpace`、`claimTaskSpace`、`takeOverTaskSpace`、`listTaskSpaces`、`profiles`），以及清掉整份资料的 `Network.clearBrowserCookies`、`Network.clearBrowserCache`、`Storage.clearCookies`，在脚本里会抛出“由看板管理，脚本里不能调用”。只清一个站点的数据用 `page.cdp("Storage.clearDataForOrigin", …)`。
-- **交给了真人**：命令返回 `browser-user-control`，或输出带 `user_control`，表示 ego 把任务空间交给了使用者（浏览器权限请求，例如页面要访问本地网络；人机验证；或使用者正在窗口里操作）。浏览器权限与人机验证只能由人在 ego 窗口里处理，脚本处理不了。用 `sop-board attention add --kind <权限放行|人机验证> --run $run --scenario <场景键> --text <身份、哪一页、要人做什么>` 登记，告诉使用者处理完运行 `sop-board browser release --identity <身份>`；等不到时该场景写 not-executed、cause: human，转向别的组；交还后重做被打断的那次调用。
+- **连接验证页**出现时放慢对该站的操作，等一两分钟后重开目标页。可重复几次，逐次加长等待，恢复后继续。不要仅因出现验证页就记未执行或登记待人处理。多次等待重开后仍停在验证页时，`finding` 写明各次时刻与页面内容，按上文未执行与受阻的划分裁决。
+- **交给了真人**：命令返回 `browser-user-control`，或输出带 `user_control`，表示任务空间的控制在使用者手里。浏览器自己弹出的权限请求（例如访问本地网络）脚本授予不了，用 `sop-board attention add --kind 权限放行 --run $run --scenario <场景键> --text <身份、哪一页、要人做什么>` 登记。告诉使用者处理完运行 `sop-board browser release --identity <身份>`；等不到时该场景写 not-executed、cause: human，转向别的组；交还后重做被打断的那次调用。
 - **留证**：要核对的内容出现在页面上时加 `--shot`，截图是脚本结束后的当前标签页，存为 `steps/<n>.png`（n 是返回里的 `n`）；结果行的 evidence 直接写这个路径，同一张截图可以写进多条场景。页面上显示的请求编号一并截进图里。
 - **多身份**：每个身份各有任务空间，切换身份就是换 `--identity`。多个身份须同时动作或卡时间的断言，按顺序对各身份调用 `browser do`，在结果行的 actual 里写明各步的时刻；做不到场景要求的精度时写 blocked、cause: capability。
 

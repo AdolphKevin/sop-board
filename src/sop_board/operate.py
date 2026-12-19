@@ -124,7 +124,7 @@ class Driver:
     @staticmethod
     def user_control_text(identity, reason):
         return (f'ego 把身份 {identity} 的任务空间交给了真人（{(reason or "").strip()[:300]}）。'
-                f'浏览器权限、人机验证或登录由人在 ego 窗口里处理，处理完运行 sop-board browser release --identity {identity} 交还，'
+                f'使用者在 ego 窗口里处理完后运行 sop-board browser release --identity {identity} 交还，'
                 f'之后重做被打断的操作；等人处理按待人处理登记')
 
 

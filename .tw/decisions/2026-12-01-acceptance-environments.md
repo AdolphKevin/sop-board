@@ -3,6 +3,7 @@ title: "验收的环境由使用者声明和指定，看板只用入口地址；
 scope: ["self:src/sop_board/config.py", "self:src/sop_board/envs.py", "self:src/sop_board/gate.py", "self:src/sop_board/runs.py", "self:src/sop_board/entries.py", "self:src/sop_board/settings.py", "self:src/sop_board/definitions.py", "self:src/sop_board/browsers.py", "self:src/sop_board/launcher.py", "self:src/sop_board/cli.py", "self:docs/standard.md", "self:AGENTS.md"]
 source: ["使用者决定（2026-12-01）"]
 status: "accepted"
+verified: {"self": {"commit": "2674fa47b4489a4ee1c60565fe51ec51d23a84d3", "date": "2026-12-19"}}
 tags: ["已定决策 33", "环境", "测试环境", "生产环境", "dev", "test", "prod", "--env", "adapter 可选", "入口地址", "账号", "生产账号", "声明的账号", "只读", "数据配方", "fixtures.adhoc", "服务停启"]
 related: ["decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-11-12-environment-by-product.md", "decisions/2026-11-13-one-environment-per-machine.md", "decisions/2026-11-11-declared-test-accounts.md", "decisions/2026-11-13-settings-config-password.md"]
 ---
@@ -18,7 +19,7 @@ related: ["decisions/2026-12-01-primary-value-environments-and-facts.md", "decis
 - 账号与别的环境不同时，在环境里写明入口的凭据变量取哪个环境变量的值；取值仍只放在环境变量里。
 - 环境声明了什么就能用什么，看板不按环境名另定规则：数据配方与临时写入（`fixtures.adhoc`）写明可用的环境，没写的只在有 adapter 的环境可用；服务停启只在声明了 `services` 的 adapter 环境可用。经真实入口、以账号权限能做的操作，包括临时改动的登记与恢复，在哪个环境都照常做。看板不能启停的环境（例如测试、生产）里，场景起点要求某个依赖故障时记未执行，原因写所选环境不能停启服务；换到声明了可停服务的 adapter 环境就能执行。
 - 环境的名称、业务说明与非本机环境的入口地址随产品定义共享，新成员加入产品时预填；adapter 与本机地址仍是本机绑定。设置页“环境适配”一节改为“环境”。
-- **账号**：声明的账号不论在哪个环境都由 AI 直接登录，账号权限有什么就能做什么，像真实用户一样操作，不篡改数据。真实用户本人的账号与未声明的账号由人在 ego 窗口里登录；人机验证与只发到本人设备的验证码由人完成。AGENTS.md 安全边界改为“仅在声明的环境里、以声明账号的权限操作”。
+- **账号**：声明的账号不论在哪个环境都由 AI 直接登录，账号权限有什么就能做什么，像真实用户一样操作，不篡改数据。真实用户本人的账号与未声明的账号由人在 ego 窗口里登录；只发到本人设备的验证码由本人输入。AGENTS.md 安全边界改为“仅在声明的环境里、以声明账号的权限操作”。
 
 ## 备选
 - 生产环境只读：使用者否决。AI 模拟真实用户，账号权限有什么就能做什么，不篡改数据即可。

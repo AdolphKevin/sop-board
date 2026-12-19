@@ -5,11 +5,15 @@
 ## 账号、真人与浏览器权限
 
 - **声明的账号**（凭据在入口 `credential_env` 的变量里，含为验收注册的第三方账号与测试邮箱）：声明即授权，不论本轮在哪个环境；以账号权限像真实用户一样操作，不篡改数据。所选环境的账号不同时，brief.md 的“环境”一节写明凭据变量改取哪个环境变量。未登录时用凭据变量经 `page.fill` 登录（口令按 prompt.md「凭据」经标准输入传入），需要验证码时从声明的测试邮箱读取；每次登录或请求验证码之前先 `sop-board identity record --identity <身份> --kind login|code`，返回 `identity-limit` 时该身份的场景写 not-executed、cause: human。含口令的页面不加 `--shot`。
-- **真人做的部分**：真实用户本人的账号与未声明账号的登录、人机验证、只发到使用者本人设备的验证码，以及浏览器自己弹出的权限请求（本地网络访问、摄像头、通知等）。ego 遇到权限请求或人机验证时会把任务空间交给使用者，`browser do` 返回 `browser-user-control` 或输出带 `user_control`。登记待人处理（`attention add --kind 人机验证|账号登录|权限放行 …`），写明哪个身份、哪一页、要人做什么；等不到人时场景写 not-executed、cause: human。人在 ego 窗口里完成后运行 `sop-board browser release --identity <身份>`，看板取回控制，标签页与登录保留；重做被打断的那次调用。
+- **真人做的部分**：真实用户本人的账号与未声明账号的登录、只发到使用者本人设备的验证码，以及浏览器自己弹出的权限请求（本地网络访问、摄像头、通知等，脚本授予不了）。`browser do` 返回 `browser-user-control` 或输出带 `user_control` 时，任务空间的控制在使用者手里。登记待人处理（`attention add --kind 账号登录|权限放行 …`），写明哪个身份、哪一页、要人做什么；等不到人时场景写 not-executed、cause: human。人在 ego 窗口里完成后运行 `sop-board browser release --identity <身份>`，看板取回控制，标签页与登录保留；重做被打断的那次调用。
 - **权限按资料保存**：浏览器权限按 ego 资料 × 来源保存。同一份资料上允许过一次，之后用这份资料的身份（多个身份可以共用一份资料）都不再询问。
 - **页面里的提示**：测试环境页面自己显示的提示（例如 localhost 自签名证书警告页上的“继续前往”）由执行者在页面上处理；ego 把它当作浏览器提示交给使用者时，按真人处理。
 - 出现 “browser may not be secure” 立即停止，场景写 blocked、cause: environment，finding 照录原文。
 - `browser close` 会结束只存在标签页里的登录，只在使用者要求时用。
+
+## 连接验证页
+
+站点的连接验证页（例如 Cloudflare 的“Your connection needs to be verified before you can proceed”）通常由短时间内的连续操作触发，会自行消失。放慢对该站的操作，等一两分钟后重新打开目标页。若仍显示验证页，可重复几次，逐次加长等待。恢复后继续执行。不要仅因出现验证页就记未执行或登记待人处理。多次等待重开后仍停在验证页时，在 `finding` 中写明各次时刻与页面内容，按[「未执行与受阻」](run.md#未执行与受阻)的通用划分如实裁决。
 
 ## 界面层次
 
@@ -23,7 +27,8 @@
 | 新标签页 | 返回的 `tabs`，或脚本里 `await task.tabs()` | `board.use("<标签>")` 后操作（没有标签的先 `task.adopt`）；自己 `task.newPage()` 开的用完 `close()` |
 | 浏览器原生对话框 | 返回的 `page.dialog` 写明对话框 | `page.acceptDialog([文字])` 或 `page.dismissDialog()` |
 | 已知且与业务无关的遮挡（引导、Cookie 提示） | 产品备注写明 | 按备注关掉 |
-| 人机验证、真人登录过期、权限请求 | 页面文字，或 `browser-user-control` | 按上节真人处理 |
+| 真人登录过期、浏览器权限请求 | 登录提示，或 `browser-user-control` | 按[账号、真人与浏览器权限](#账号真人与浏览器权限)处理 |
+| 连接验证页 | 站点提示需要验证连接 | 按[连接验证页](#连接验证页)等待后重开目标页 |
 | 未知遮挡 | 页面文字 | 停止动作，截图，场景写 blocked |
 
 ## 当前状态与必要导航
@@ -79,7 +84,7 @@ Shopify 项目常有多个入口（后台内嵌应用、店面主题扩展、结
 - **App Bridge modal**：`shopify.modal.show(id)` 打开的全屏弹窗是独立的 iframe，不在 `app-iframe` 内，名称形如 `frame://<应用句柄>/modal/<uuid>`，`src` 是应用页面地址。页面上常同时有一个 0×0 的预加载副本：用上文的 `page.evaluate` 列出 iframe，按 `src` 路径与尺寸认出目标，再用 `--region` 取它的页面结构。
 - **新标签页**：“查看店铺”、主题编辑器、`activateAppId` 深链会在新标签页打开，按返回的 `tabs` 用 `board.use("<标签>")` 换过去再核对。
 - **本地网络访问**：后台内嵌应用加载本机前端（例如 `https://localhost:3000`）时，浏览器询问 admin.shopify.com 能否访问本地网络。ego 会把任务空间交给使用者，由人在 ego 窗口里允许一次（按资料保存），`browser release` 后重做。自签名的 localhost 证书：先用 `const p = await task.newPage(); await p.goto("https://localhost:<端口>")` 打开，页面上有“继续前往”时由执行者点击，再回到后台。
-- **人机验证**：短时间内反复打开主题编辑器等页面会出现 “Your connection needs to be verified before you can proceed”。按真人处理（not-executed、cause: human，登记人机验证），不重试、不绕过。
+- 短时间内反复打开主题编辑器等页面时，若出现[连接验证页](#连接验证页)，按上文等待后重开目标页。
 - **账号**：项目声明的 Shopify 员工账号与测试邮箱不论在哪个环境（含使用者声明的生产店铺）都由执行者用凭据变量登录、读验证码，以账号权限操作；真实用户本人的账号或未声明的账号（例如商家本人、合作伙伴、Google 登录）与只发到使用者本人设备的验证码由人在 ego 窗口里完成。
 - **数据与副作用**：店铺范围取自项目声明与本次选的环境：brief.md 的“环境”一节、入口说明与产品备注写明这个环境对应哪个店铺（开发店铺、测试店铺或使用者声明的生产店铺）。开测前核对页面地址里的店铺句柄与所选环境声明的店铺、场景起点一致，不一致即受阻；声明的账号在这个店铺里有什么权限就做什么，不篡改数据，照旧按场景的 `forbidden_effects` 核对禁止的副作用。订单、客户这类结果到后台对应的页面上核对并截图；场景的预期只在 Admin API 或数据库里看得到（例如 metafield、webhook）时，记 blocked、cause: scenario，finding 写明哪条预期用户在入口上看不到，由审核方改写或移交项目自己的测试。客户在线与离线、会话由 AI 还是人工处理，会改变同一按钮的文字与行为（例如 “Send” 与 “Send email”）：场景写明了哪一支就只走哪一支，遇到另一支即受阻。测试店铺里填了真实邮箱的客户，发消息会真的发邮件，按 `forbidden_effects` 核对对外发送。
 - **回归限制**：沉淀的测试只写在单元、接口、组件三层，不经 ego 里由人登录的后台会话；依赖已登录 Shopify 后台的预期，测试写在接口或组件层，写不出时留给真实入口复核。

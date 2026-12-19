@@ -5,8 +5,8 @@
   资料只能由人在 ego 窗口里建立。
 - 看板经 `ego-browser nodejs --session <会话>` 运行 assets/ego-driver.js 操作任务空间；ego 不开调试端口，
   执行者只经 `sop-board browser do` 操作，不自己连接浏览器。
-- ego 窗口总是有界面。真人登录、人机验证与浏览器权限请求时 ego 把任务空间交给使用者（`browser open --headed`
-  或 ego 自己检测到）；人完成后 `browser release` 由看板取回控制，标签页与登录保留。
+- ego 窗口总是有界面。`browser open --headed` 主动把任务空间交给使用者。运行中 ego 也会因浏览器权限请求交出控制。
+  人完成后 `browser release` 由看板取回控制，标签页与登录保留。
 - 交给与上一次不同的检出时，绕过缓存重新载入该任务空间已打开的页面；不做整份资料的缓存清理（会波及共用资料的
   其他身份与使用者自己的标签页）。
 - ego 不可用或任务空间在租约期间消失时记为浏览器不可用，相关 Web 场景在提交时记受阻，并登记待人处理。

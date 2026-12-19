@@ -1423,7 +1423,7 @@ def parser():
                    help='身份浏览器是 ego 的任务空间。open：找回或建立并打开地址；release：真人完成后由看板取回控制，'
                         '标签页保持打开、之后的运行直接沿用；close：结束任务空间；do：在本轮持有的身份浏览器上运行一段 ego 脚本，返回结果与页面结构')
     p.add_argument('--identity', help='身份编号（open/release/close 缺省 default；status 缺省列出全部）')
-    p.add_argument('--headed', action='store_true', help='open：把任务空间交给真人并持有真人租约（真人登录、人机验证、二次验证）')
+    p.add_argument('--headed', action='store_true', help='open：把任务空间交给真人并持有真人租约（真人登录、本人设备验证码、浏览器权限请求）')
     p.add_argument('--url', help='open：打开的地址（缺省为所选环境的 Web 入口地址）')
     p.add_argument('--env', metavar='环境', help='open --headed：打开哪个声明的环境的入口地址（只声明一个环境时缺省用它）')
     p.add_argument('--run', type=int, help='do：运行编号（缺省取 SOP_BOARD_RUN）')

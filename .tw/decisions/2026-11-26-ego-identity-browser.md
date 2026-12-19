@@ -3,6 +3,7 @@ title: "身份浏览器只用 ego：每个身份是 ego 资料上的任务空间
 scope: ["self:src/sop_board/browsers.py", "self:src/sop_board/operate.py", "self:src/sop_board/assets/ego-driver.js", "self:src/sop_board/runs.py", "self:src/sop_board/entries.py", "self:src/sop_board/web.py", "self:src/sop_board/skills/**", "self:src/sop_board/prompts/run.md"]
 source: ["使用者决定（2026-11-26，原已定决策 32）", "self:docs/reference.md"]
 status: "accepted"
+verified: {"self": {"commit": "2674fa47b4489a4ee1c60565fe51ec51d23a84d3", "date": "2026-12-19"}}
 tags: ["已定决策 32", "决策 32", "浏览器", "ego", "ego-browser", "任务空间", "资料", "profile", "Chrome for Testing", "CfT", "Playwright", "无头", "browser do", "browser open", "browser release", "browser-user-control", "本地网络访问", "浏览器权限", "换检出", "缓存", "证据", "截图"]
 related: ["decisions/2026-11-26-browser-do-ego-native-script.md", "decisions/2026-11-26-drop-browser-layer-guards.md", "decisions/2026-11-11-browser-handover.md", "decisions/2026-11-12-browser-port-roll-forward.md", "decisions/2026-11-13-browser-recovery.md", "decisions/2026-11-13-one-environment-per-machine.md", "decisions/2026-11-23-board-operated-browser-and-product-notes.md", "decisions/2026-12-01-primary-value-environments-and-facts.md"]
 ---
@@ -15,7 +16,7 @@ related: ["decisions/2026-11-26-browser-do-ego-native-script.md", "decisions/202
 - **完全替换，不留双轨**：身份浏览器只有 ego。Playwright 运行时、`browser install`、`sop-board playwright`、playwright-acceptance 技能与 `web_evidence` 删除。
 - **身份是资料上的任务空间**：Web 身份声明 ego 资料（`profile`）。资料只能由人在 ego 窗口里建立，脚本操作不了。多个身份可以共用一份资料（使用者选择），cookie 与缓存随资料共享，任务空间各自独立。看板按名字 `sop-board <项目> <身份>` 为每个身份找回或建立任务空间，各检出共用，经 `ego-browser nodejs` 运行随包的 `assets/ego-driver.js` 操作它。`check` 核对 ego 在、有应答、资料都存在。
 - **执行者只经 `browser do`**：ego 不开放调试端口，执行者不连接浏览器，只用 `browser do` 运行 ego 原生脚本（decisions/2026-11-26-browser-do-ego-native-script.md）。
-- **交给真人与取回**：ego 窗口总是有界面。`browser open --headed` 把任务空间交给使用者并持有真人租约，`browser release` 取回控制，标签页与登录保留。ego 中途自己交给使用者时（权限请求、人机验证）同样由人处理再取回。浏览器权限脚本授予不了，由人在 ego 窗口里允许一次，之后按资料 × 来源保留。
+- **交给真人与取回**：ego 窗口总是有界面。`browser open --headed` 把任务空间交给使用者并持有真人租约，`browser release` 取回控制，标签页与登录保留。ego 中途把任务空间交给使用者时（例如浏览器弹出权限请求），同样由人处理再取回。浏览器权限脚本授予不了，由人在 ego 窗口里允许一次，之后按资料 × 来源保留。
 - **结束与启停**：`browser close` 结束任务空间，资料里的 cookie 保留；看板停止与重启都不关闭任务空间，之后按名字找回。
 - **换检出**：绕过缓存重新载入该身份已打开的页面，不清整份资料的缓存。
 - **不可用**：运行中 ego 没有应答时登记待人处理，提交时受影响身份的 Web 场景记受阻、类别为环境。
