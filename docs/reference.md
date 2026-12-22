@@ -160,7 +160,15 @@ sop-board check
 - `init`：每个目录须是 Git 工作树根目录、有可规范化的 origin、不能重复；数据目录 `<根目录>/<名称>` 不能已存在，也不能位于仓库内。名称以字母或数字开头，只含字母、数字、`.`、`_`、`-`，最长 64。别名取目录名小写化（不以字母开头时加 `r-`，重复时加 `-2`…）。写出 `project.json`（`{"format": "sop-board-project-6", "name": …}`，绑定产品后另有 `product: {id, name}`）与只含 `repos`、`identities` 的 `config.yaml`。对已登记的项目不写仓库目录时，`init <项目> [--join <ID> | --new [--product 名称]]` 列出或绑定共享库里的产品，见 §12。
 - 运行时根目录是 `SOP_BOARD_HOME`（缺省 `~/.sop-board`）；`--data` 指定项目所在的根目录。本机操作者文件 `~/.sop-board/operator` 也在这里。
 - 旧格式数据目录（含 `workspace.json` / `workspace.sqlite3`、`project.json` 格式不符、本机状态 `user_version` 不是 8）一律返回 `project-format`。只有本机状态格式过旧时才适用重建做法：移走 `board.sqlite3`（连同 `-wal`、`-shm`）后重新启动看板，留在旧文件里的本机业务记录不会带入新库。本机状态格式为 8、业务记录还在格式 7 的项目用 `database upgrade` 原地升级，见 §12。
-- 数据根目录（`SOP_BOARD_HOME` 或 `--data`）下另有 `machine.json`（本机标识与显示名，第一次需要时生成一次）与 `evidence/`（本机产出的证据文件，按 sha256 存放，不随项目数据目录重建而丢失）。共享库的搭建、产品的新建与加入见 §12。
+- 数据根目录（`SOP_BOARD_HOME` 或 `--data`）下另有 `machine.json`（本机标识与显示名，第一次需要时生成一次）、`evidence/`（本机产出的证据文件，按 sha256 存放，不随项目数据目录重建而丢失）与 `update.json`（更新检查的记录，见下）。共享库的搭建、产品的新建与加入见 §12。
+
+### 更新提示
+
+从 Git 安装（`uv tool install git+<地址>`）的 sop-board，Agent 经会话入口使用 Flow Board 时顺带检查安装来源上同一分支有没有新提交，有就由 Agent 转告更新建议；看板不定时检查，也不在页面上提示。不自动更新，旧版本照常可用。
+
+- **`status --json`** 顶层始终带 `update`：有更新时为 `{installed, latest, checked_at, changes, command}`（提交写前 7 位；`changes` 是 GitHub 上两版之间的改动页，别的托管为 null；`command` 是一行更新命令：uv 安装为 `uv tool upgrade sop-board && sop-board skills install`，看板在运行时末尾加 `&& sop-board restart <项目>`），否则为 null。文字输出不检查、不显示。
+- **检查**：所装的提交取自安装时写下的 `direct_url.json`；最新提交用 `git ls-remote <安装地址> <安装时的分支或标签，缺省 HEAD>` 查（与安装走同一套 Git 凭据和代理，不弹出凭据提示，5 秒超时）。从本地目录安装、源码运行、安装时钉在某个提交上的不检查。结果写进数据根目录的 `update.json`：`{url, ref, installed, checked_at, latest, error?}`，一小时内对现在所装的一版查过的 `status` 直接用它。查不到时记下 `error`，保留上次对同一版查到的 `latest`；`installed` 与现在所装的提交不同的记录作废。
+- **`sop-board --version`** 另写所装提交，并当场查一次（10 秒超时）后写一行“更新：”：已是最新、有新版本（附改动页与命令）、查不到（原因）或不检查。
 
 ### 项目与检出的识别
 

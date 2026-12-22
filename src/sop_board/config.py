@@ -777,8 +777,9 @@ class Project:
             result.setdefault(alias, []).extend(Path(p) for p in paths)
         return result
 
-    def serve_command(self):
-        command = f'sop-board serve {self.name}'
+    def serve_command(self, verb='serve'):
+        """启动（或 restart、stop）本项目看板的命令；数据根目录不是缺省时带 --data。"""
+        command = f'sop-board {verb} {self.name}'
         if self.data.parent != HOME.resolve():
             command += f' --data {self.data.parent}'
         return command

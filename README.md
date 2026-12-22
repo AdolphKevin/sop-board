@@ -42,6 +42,8 @@ sop-board serve demo --lan                  # 看板守护进程：工作台、�
 sop-board check
 ```
 
+从 Git 安装的，仓库有新提交时，会话里的 Agent 用到 Flow Board 时会转告“有新版本”，附改动页和更新命令（`uv tool upgrade sop-board && sop-board skills install`，再 `sop-board restart <项目>`）；更新与否由你决定，旧版本照常可用。`sop-board --version` 也会当场查一次。
+
 装好以后，在产品仓库的 Codex / Claude Code 会话里直接说“开始验收”“这条规则改成……”“把通过的场景写成自动测试”“合并收件箱里的用例”“这几步改动怎么安排验收”，随包 `sop-board` 技能会调用对应命令。
 
 ## 它怎么做到的

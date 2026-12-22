@@ -49,11 +49,14 @@ GROUPS = {
 
 
 def version():
+    from . import updates
     try:
         distribution = metadata.distribution('sop-board')
         direct = json.loads(distribution.read_text('direct_url.json') or '{}')
         source = direct.get('url') or str(distribution.locate_file(''))
-        return f'sop-board {distribution.version}\n安装来源：{source}\n代码位置：{Path(__file__).resolve().parent}'
+        commit = (direct.get('vcs_info') or {}).get('commit_id')
+        return '\n'.join([f'sop-board {distribution.version}', f'安装来源：{source}', *([f'所装提交：{commit[:7]}'] if commit else []),
+                          f'代码位置：{Path(__file__).resolve().parent}', updates.describe(config.HOME)])
     except metadata.PackageNotFoundError:
         root = Path(__file__).resolve().parents[2]
         found = re.search(r'^version = "([^"]+)"', (root / 'pyproject.toml').read_text(), re.M)
@@ -240,12 +243,16 @@ def cmd_checkout(args):
 
 
 def cmd_status(args):
-    from . import daemon
+    from . import daemon, updates
     context = load(args, require=False)
     project = context.project
+    board = daemon.wait_restart(project)
     result = dict(ok=True, project=project.name, operator=config.operator(), checkout=context.checkout.public(local=True),
                   configured=project.configured, problems=project.problems, notices=project.recovery_notices(),
-                  daemon=dict(daemon.wait_restart(project), command=project.serve_command()), held=[])
+                  daemon=dict(board, command=project.serve_command()), held=[],
+                  # 更新建议只给 Agent 用的 JSON：会话入口顺带查，由 Agent 转告（见 updates）。
+                  update=updates.notice(project.data.parent, restart=project.serve_command('restart') if board['running'] else None)
+                  if args.json else None)
     try:
         with context.store.records():
             pass
