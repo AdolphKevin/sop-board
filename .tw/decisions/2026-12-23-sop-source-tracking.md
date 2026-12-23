@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/config.py", "self
 source: ["使用者说明（2026-12-23）：原型、Flow Board、文档平台是面对不同人群的独立产品，统一成一个入口总有一方要妥协；常驻 Agent 只在特定频道里活跃，产品和研发用自己的 agent 改原型或 Flow Board 时不会通知它，靠它同步已经名存实亡；Flow Board 本身是通用产品，改造要从这点考虑", "使用者确认（2026-12-23）：按“只改资料这个概念、两个方向都比对、只提示不拦”的方向实现，本条与 docs/sop/rules.yaml 的 RUL-08 一并确认"]
 status: "accepted"
 tags: ["资料", "出处", "资料位置", "sources", "sop prepare", "sop submit", "确认记录", "口径同步", "口径清单", "原型", "PRD", "上游", "资料变了", "资料还没写上", "只在本机", "重新登记", "写回", "常驻 Agent", "Notion", "settle_doubts"]
-related: ["decisions/2026-12-09-clarify-before-development-and-assign-with-rules.md", "decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md", "decisions/2026-12-16-standing-agent-settles-doubts.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "rules/sop-multiple-submissions.md", "rules/online-rules-from-online-branch.md", "rules/shared-records-without-local-paths.md"]
+related: ["decisions/2026-12-23-sop-rules-quote-sources.md", "decisions/2026-12-09-clarify-before-development-and-assign-with-rules.md", "decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md", "decisions/2026-12-16-standing-agent-settles-doubts.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "rules/sop-multiple-submissions.md", "rules/online-rules-from-online-branch.md", "rules/shared-records-without-local-paths.md"]
 ---
 # 业务 SOP 的资料记下出处，资料或规则单方面改了都提示；定下的口径先写进资料，再改规则
 
@@ -29,13 +29,13 @@ related: ["decisions/2026-12-09-clarify-before-development-and-assign-with-rules
    - `sop prepare` 取那个分支上最新的一版，本机副本旧了不影响；本机改了还没推送的，算只在本机。
    - 规则与确认记录用名字称呼资料，不再用每次重排的 S1、S2。
    - 再次登记不用先删确认记录：命令更新确认人、时间和这次用到的资料，其余资料保留（没有声明资料位置的项目也这样）。不再是依据的，会话删掉那一行。
-3. **两个方向都查**：
-   - 资料变了：资料位置上的内容和登记时不同，或文件已经不在。
-   - 资料还没写上：新定或改过口径的规则，要写明出自资料位置里的哪份资料，而且那份资料在这份 SOP 上次登记之后有新的一版；第一次登记时，在资料位置里即可。不满足的规则写进确认记录，`settle_doubts` 写回的也一样。
+3. **两个方向都查**，拿规则引用的原文和资料比，怎么比见 decisions/2026-12-23-sop-rules-quote-sources.md：
+   - 资料变了：规则引用的那句话在资料位置上改了或没了。
+   - 资料还没写上：新定或改过口径的规则，引用的原文在资料位置里找不到，或没有跟着换。这些规则写进确认记录，`settle_doubts` 写回的也一样。
    - 是否改过口径，和登记过的内容比，只改引用写法不算。登记过的内容记在业务记录库这次工作的结果里，不升格式；没有记录时以线上分支那一版为底。
 4. **什么时候比**：`sop prepare`、`run prepare` 立刻取最新一版（两次至少隔 15 秒），`status` 与看板最多每 5 分钟取一次。`run prepare` 与 brief 只列本轮场景引用到的业务 SOP，`status`、`sop prepare` 与业务 SOP 页列全部。上面两类一直提示到处理完，资料变了的附查看差异的命令；“只在本机”合成一行。取不到或读不到时写明，不说成一致，原因只在本机给出。
-5. **重新登记就是处理完**：看过不影响口径的，也重新登记一次。资料本来就写着、或口径来自别的规则的，用 `sop submit --source-ok <规则编号> --note <理由>`。
-6. **先写资料，再改规则**：声明了资料位置时，会话把对话里定下的口径先写进资料，给使用者看过再推送，然后以新的一版为资料改规则、登记。
+5. **规则跟上才算处理完**：按资料改规则或它引用的原文，再登记一次。不用改的，或口径来自别的规则的，用 `sop submit --source-ok <规则编号> --note <理由>`。
+6. **先写资料，再改规则**：声明了资料位置时，会话把对话里定下的口径先写进资料，给使用者看过再推送，然后改规则、引用刚写进去的原文、登记。
 7. **不做的事**：不解析资料的格式；看板不改、不推送资料仓库；不因为对不上拦登记、准备或验收。
 
 ## 备选
@@ -43,14 +43,12 @@ related: ["decisions/2026-12-09-clarify-before-development-and-assign-with-rules
 - 常驻 Agent 一次改三处：别人用自己的 agent 改了哪一处，它不知道。
 - 搬进同一个入口，或把 Flow Board 嵌进原型：搬到哪边都有人用不了。
 - 看板把规则的改动写回资料：要认识每个项目的格式，还要替人改别人的仓库。
-- 逐条比对口径清单：要规定资料的格式，别的项目用不上。先比整份文件，误报多了再说。
 - 对不上时拦住验收：资料里改一个错字也会让验收停下。
 - 把资料仓库登记进 `repos`：会算进产品快照与 worktree，资料一改就重启本机环境。
 
 ## 后果
 
-- 资料里改了不相干的内容也会提示，看过差异、重新登记一次就消失。
-- 看板不核对新口径是否真的写在资料里：登记时列出改了口径的规则和它出自哪份资料，由会话逐条核对。规则改了却没有重新登记的，看不出来。
+- 规则改了却没有重新登记的，看不出来。
 - 没有进仓库的资料（如文档平台）算只在本机，不比较。资料随功能分支走的项目不必声明。
 - 声明之前登记的业务 SOP 没有出处，不提示，下次登记时补上。
 - “文档落后于口径”的清单由看板列出、改规则的会话处理，不再由口径确认人清理（decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md）。

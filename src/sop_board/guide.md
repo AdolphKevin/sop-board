@@ -192,7 +192,7 @@ docker run -d --name sopboard-pg --restart unless-stopped -p 5432:5432 \
 sources: {repo: /absolute/docs, branch: main, path: prd}   # repo 是资料仓库在本机的副本，不写进 repos；path 省略时整个仓库都是资料
 ```
 
-之后登记的业务 SOP 记下每份资料的出处。资料有了新的一版，或规则改了口径而资料没有跟着写时，`status`、`sop prepare`、`run prepare` 与看板的业务 SOP 页都会提示，处理办法见随包技能的 references/author-sop.md。看板只读取资料仓库，不改它。每台机器各填自己的副本。资料和代码放在同一个功能分支上一起改的，不用填。
+之后登记的业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对。引用的那句话在资料里改了，或规则改了口径而资料里没有写时，`status`、`sop prepare`、`run prepare` 与看板的业务 SOP 页都会指出是哪条规则、哪句话。处理办法，以及已有的业务 SOP 怎样和资料对齐一次，见随包技能的 references/author-sop.md。资料要是文本（Markdown、HTML、代码都行），Word 和图片核对不了。看板只读取资料仓库，不改它。每台机器各填自己的副本。资料和代码放在同一个功能分支上一起改的，不用填。
 
 ## 交给开发者的产品仓库约定
 

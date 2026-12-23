@@ -236,7 +236,8 @@ def settle_doubts(context, arguments, _app):
             + (f"关闭了 {'、'.join(f'#{n}' for n in result['settled'])}。" if result['settled'] else '')
             + (f"{'、'.join(f'#{n}' for n in result['unchanged'])} 之前已关闭。" if result['unchanged'] else '')
             + '改动还没提交，随这个分支由开发者提交。'
-            + (f"资料还没写上：{'、'.join(result['sources_behind'])}。把这几条的结论告诉维护资料的人，写进资料。" if result['sources_behind'] else '')
+            + (f"资料还没写上：{'、'.join(result['sources_behind'])}{'（' + '；'.join(result['sources_lacking']) + '）' if result['sources_lacking'] else ''}。"
+               '把这几条的结论告诉维护资料的人，写进资料。' if result['sources_behind'] else '')
             + (result['sources_note'] + '。' if result['sources_note'] else ''))
     return text, {field: result[field] for field in ('file', 'checkout', 'branch', 'rules', 'settled', 'unchanged', 'sources_behind')}
 

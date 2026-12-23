@@ -334,6 +334,7 @@ code.command { font: 12.5px var(--mono); padding: 3px 8px; border-radius: 6px; b
 .markdown pre code { padding: 0; border: 0; background: none; }
 .markdown pre.mermaid { background: var(--panel); text-align: center; }
 .markdown strong { font-weight: 650; }
+.markdown blockquote { margin: 0 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid var(--line); color: var(--text-2); }
 .table-scroll { overflow-x: auto; margin: 0 0 12px; }
 .pager { display: flex; justify-content: space-between; }
 
@@ -451,4 +452,5 @@ ul.links { margin: 0; padding-left: 18px; }
 .block.source { box-shadow: inset 3px 0 0 #444ce7, var(--shadow); }
 .block.source p { margin: 0; overflow-wrap: anywhere; }
 .block.source p + p { margin-top: 6px; }
+.block.source p.more { margin: 3px 0 0 14px; }
 pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4px; padding: 10px 12px; background: var(--notrun-bg); border-radius: 6px; font-size: 12.5px; }

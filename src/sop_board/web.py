@@ -802,9 +802,14 @@ def sop_api(app, request):
             documents.append(dict(name=path.name, problem=f'无法读取：{error}', sections=[]))
             continue
         parts = sections(raw, path.name)
-        # 这份 SOP 的资料提示：资料变了、资料还没写上、只在本机，以及没有取到最新一版或没有比较。
-        mine = sources.narrow(prompts, {path.name}, local_only=True)
-        behind = {rule for item in mine['behind'] for rule in item['rules']} if mine else set()
+        # 这份 SOP 的资料提示：资料变了、资料还没写上、另有改动、只在本机，以及没有取到最新一版或没有比较；涉及的规则各写一句。
+        mine, about = sources.narrow(prompts, {path.name}, everything=True), {}
+        for item in mine['behind'] if mine else []:
+            for rule in item['rules']:
+                about.setdefault(rule['rule'], []).append('资料里找不到它引用的原文' if rule['missing'] else '这条规则改了口径，资料还没写上')
+        for item in mine['changed'] if mine else []:
+            for rule in item['rules']:
+                about.setdefault(rule['rule'], []).append('它用到的资料有新的一版' if item['blind'] else '它引用的资料原文改了')
         inside = False
         for part in parts:
             # 规则小节只在「业务规则」一节里（同 sop_rules.rules_in）：别的章节按规则编号起的小标题不是规则。
@@ -818,9 +823,11 @@ def sop_api(app, request):
             # 规则小节：这条规则上还有没写回的口径存疑时标出来，改它之前先看人的决定。
             if rule and doubted.get(sop_rules.reference(path.name, rule[1])):
                 part.update(rule=sop_rules.reference(path.name, rule[1]), doubts=doubted[sop_rules.reference(path.name, rule[1])])
-            if rule and rule[1] in behind:
-                part.update(source_behind=True)
-        documents.append(dict(name=path.name, sections=parts, source_prompts=mine['text'] if mine else []))
+            if rule and rule[1] in about:
+                part.update(source_note='；'.join(dict.fromkeys(about[rule[1]])))
+        # 只写了哪几份只在本机的，没有要处理的，左树不标。
+        documents.append(dict(name=path.name, sections=parts, source_prompts=mine['text'] if mine else [], source_alert=bool(
+            mine and any(mine[field] for field in ('changed', 'behind', 'others', 'elsewhere', 'note')))))
     return json_response(dict(ok=True, checkout=context.checkout.name,
                               checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()], documents=documents))
 

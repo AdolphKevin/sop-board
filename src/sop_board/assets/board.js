@@ -1797,14 +1797,14 @@
       section.inflight_elsewhere?.length ? el('span', {class: 'tag inflight',
         title: '别处也在改这条规则：' + section.inflight_elsewhere.map(inflightWho).join('；')}, '别') : null,
       section.doubts ? el('span', {class: 'tag doubt', title: `这条规则有 ${section.doubts} 条口径存疑还没写回，改它之前先到“线上口径”页看人的决定`}, '疑') : null,
-      section.source_behind ? el('span', {class: 'tag source', title: '这条规则改了口径，资料还没写上'}, '资') : null);
+      section.source_note ? el('span', {class: 'tag source', title: section.source_note}, '资') : null);
   }
 
-  // 这份业务 SOP 的资料提示；缩进的行是上一行的补充（本机看差异的命令）。
+  // 这份业务 SOP 的资料提示；缩进的行是上一行的补充：改动前后的句子，本机另有看差异的命令。
   function sourcesBlock(doc) {
     if (!doc.source_prompts?.length) return null;
     return el('section', {class: 'block source'}, el('h3', {}, '资料'),
-      doc.source_prompts.map(line => el('p', {class: line.startsWith(' ') ? 'mono small' : ''}, line.trim())));
+      doc.source_prompts.map(line => el('p', {class: line.startsWith(' ') ? 'more small' + (line.includes(' git -C ') ? ' mono' : '') : ''}, line.trim())));
   }
 
   function renderDocFilters() {
@@ -1852,7 +1852,7 @@
         groups.push(group('d:' + doc.name, false, filtering,
           el('span', {class: 'group-label'}, el('span', {class: 'fname', title: doc.name}, doc.name.replace(/\.md$/, '')),
             questions.length ? el('span', {class: 'tag ' + (open ? 'warn' : 'pass')}, open ? `待答复 ${open}` : `已答复 ${questions.length}`) : null,
-            doc.source_prompts?.length ? el('span', {class: 'tag source', title: doc.source_prompts.filter(line => !line.startsWith(' ')).join('；')}, '资') : null),
+            doc.source_alert ? el('span', {class: 'tag source', title: doc.source_prompts.filter(line => !line.startsWith(' ')).join('；')}, '资料') : null),
           el('div', {class: 'nodes'}, doc.problem ? el('p', {class: 'finding'}, doc.problem) : rows), 'group file'));
       }
       tree.replaceChildren(...(groups.length ? groups : [el('p', {class: 'muted pad'}, docs.data.documents.length ? '没有符合条件的章节' : '场景目录下没有业务 SOP（.md）')]));

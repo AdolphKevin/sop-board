@@ -325,7 +325,7 @@ def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), not
     """一次编写工作可分别提交多份 SOP（新 SOP 与随之改正的已有 SOP），结果累计为 files 清单。
     文末的确认记录由这里更新：确认人、时间与这次用到的资料，其余资料保留（见 sources.register）。
     settles 是这份 SOP 写回了决定的口径存疑编号：提交前核对它们都已有人的决定，提交成功后关闭。
-    source_ok 是资料不用改的规则编号，note 是理由。"""
+    source_ok 是和资料对不上、但写明不用改的规则编号，note 是理由。"""
     work = load_work(context, 'author', work_id)
     if settles:
         from . import doubts
@@ -340,12 +340,13 @@ def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), not
         reject(422, 'sop-invalid', 'content', '；'.join(problems))
     earlier = json.loads(work['result']).get('files', []) if work['result'] else []
     submitted = [item for item in earlier if item['file'] != path.name]
+    before = [one for item in earlier if item['file'] == path.name for one in item.get('registered', ())]
     confirmed_at = now()
     record, registered, check = sources.register(context, path.name, text, record, Path(work['dir']), by=by, at=confirmed_at,
                                                  source_ok=source_ok, note=note)
     from . import works
     from .checkouts import branch_of
-    submitted.append(dict(file=path.name, confirmed_by=by, confirmed_at=confirmed_at, registered=registered))
+    submitted.append(dict(file=path.name, confirmed_by=by, confirmed_at=confirmed_at, registered=[*before, registered]))
     works.finish(context.store, work, checkout=context.checkout.name, branch=branch_of(context.project, context.checkout),
                  result=dict(files=submitted))
     path.write_text(text.rstrip() + '\n\n' + record.render(), encoding='utf-8')
@@ -365,7 +366,7 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
     新增的编号接着往后排、放在「业务规则」一节末尾。文件取本机检出场景目录里的这份 SOP（几个检出都有时用 branch 指定）。
     校验与 sop submit 相同，存疑没有人的决定、挂在别的 SOP 上或改完不合格时，文件不动、存疑不关。
     合格时在文末的确认记录里加一行：确认人是做决定的人，写明按哪几条存疑的决定、由谁写回，原来的确认行与资料保留在后面。
-    声明了资料位置时一并核对改过口径的规则有没有写进资料（见 sources.written_back）。"""
+    声明了资料位置时一并核对改过的规则引用的资料原文（见 sources.written_back）。"""
     from . import checkouts, doubts, sop_rules
     by = signer_name(by)
     ids = list(dict.fromkeys(doubt_ids or []))
@@ -464,9 +465,7 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
     numbers_text = '、'.join(f'#{number}' for number in ids)
     stamp = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')
     record = record or sources.Record()
-    before = {rule['rule']: rule['meaning'] for rule in sop_rules.rules_in(head, name)[0]}
-    changed = {rule['rule'] for rule in sop_rules.rules_in(text, name)[0] if before.get(rule['rule']) != rule['meaning']}
-    sources.written_back(target, name, text, record, changed, place)
+    lacking = sources.written_back(target, name, head, text, record, place)
     record.signers.insert(0, f"- 确认人：{'、'.join(deciders)}（口径存疑 {numbers_text} 的决定，{by} 经 MCP 写回，{stamp}）")
     staged = path.with_name(path.name + '.writing')
     staged.write_text(text.rstrip() + '\n\n' + record.render(), encoding='utf-8')
@@ -480,7 +479,7 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
         pass
     return dict(ok=True, file=name, checkout=checkout.name, branch=branches[checkout.name], rules=written,
                 settled=closed['closed'], unchanged=closed['unchanged'],
-                sources_behind=record.behind if place else [], sources_note=place.note(local=False) if place else None)
+                sources_behind=record.behind if place else [], sources_lacking=lacking, sources_note=place.note(local=False) if place else None)
 
 
 def sop_files(context):

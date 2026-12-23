@@ -1082,7 +1082,7 @@ def cmd_sop(args):
             return fail('file-required', [dict(field='file', problem='请用 --file 给出 SOP 文件')], 2)
         note = (args.note or '').strip()
         if bool(args.source_ok) != bool(note):
-            return fail('invalid-arguments', [dict(field='note', problem='--source-ok 与 --note 一起用：--source-ok <规则编号> --note <资料不用改的理由>')], 2)
+            return fail('invalid-arguments', [dict(field='note', problem='--source-ok 与 --note 一起用：--source-ok <规则编号> --note <不用改的理由>')], 2)
         emit(authoring.sop_submit(context, args.file, by=signer(args), work_id=args.work, settles=args.settles or [],
                                   source_ok=list(dict.fromkeys(args.source_ok or [])), note=note))
     return 0
@@ -1497,8 +1497,8 @@ def parser():
     p.add_argument('--settles', type=int, action='append', metavar='存疑编号',
                    help='submit：这份 SOP 写回了这条口径存疑的决定，提交成功后关闭它（可重复）')
     p.add_argument('--source-ok', action='append', metavar='规则编号',
-                   help='submit：这条规则改了口径，资料不用改（资料本来就写着，或口径来自别的规则）；要带 --note（可重复）')
-    p.add_argument('--note', help='submit：资料不用改的理由，写进确认记录')
+                   help='submit：这条规则和资料对不上但不用改（资料本来就写着、口径来自别的规则，或资料改了而规则不受影响）；要带 --note（可重复）')
+    p.add_argument('--note', help='submit：不用改的理由，写进确认记录')
     p.set_defaults(handler=cmd_sop)
 
     rule = actions('rule', cmd_rule)

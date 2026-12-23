@@ -73,7 +73,14 @@ def fetch(repo, branch):
         return f'git fetch 超过 {FETCH_TIMEOUT} 秒没有完成'
     except OSError as failure:
         return str(failure)
-    return (os.fsdecode(done.stderr).strip().splitlines() or ['git fetch 失败'])[-1][:300] if done.returncode else None
+    return why(done.stderr) if done.returncode else None
+
+
+def why(stderr):
+    """git 报错里写明原因的那一行：空行后面是套话，“Could not read from remote repository”只说读不了，原因在它前面。"""
+    said = os.fsdecode(stderr).strip().split('\n\n')[0].splitlines()
+    told = [line for line in said if 'Could not read from remote repository' not in line]
+    return (told or said or ['git fetch 失败'])[-1].strip()[:300]
 
 
 def pull(repo, branch, path, *, force=False):

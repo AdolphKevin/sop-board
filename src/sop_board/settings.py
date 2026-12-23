@@ -9,7 +9,7 @@ import tempfile
 
 import yaml
 
-from . import config, products, peers, scenarios, browsers
+from . import config, products, peers, scenarios, browsers, sources
 from .entries import identities
 from .errors import APIError, reject
 from .redaction import names, ENV_NAME
@@ -141,6 +141,11 @@ def read(app):
     use = occupants(app)
     sections = {key: dict(content={f: value[f] for f in fields if f in value},
                           problems=section_problems(values, key), occupants=use[key]) for key, fields in SECTIONS.items()}
+    if app.project.sources and not app.project.sources['problem']:
+        # 资料的分支读不到不挡保存，在分支一栏写明；这里只看上一次取到的，打开设置页不用等远端。
+        place = sources.Place(app.project, fetch=False)
+        if place.commit is None:
+            sections['repositories']['problems'].append(dict(field='sources.branch', problem=place.unreadable()))
     shared = sections['shared']['content'].get('shared_database', {})
     if isinstance(shared, dict):
         saved = 'password' in shared
@@ -309,6 +314,8 @@ def save_section(app, request):
                 locked(owners)
         validate(app, before, candidate, section)
         write(app, raw, candidate)
+    if section == 'repositories' and app.project.sources and before.get('sources') != content.get('sources'):
+        sources.Place(app.project)      # 换了资料位置马上取一次，读不到时这次保存的回答里就写明
     if section in ('verification', 'environment', 'fixtures') and app.project.shared and app.project.binding():
         from . import definitions
         try:

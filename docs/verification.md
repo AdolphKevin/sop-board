@@ -73,7 +73,7 @@ git -C "$O" config remote.origin.pushurl "$R/demo-shop/docs.git"
 ```
 
 - 资料位置在本机设置页「仓库与场景目录」填 `$T/docs`、`main`、`prd`。
-- 看板按节奏取最新的资料（reference.md §9“资料的出处与变化”）。`sop prepare` 与 `run prepare` 距上一次取得满 15 秒再运行。`status` 与页面最多 5 分钟后才看得到别人的改动：初始状态要求资料已经变了的（RUL-08-P04），先等 `sop-board status` 列出“资料变了”，再开会话。
+- 看板按节奏取最新的资料（reference.md §9“资料的出处与变化”）。`sop prepare` 与 `run prepare` 距上一次取得满 15 秒再运行。`status` 与页面最多 5 分钟后才看得到别人的改动：初始状态要求资料已经变了的（RUL-08-P04、RUL-08-N01），先等 `sop-board status` 列出“资料变了”，再开会话或开始操作。
 - RUL-08-P02 的存疑在登记之后造：`sop-board doubt raise --rule 'partial-refund.md#R2' --title … --text …`，再用 `sop-board doubt decide <编号> --as 林审 --text <决定>` 记下决定。
 
 ### 两个环境与演示测试环境

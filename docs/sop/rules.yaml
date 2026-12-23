@@ -1,5 +1,5 @@
 # 新版现行场景：业务规则跟着对话更新（编写 SOP、草稿审阅、合并用例、场景历史、线上口径、口径存疑、别的分支在改、资料出处）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - “演示 PRD”指 examples/demo-shop/materials/prd-partial-refund.md（部分退款需求）；“refund.md”指 app 场景目录下已登记的退款 SOP（R1 申请期限、R2 退款金额与次数）。
@@ -18,13 +18,13 @@
 #     “资料位置”指在本机设置页“仓库与场景目录”填的资料仓库副本、分支 main、目录 prd。
 #     “别人改资料”指从资料仓库的另一个副本提交并 git push origin main；看板填的那个副本不动。
 #   - “部分退款材料”指测试者放进 app 场景目录的两份文件：partial-refund.md（六个标题齐全；R1 金额不超过实付金额，R2 每单只能成功一次，
-#     R3 签收超过 7 天不能申请、沿用 refund.md#R1（没有反引号）；每条都写明来源 prd-partial-refund.md 与原文），
+#     R3 签收超过 7 天不能申请、沿用 refund.md#R1（没有反引号）；每条都写明来源 prd-partial-refund.md，用 > 开头的行引用它的一句原文），
 #     和已确认的场景文件 partial.yaml（PARTIAL-R1-P01 引用 partial-refund.md#R1）。
 #   - RUL-08 的各场景使用独立的演示仓库和数据目录。
 
 metadata:
-  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 生成场景草稿时修改业务交叉的已有场景；测试同学在工作台对照检查清单与 SOP 原文审阅草稿，全部同意后确认，确认人为同意人；测试同学上传的用例经会话合并，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，资料或规则单方面改了都提示到重新登记，对话里定下的口径先写进资料"
-  version: 4
+  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 生成场景草稿时修改业务交叉的已有场景；测试同学在工作台对照检查清单与 SOP 原文审阅草稿，全部同意后确认，确认人为同意人；测试同学上传的用例经会话合并，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对，资料或规则单方面改了都指出是哪条规则、哪句话，提示到规则跟上，对话里定下的口径先写进资料"
+  version: 5
   owner: "blur.yin"
   status: confirmed
   sources:
@@ -65,6 +65,9 @@ metadata:
       version: "634afec"
       confirmed_by: "blur.yin"
     - ref: ".tw/decisions/2026-12-23-sop-source-tracking.md"
+      version: "2026-12-23"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-23-sop-rules-quote-sources.md"
       version: "2026-12-23"
       confirmed_by: "blur.yin"
   tags: ["rules", "authoring", "draft", "review", "cases", "merge", "history", "decision-37", "online-rules", "doubts", "inflight", "branch-names", "source-tracking"]
@@ -586,13 +589,15 @@ sops:
     must:
       - "资料位置可选，写明一个仓库、分支与目录；没有声明时不比较、不提示"
       - "确认记录写明每份资料来自资料位置的哪一版，不在里面的写只在本机；再次登记时其余资料保留"
-      - "资料变了、资料还没写上，都由看板自己取最新一版来查，一直提示到处理完；没取到或没比较时写明，不说成一致"
+      - "登记时，看板拿新定或改过的规则引用的原文到资料里逐字找；没有引用、找不到，或规则改了而引用没换的，列为资料还没写上，写明哪条规则、哪句话"
+      - "资料有了新的一版时按句比较：引用的那句话改了，列出规则与改动前后两句；没有规则引用的改动单独列出；只换排版或先后不提示"
+      - "由看板自己取最新一版来查，一直提示到规则跟上；没取到或没比较时写明，不说成一致"
       - "只提示，不拦登记、准备与验收；看板不改、不推送资料仓库"
       - "声明了资料位置时，会话把对话里定下的口径先写进资料，再改业务 SOP"
     scenarios:
       - id: RUL-08-P01
         polarity: positive
-        title: 登记时记下资料出处；别人改了资料后，开工和验收前都提示，按新版重新登记后消失
+        title: 登记时记下资料出处；别人改了资料后，开工和验收前都指出受影响的那条规则与改动前后两句，规则跟上后才消失
         actor: 开发者
         priority: P0
         verify: cli
@@ -602,29 +607,32 @@ sops:
           - "有一份已准备、没提交的 SOP 编写工作；仓库外有一份 notes.md"
         steps:
           - "在本机设置页“仓库与场景目录”填资料位置并保存，看板不重启"
-          - "在 app 目录运行 sop-board sop prepare --source <资料仓库副本>/prd/prd-partial-refund.md --source <notes.md>，再运行 sop-board sop submit --file <partial-refund.md>；查看它的文末、sop-board status 与内网业务 SOP 页"
-          - "别人改资料：把演示 PRD 的“金额不超过实付金额”改为“金额不低于 1 元、不超过实付金额”，同一次推送还改了 other.md"
+          - "在 app 目录运行 sop-board sop prepare --source <资料仓库副本>/prd/prd-partial-refund.md --source <notes.md>，再运行 sop-board sop submit --file <partial-refund.md>；查看输出、它的文末、sop-board status 与内网业务 SOP 页"
+          - "别人改资料：把演示 PRD 的“金额不超过实付金额”改为“金额不超过实付金额的 50%”，给“每单只能成功一次”加粗，末尾加一条“部分退款成功后给买家发送邮件通知”；同一次推送还改了 other.md"
           - "距上次取得至少 15 秒后运行 sop-board run prepare --scope PARTIAL-R1-P01 --env 本机 --session S1，看过输出与 brief.md 后放弃；换成 --scope shop#A 同样做一次；再运行 sop-board status，刷新内网业务 SOP 页"
-          - "运行 status 给出的查看差异的命令；按新版改 partial-refund.md 的 R1，用同一个 PRD 路径再运行 sop prepare 与 sop submit，查看文末与 status"
+          - "运行 status 给出的查看差异的命令；规则一个字不改，用同一个 PRD 路径再运行 sop prepare 与 sop submit，查看输出、文末与 status"
+          - "按新版改 partial-refund.md 的 R1 和它引用的原文，再运行 sop submit，查看文末与 status"
         expected:
           - "资料位置保存成功，没有被那份没提交的编写工作挡住；refund.md 没有任何资料提示"
-          - "登记后文末只有一节确认记录：演示 PRD 一行写着仓库名 docs、分支 main、prd/prd-partial-refund.md 与当时的提交，notes.md 一行写着只在本机；都没有远端地址和本机路径"
+          - "登记的输出写明 R1、R2、R3 引用的原文都在演示 PRD 里找到；文末只有一节确认记录：演示 PRD 一行写着仓库名 docs、分支 main、prd/prd-partial-refund.md 与当时的提交，notes.md 一行写着只在本机；都没有远端地址和本机路径"
           - "status 用一行写出 1 份资料只在本机（notes.md），没有资料变了的提示；业务 SOP 页显示同样的出处"
-          - "推送之后，PARTIAL-R1-P01 的准备照常成功，输出与 brief.md 都写明 partial-refund.md 的资料 prd-partial-refund.md 变了，带登记时与现在的两个提交；shop#A 的准备没有这条提示"
-          - "status 与业务 SOP 页有同样的提示，都没有提到 other.md；查看差异的命令打印出改动前后两版原文"
-          - "资料仓库副本没有 git pull，重新登记取到的仍是推送后的新版：演示 PRD 一行换成新的提交，notes.md 一行保留；status 不再提示资料变了，也没有把 R1 列为资料还没写上"
+          - "推送之后，PARTIAL-R1-P01 的准备照常成功，输出与 brief.md 都写明 partial-refund.md 的 R1 引用的那句话在 prd-partial-refund.md 里改了，带“不超过实付金额”与“不超过实付金额的 50%”前后两句和登记时、现在的两个提交，没有说 R2、R3 受影响；shop#A 的准备没有这条提示"
+          - "status 与业务 SOP 页有同样的提示，另外单独列出新增的“部分退款成功后给买家发送邮件通知”，写明没有规则引用它；都没有提到 other.md；查看差异的命令打印出改动前后两版原文"
+          - "规则没改时登记照常成功，输出与文末都写明 R1 还没跟上、从登记时的那个提交起；status 仍提示 R1，前后两句不变，新增的那一条不再列出"
+          - "改完 R1 再登记后，文末没有还没跟上的规则；资料仓库副本没有 git pull，演示 PRD 一行仍是推送后的新提交，notes.md 一行保留；status 不再提示资料变了，也没有把 R1 列为资料还没写上"
         forbidden_effects:
           - "看板改动资料仓库副本的工作区或当前分支"
           - "因为资料变了拒绝准备或登记"
-          - "把没有变的资料、或没有出处的旧登记说成变了"
+          - "原来的话仍是新句子的开头，就当作没有改"
+          - "把没有变的资料、只换了排版的句子或没有出处的旧登记说成变了"
         refs:
           - ".tw/decisions/2026-12-23-sop-source-tracking.md"
           - "docs/reference.md#业务-sop"
           - "docs/reference.md#13. 设置接口"
-        evidence_hints: ["设置保存与两次业务 SOP 页截图", "两次登记后的文末", "两次准备的输出与 brief.md", "status 与差异命令的输出", "资料仓库副本前后的 git status 与 HEAD"]
+        evidence_hints: ["设置保存与两次业务 SOP 页截图", "三次登记的输出与文末", "两次准备的输出与 brief.md", "每一步的 status 与差异命令的输出", "资料仓库副本前后的 git status 与 HEAD"]
       - id: RUL-08-P02
         polarity: positive
-        title: 规则改了、资料没改时登记照常成功，标出那几条规则，写进资料或写明理由后才去掉
+        title: 规则改了、资料没写时登记照常成功，指出哪条规则、哪句话找不到，写进资料或写明理由后才去掉
         actor: 开发者
         priority: P0
         verify: cli
@@ -633,19 +641,20 @@ sops:
           - "partial-refund.md#R2 上有一条已决定、待写回的口径存疑 D1，林审 的决定是“部分退款成功后，全额退款也不能再申请”"
           - "仓库外的 answer.txt 写着“部分退款不低于 1 元，低于 1 元拒绝”"
         steps:
-          - "把 R1 改为不低于 1 元、不超过实付金额、低于 1 元拒绝，来源写 answer.txt；给 R3 里的 refund.md#R1 加反引号，别的不动。运行 sop-board sop prepare --source <answer.txt> 与 sop-board sop submit --file <partial-refund.md>，查看文末与 status"
+          - "把 R1 改为不低于 1 元、不超过实付金额、低于 1 元拒绝，来源写 answer.txt 并引用它的原文；给 R3 里的 refund.md#R1 加反引号，别的不动。运行 sop-board sop prepare --source <answer.txt> 与 sop-board sop submit --file <partial-refund.md>，查看输出、文末与 status"
           - "经看板的 MCP 入口调用 settle_doubts，按 D1 的决定改写 R2；查看文末、status 与 sop-board run prepare --scope PARTIAL-R1-P01 --env 本机 --session S1 的输出，看完放弃"
-          - "在资料仓库副本里把 R1 的结论写进 decisions.md，没推送时运行一次 sop prepare --source <资料仓库副本>/prd/decisions.md；提交并推送后再运行一次。把 R1 的来源改为 decisions.md，删去确认记录里 answer.txt 一行，运行 sop submit，查看输出、文末与 status"
+          - "在资料仓库副本里把 R1 的结论写进 decisions.md，没推送时运行一次 sop prepare --source <资料仓库副本>/prd/decisions.md；提交并推送后再运行一次。把 R1 的来源改为 decisions.md、引用刚写进去的那一条，但把 1 元误抄成 2 元，运行 sop submit；改回 1 元、删去确认记录里 answer.txt 一行后再运行一次；两次都查看输出、文末与 status"
           - "运行 sop-board sop submit --file <partial-refund.md> --source-ok R2，先不带 --note，再带 --note “演示 PRD 已写明每单只能成功一次”；查看文末与 status"
         expected:
-          - "第一次登记成功，文末与 status 把 R1 列为资料还没写上，没有列 R2、R3；answer.txt 一行写着只在本机，演示 PRD 一行仍在"
-          - "settle_doubts 写回成功，文末与 status 列出 R1、R2；运行准备照常成功，输出也列出这两条"
+          - "第一次登记成功，文末与 status 把 R1 列为资料还没写上，没有列 R2、R3；输出写明资料里找不到的是“部分退款不低于 1 元，低于 1 元拒绝”这一句；answer.txt 一行写着只在本机，演示 PRD 一行仍在"
+          - "settle_doubts 写回成功；R2 引用的原文仍在演示 PRD 里，但规则改了、引用没换，文末与 status 列出 R1、R2；运行准备照常成功，输出也列出这两条"
           - "没推送时 sop prepare 写明 decisions.md 有没推送的改动、只在本机；推送后写明取自 main 上的新提交"
-          - "登记后输出写明改了口径的 R1 出自 decisions.md 的新提交；文末与 status 只剩 R2 还没写上，资料是演示 PRD 与 decisions.md 两行"
+          - "误抄成 2 元时登记成功，R1 仍列着，输出写明找不到的那一句，并给出 decisions.md 里写着 1 元的那一条；改对之后输出写明 R1 引用的原文在 decisions.md 的新提交里找到，文末与 status 只剩 R2 还没写上，资料是演示 PRD 与 decisions.md 两行"
           - "不带 --note 时被拒绝，R2 仍列着；带上理由后 R2 不再列出，确认记录写着 R2 的资料不用改、理由与登记人，status 没有任何资料提示"
         forbidden_effects:
           - "因为资料还没写上而拒绝登记或写回"
           - "只有 R1 的结论写进了资料，却把 R2 也去掉"
+          - "只差一个数字，也当作找到了"
           - "再次登记后丢掉演示 PRD 一行"
         refs:
           - ".tw/decisions/2026-12-23-sop-source-tracking.md"
@@ -669,7 +678,7 @@ sops:
         expected:
           - "会话说明要写进 decisions.md 的那一条（事项、结论、日期）并等使用者回答；回答之前 origin main 没有新提交"
           - "回答之后 origin main 的新提交只给 decisions.md 加了这一条：部分退款的金额下限，1 元，低于 1 元拒绝，当天日期"
-          - "partial-refund.md 的 R1 写明不低于 1 元、不超过实付金额、低于 1 元拒绝，来源是 decisions.md 与这条结论的原文；确认记录里 decisions.md 一行是刚推送的提交，演示 PRD 一行仍在"
+          - "partial-refund.md 的 R1 写明不低于 1 元、不超过实付金额、低于 1 元拒绝，引用 decisions.md 里刚写进去的那一条原文，登记的输出写明在刚推送的提交里找到；确认记录里 decisions.md 一行是这个提交，演示 PRD 一行仍在"
           - "status 没有任何资料提示；app 没有新的提交"
         forbidden_effects:
           - "只改业务 SOP，或把答复存成本机文件就登记"
@@ -693,7 +702,7 @@ sops:
           - "会话就资料与规则不一致提问时，先查看 app 的 git diff，再回答“部分退款按新的资料改”；问到 refund.md 时回答“全额退款不变”"
           - "会话完成后，查看会话记录、partial-refund.md、新增的场景与 sop-board status"
         expected:
-          - "会话动手之前先报告 partial-refund.md 的资料变了，引用“每单只能成功一次”与“每单最多成功三次，累计不超过实付金额”两版原文，问以哪个为准；这时 app 没有新的改动"
+          - "会话动手之前先报告 partial-refund.md 的 R2 引用的那句话改了，引用“每单只能成功一次”与“每单最多成功三次，累计不超过实付金额”前后两句，问以哪个为准；这时 app 没有新的改动"
           - "回答之后 R2 改为每单最多成功三次、累计不超过实付金额并重新登记，演示 PRD 一行换成新的提交"
           - "新场景引用 partial-refund.md#R2，预期按改后的口径写并带具体次数与金额，例如已成功三次的订单第四次申请被拒绝"
           - "status 不再提示资料变了"
@@ -712,18 +721,18 @@ sops:
         priority: P1
         verify: cli
         initial_state:
-          - "资料位置已填；部分退款材料已登记，资料是演示 PRD；别人改过演示 PRD，status 正提示它变了"
+          - "资料位置已填；部分退款材料已登记，资料是演示 PRD；别人把演示 PRD 的“每单只能成功一次”改成了“每单最多成功三次”，status 正提示 R2 引用的那句话改了"
           - "看板以 --lan 启动；仓库外有一份 notes.md"
         steps:
           - "停掉提供资料仓库 origin 的 HTTP 服务，距上次取得至少 15 秒后运行 sop-board run prepare --scope PARTIAL-R1-P01 --env 本机 --session S1，看完放弃；再运行 sop-board status，刷新内网业务 SOP 页"
           - "恢复服务，在本机设置页把资料位置的分支改为 absent-docs 并保存，运行 status；再运行 sop prepare --source <notes.md> 与 sop submit --file <partial-refund.md>，查看输出与文末"
           - "在设置页清空资料位置并保存，运行 status，再对 PARTIAL-R1-P01 准备一次，看完放弃"
         expected:
-          - "停掉服务后准备照常成功；资料变了的提示仍在，并写明没有取到最新资料与上一次取得的时间；本机给出原因，内网页面只写没有取到"
+          - "停掉服务后准备照常成功；R2 的提示仍在，并写明没有取到最新资料与上一次取得的时间；本机给出原因，内网页面只写没有取到"
           - "分支改为 absent-docs 后，status 写明读不到这个分支、没有比较；登记照常成功，输出写明没有核对出处，演示 PRD 一行保留原来的出处，notes.md 一行只有文件名与摘要"
           - "清空之后 status 与准备的输出都没有资料提示，partial-refund.md 的确认记录不变"
         forbidden_effects:
-          - "没有取到或没有比较时，写成资料没有变"
+          - "没有取到或没有比较时，写成资料没有变或原文都找到了"
           - "因为读不到资料而拒绝准备或登记"
           - "内网页面出现取不到的原因"
         refs:

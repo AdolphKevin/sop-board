@@ -192,7 +192,7 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures, 
         lines += [f"- {item['scenario']}：{item['finding']}。已登记为未执行。" for item in skipped]
     if source_prompts:
         lines += ['', '## 业务规则的资料', '', '本轮场景引用的业务 SOP 和它的资料没有对上，或没有比较。照场景执行，不改 SOP 与资料；在报告里转述以下几条：', '']
-        lines += [f'- {line}' if not line.startswith(' ') else line for line in source_prompts['text']]
+        lines += [f'- {line}' if not line.startswith(' ') else line for line in sources.lines(source_prompts, local=False)]
     missing = {name: var for name, var in (environment.get('missing_address_env') or {}).items() if name in entries}
     if missing:
         lines += ['', '## 入口地址缺失', '']
