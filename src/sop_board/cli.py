@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-from . import checkouts, config, dispositions, doubts, gitops, scenarios, status
+from . import checkouts, config, dispositions, doubts, gitops, scenarios, sources, status
 from .errors import APIError
 from .store import Store
 
@@ -288,7 +288,8 @@ def cmd_status(args):
                       distilled={k: dict(tests=v['guard']['tests'], stale=v['guard']['stale'])
                                  for k, v in sorted(derived['items'].items()) if v['guard']},
                       guard_index=derived['guard_index'],
-                      invalid_files={name: info['problems'] for name, info in found['files'].items() if info['problems']})
+                      invalid_files={name: info['problems'] for name, info in found['files'].items() if info['problems']},
+                      source_prompts=sources.prompts(context))
         from . import ledger
         with context.store.records() as db:
             from . import notes as product_notes
@@ -337,14 +338,16 @@ def cmd_status(args):
         print(line)
     if result['doubts']['open'] or result['doubts']['decided']:
         print(f"口径存疑：{result['doubts']['open']} 条等人决定，{result['doubts']['decided']} 条已决定待写回（sop-board doubt list）")
+    for line in (result['source_prompts'] or {}).get('text', []):
+        print(line)
     print('环境：' + ('、'.join(e['name'] + ('（看板拉起）' if e['local'] else '') + (f"：{e['about']}" if e['about'] else '')
                               for e in result['environments']) or '没有声明'))
-    sources = {}
+    taken = {}
     for item in result['latest'].values():
         label = f"环境 {item['environment']}" if item['environment'] else status.environment_label(None)
-        sources[label] = sources.get(label, 0) + 1
-    if sources:
-        print('状态所取的结论：' + '；'.join(f'{name} {count} 条' for name, count in sorted(sources.items())))
+        taken[label] = taken.get(label, 0) + 1
+    if taken:
+        print('状态所取的结论：' + '；'.join(f'{name} {count} 条' for name, count in sorted(taken.items())))
 
     def origin(key):
         """状态所取结论的分支、环境与时间（同 latest）；未执行没有。"""
@@ -1077,7 +1080,11 @@ def cmd_sop(args):
     else:
         if not args.file:
             return fail('file-required', [dict(field='file', problem='请用 --file 给出 SOP 文件')], 2)
-        emit(authoring.sop_submit(context, args.file, by=signer(args), work_id=args.work, settles=args.settles or []))
+        note = (args.note or '').strip()
+        if bool(args.source_ok) != bool(note):
+            return fail('invalid-arguments', [dict(field='note', problem='--source-ok 与 --note 一起用：--source-ok <规则编号> --note <资料不用改的理由>')], 2)
+        emit(authoring.sop_submit(context, args.file, by=signer(args), work_id=args.work, settles=args.settles or [],
+                                  source_ok=list(dict.fromkeys(args.source_ok or [])), note=note))
     return 0
 
 
@@ -1489,6 +1496,9 @@ def parser():
     p.add_argument('--as', dest='as_name', metavar='姓名', help='别人确认时写他的姓名')
     p.add_argument('--settles', type=int, action='append', metavar='存疑编号',
                    help='submit：这份 SOP 写回了这条口径存疑的决定，提交成功后关闭它（可重复）')
+    p.add_argument('--source-ok', action='append', metavar='规则编号',
+                   help='submit：这条规则改了口径，资料不用改（资料本来就写着，或口径来自别的规则）；要带 --note（可重复）')
+    p.add_argument('--note', help='submit：资料不用改的理由，写进确认记录')
     p.set_defaults(handler=cmd_sop)
 
     rule = actions('rule', cmd_rule)

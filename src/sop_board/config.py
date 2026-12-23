@@ -17,7 +17,7 @@ from .entries import argv_ok, validate_entries
 
 FORMAT = 'sop-board-project-6'
 HOME = Path(os.environ.get('SOP_BOARD_HOME', str(Path.home() / '.sop-board'))).expanduser()
-TOP_FIELDS = {'repos', 'identities', 'scenarios', 'entries', 'environments', 'snapshot_exclude', 'fixtures', 'agents',
+TOP_FIELDS = {'repos', 'identities', 'scenarios', 'sources', 'entries', 'environments', 'snapshot_exclude', 'fixtures', 'agents',
               'shared_database', 'scenario_timeout'}
 LOCAL = '本机'   # 声明 adapter、由看板按检出拉起的环境，名称固定
 ENVIRONMENT_FIELDS = {'about', 'adapter', 'addresses', 'credentials'}
@@ -147,6 +147,43 @@ def relative_paths(value, field, repos, problem):
                 selected.append(Path(item))
         result[alias] = selected
     return result
+
+
+def validate_sources(value, data, problem):
+    """资料位置：业务 SOP 的资料放在哪个仓库、分支、目录。返回 {repo, branch, path, name, identity, problem}；写法不对时返回 None。
+
+    repo 是资料仓库在本机的副本，不登记进 repos；name 是仓库名（取自 origin），确认记录与页面用它称呼资料仓库。
+    副本现在用不了（目录不在了、不是 Git 仓库、没有 origin）写在 problem 里，不算配置不合格：资料只用来提示，不拦别的工作。"""
+    if not isinstance(value, dict):
+        problem('sources', '须为含 repo、branch 的对象（path 可选）；不用资料位置时删掉这一节')
+        return None
+    fine = True
+
+    def wrong(field, message):
+        nonlocal fine
+        fine = False
+        problem('sources.' + field, message)
+    for field in value.keys() - {'repo', 'branch', 'path'}:
+        wrong(field, '格式外字段')
+    repo, branch, directory = value.get('repo'), value.get('branch'), value.get('path')
+    if not isinstance(repo, str) or '\0' in repo or not (Path(repo).is_absolute() or repo.startswith('~/')):
+        wrong('repo', '须为资料仓库在本机的绝对路径（可用 ~/ 开头）')
+    if not isinstance(branch, str) or len(branch) > 200 or not BRANCH_NAME.fullmatch(branch):
+        wrong('branch', '须为资料所在的分支名（如 main）：不含空白与 ~ ^ : ? * [ \\ 等 git 分支名不允许的写法')
+    if directory is not None and (not isinstance(directory, str) or not directory.strip() or '\0' in directory
+                                  or Path(directory).is_absolute() or '..' in Path(directory).parts or not Path(directory).parts):
+        wrong('path', '须为不含 .. 的仓内相对目录；整个仓库都是资料时不写')
+    if not fine:
+        return None
+    root = Path(repo).expanduser()
+    place = dict(repo=root.resolve(), branch=branch, path=Path(directory).as_posix() if directory else '',
+                 name=root.name, identity=None, problem=None, declared=root)
+    try:
+        place['identity'] = repository(place['repo'], data)
+        place['name'] = place['identity'].rsplit('/', 1)[-1]
+    except (OSError, ValueError) as error:
+        place['problem'] = str(error)
+    return place
 
 
 def validate_agents(value, problem):
@@ -555,7 +592,7 @@ class Project:
         snapshot_exclude, fixtures, agents = {}, None, {}
         shared, shared_invalid = None, False
         saved_password_value = None
-        scenario_repo, scenario_path, online_branch = None, None, None
+        scenario_repo, scenario_path, online_branch, sources = None, None, None, None
         scenario_timeout = 900
         problems = []
         repo_config_stamps = {}
@@ -564,7 +601,7 @@ class Project:
             return dict(repos=repos, identities=identities, entries=entries, adapter=adapter, environments=environments,
                         snapshot_exclude=snapshot_exclude,
                         fixtures=fixtures, agents=agents, shared=shared, shared_invalid=shared_invalid, _saved_password=saved_password_value,
-                        scenario_repo=scenario_repo, scenario_path=scenario_path, online_branch=online_branch,
+                        scenario_repo=scenario_repo, scenario_path=scenario_path, online_branch=online_branch, sources=sources,
                         scenario_timeout=scenario_timeout, problems=problems, repo_config_stamps=repo_config_stamps)
 
         def problem(field, message):
@@ -653,6 +690,10 @@ class Project:
                 problem('scenarios.path', '须为不含 .. 的仓内相对目录，不能等于仓库根目录')
             else:
                 scenario_repo, scenario_path = alias, Path(relative)
+        if 'sources' in config:
+            sources = validate_sources(config['sources'], self.data, problem)
+            if sources:
+                repo_config_stamps[sources['declared']] = repo_config_stamp(sources['declared'])
         snapshot_exclude = relative_paths(config.get('snapshot_exclude', {}), 'snapshot_exclude', repos, problem)
         raw_entries = config.get('entries', {})
         problems.extend(validate_entries(raw_entries))

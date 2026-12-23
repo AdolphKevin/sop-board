@@ -235,8 +235,10 @@ def settle_doubts(context, arguments, _app):
             f"（检出 {result['checkout']}，分支 {result['branch'] or '游离'}）：{'、'.join(result['rules'])}。"
             + (f"关闭了 {'、'.join(f'#{n}' for n in result['settled'])}。" if result['settled'] else '')
             + (f"{'、'.join(f'#{n}' for n in result['unchanged'])} 之前已关闭。" if result['unchanged'] else '')
-            + '改动还没提交，随这个分支由开发者提交。')
-    return text, {field: result[field] for field in ('file', 'checkout', 'branch', 'rules', 'settled', 'unchanged')}
+            + '改动还没提交，随这个分支由开发者提交。'
+            + (f"资料还没写上：{'、'.join(result['sources_behind'])}。把这几条的结论告诉维护资料的人，写进资料。" if result['sources_behind'] else '')
+            + (result['sources_note'] + '。' if result['sources_note'] else ''))
+    return text, {field: result[field] for field in ('file', 'checkout', 'branch', 'rules', 'settled', 'unchanged', 'sources_behind')}
 
 
 def text_property(description, **extra):
@@ -319,7 +321,8 @@ TOOLS = (
                          branch=text_property('这份 SOP 在本机几个检出里都有时，写回哪个分支')),
          required=['file', 'doubts', 'rules', 'by'],
          outputSchema=object_schema(dict(file=STRING, checkout=STRING, branch=NULLABLE_STRING, rules=dict(type='array', items=STRING),
-                                         settled=dict(type='array', items=INTEGER), unchanged=dict(type='array', items=INTEGER)))),
+                                         settled=dict(type='array', items=INTEGER), unchanged=dict(type='array', items=INTEGER)),
+                                    optional=dict(sources_behind=dict(type='array', items=STRING)))),
 )
 BY_NAME = {tool['name']: tool for tool in TOOLS}
 

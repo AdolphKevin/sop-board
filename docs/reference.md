@@ -121,7 +121,7 @@ Flow Board（命令 `sop-board`）让 AI 像真实用户一样按业务场景验
 - **搜索兼查未上线的口径**：搜索把线上分支上的规则与别的分支正在改的各版（同上一条的筛法，含线上还没有、分支正在新增的规则）放在一起按相关程度排序，每条标出是否已上线：已上线是线上分支上的原文，未上线是还没合进线上分支的那一版，带分支、改的人与登记时间。线上已有、分支正在改的规则，两版各算一条，相关程度相同时已上线的在前；分支那一版的摘要取与线上不同的行。分支上的内容来自各检出登记的进行中的改动：没有检出在哪台接入同一业务记录库的看板上读过状态的分支，搜不到。
 - **验证它的场景**：线上分支上 `refs` 引用这条规则的场景（含草稿），状态取线上这一版场景内容（指纹）上最新的结论；没有结论、但这一版随某次上线登记过的写“已上线”（`shipped`）。线上有读不了的场景文件提到这条规则时，`unreadable: [{file, problem}]` 列出它们：里面的场景没有列出，“没有场景”因此未必是真的没有。
 - **口径存疑**：`rule` 是规则引用（线上、本检出或进行中的改动里存在即可，否则 404 `rule-not-found`），没有规则覆盖时为 null；另有标题（一行，≤120）、说明（≤4000）、提出人、途径（看板、MCP 入口、命令）、提出时线上原文的摘要。状态 `open` 待决定 → `decided` 已决定、待写回 → `closed` 已写回。**决定只由人做**。人可以在看板页面署名提交，也可以在对话里明确做出决定，由会话用 `doubt decide --as <做决定的人>` 或 MCP 工具 `record_decision` 转达。两者都署做决定的人的姓名。署名是自己填的，看板不核验身份，也没有登录：内网上靠的是各人如实署名，谁在什么时候决定过什么都留着。写回之前可以改决定（以最后一次为准，此前各版留在 `earlier_decisions`）；没有人决定的不能关闭，已写回的不能再改决定（409 `doubt-state-invalid`）。提出之后线上这条规则改过的，带 `rule_changed: true`。
-- **写回**：开发者的会话按决定改业务 SOP（维持现有口径并作了澄清的，澄清同样写进规则），`sop submit --settles <存疑编号>…` 在校验通过、追加确认记录之后关闭这些存疑（提交前先核对它们都已有人的决定，不合格时 SOP 不动）。常驻 Agent 经 MCP 的 `settle_doubts` 写回，校验与确认记录相同（§14）。本机看板的「已写回业务 SOP，关闭」与 `doubt close` 用于决定已经另行写进 SOP，或决定是原文已经写明、一个字都不用改的（`--note` 写明原文里回答这个疑问的那句话）。`sop prepare` 把还没写回的存疑写进工作目录的 `doubts.json`。
+- **写回**：开发者的会话按决定改业务 SOP（维持现有口径并作了澄清的，澄清同样写进规则），`sop submit --settles <存疑编号>…` 在校验通过、更新确认记录之后关闭这些存疑（提交前先核对它们都已有人的决定，不合格时 SOP 不动）。常驻 Agent 经 MCP 的 `settle_doubts` 写回，校验与确认记录相同（§14）。本机看板的「已写回业务 SOP，关闭」与 `doubt close` 用于决定已经另行写进 SOP，或决定是原文已经写明、一个字都不用改的（`--note` 写明原文里回答这个疑问的那句话）。`sop prepare` 把还没写回的存疑写进工作目录的 `doubts.json`。
 - 取一条口径时同时给出它还没写回的存疑：带“待决定”的，在人决定之前不按自己的理解实现；带“已决定，待写回”的，以决定为准。
 
 命令：
@@ -176,6 +176,7 @@ sop-board check
 | `repos` | 是 | 别名 → 绝对路径（可 `~/`）。别名 `[a-z][a-z0-9-]*`；路径须是 Git 根目录、有 origin，数据目录不能在其中 |
 | `identities` | 是 | 别名 → 登记时规范化的 origin 身份（`init` 写入）。仓库的 origin 与登记不一致时配置不合格，防止路径指向了别的仓库 |
 | `scenarios` | 是 | `{repo: <别名>, path: <仓内相对目录>[, online_branch: <分支>]}`，`path` 不含 `..`，不能是仓库根。`online_branch` 是场景仓库里线上代码所在的分支名（如 `main`，不含空白），线上口径取自它（§1“线上口径与口径存疑”）；不写时没有线上口径，其余功能不受影响 |
+| `sources` | 否 | 资料位置：写业务 SOP 用的资料（PRD、原型说明、口径清单）放在哪里，`{repo, branch[, path]}`。`repo` 是资料仓库在本机的副本（绝对路径，可 `~/`），不登记进 `repos`，不计入产品快照；`branch` 是资料所在的分支；`path` 是仓内相对目录，不写时整个仓库都是资料。声明后业务 SOP 记下资料的出处，并与资料比较（§9“业务 SOP”）；不写时不比较、不提示。副本用不了（目录不在、不是 Git 根目录、没有 origin）不算配置不合格，提示里写明读不到。各台机器各写自己的副本 |
 | `entries` | 是 | 入口名 → 入口声明，至少一个（见下表） |
 | `environments` | 是 | 环境名 → 环境声明，至少一个；见下文“环境”。顶层不再有 `adapter`：写在顶层时配置不合格，问题写明把它移进 `environments.本机.adapter` |
 | `scenario_timeout` | 否 | 1～86400 的整数秒，缺省 900，见 §5“执行进度” |
@@ -377,7 +378,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | 编写 | `inbox add <文件> [--kind cases\|sop] [--as]`、`inbox list [--all]`、`inbox show\|done\|reject <编号> [--note]` | 见 §9 |
 | | `merge prepare [--inbox N]...`、`merge submit [--work N]` | |
 | | `ask --about <inbox:N\|键\|文件名> --text … [--work] [--as]`、`answers [--about] [--unanswered]` | |
-| | `sop prepare --source 文件...`、`sop submit --file <md> [--work] [--as] [--settles 存疑编号]...` | `--settles` 关闭这份 SOP 写回了决定的口径存疑 |
+| | `sop prepare --source 文件...`、`sop submit --file <md> [--work] [--as] [--settles 存疑编号]... [--source-ok 规则编号... --note 理由]` | `--settles` 关闭这份 SOP 写回了决定的口径存疑；`--source-ok` 写明这几条规则的资料不用改，见 §9“业务 SOP” |
 | | `draft annotations [文件] [--all]`、`draft resolve <批注编号> [--reject] [--note]`、`draft approve <文件> [场景编号…]`、`draft confirm <文件>` | 见 §9“草稿”；`draft approve` 和 `draft confirm` 没有 `--as` |
 | 其他 | `fixtures run <配方> [--param 名=值]... [--run N] [--scenario]`、`fixtures exec --reason … [--run] -- <命令>` | 环境取运行所选的环境，不带运行时为 `本机`；配方或临时写入在该环境不可用，或要用的凭据缺取值时返回 `fixtures-env`，见 §9 |
 | | `fixtures state [<名称>…] [--run N]` | 现在重新取得测试数据现状（只读）：点名时取这几项，带运行不点名时取与本轮入口、场景文件有关的几项，不带运行时取全部；见 §9“测试数据现状” |
@@ -414,7 +415,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 
 **准备时入口探测**：取本轮候选场景的入口，按所选环境的入口地址探测（§2）：`本机` 在本检出环境就绪后、分配身份前，其他环境直接探测。已准备的同一运行直接复用首次探测结果。按环境排队及切换的规则保留这套环境，保证直到完成准备前入口地址不会换给别的检出；准备失败清掉本次临时占用。未声明探测等同可进入范围。单个入口不健康时，先去掉它的候选场景，再按剩余 Web 入口确定租约；显式身份若原先只属于被去掉的入口，则一并去掉。`scope`、`pending.json`、`scenarios.yaml` 和 Web scope 只含其余场景。prepare 成功输出首次 `progress`（见本节“执行进度”）、`probes` 与 `probe_skipped`；后者是 `[{scenario, fingerprint, cause: "environment", finding}]`。在返回成功前，将每条排除项登记为当轮未执行（来源 `probe`，操作者取准备人，时间取探测时刻），照常计入卡住规则。如果所有候选场景的入口都不健康，返回 `entry-unhealthy`，包含 `probes` 与 `probe_skipped`，无运行目录、业务登记或身份租约，环境保持正常就绪。适用的环境准入规则仍先于探测执行。
 
-然后为本运行的身份取得浏览器租约，再创建运行目录，缺省 `<数据目录>/runs/<编号>/`；已存在时使用 `<编号>-2`、`<编号>-3` 等未占用目录，原目录和文件原样保留。实际目录写入 `local_work.dir`，以 prepare 返回的 `directory` 为准，提交、放弃及报告通过记录定位，不按编号推算。准备失败时只清理本次确实新建的目录。沉淀、合并、SOP 编写、草稿与启动记录也使用未占用目录。环境只要 adapter 输出就绪就可以准备，不要求每个服务都在运行；输出另有 `environment`（`{name, state, address_env, addresses, credentials}`，`name` 为所选环境；`addresses`、`credentials` 是本轮绑定的入口地址与凭据来源变量名，`本机` 为 `{}`）、`services`、`not_running` 与 `missing_address_env`。
+然后为本运行的身份取得浏览器租约，再创建运行目录，缺省 `<数据目录>/runs/<编号>/`；已存在时使用 `<编号>-2`、`<编号>-3` 等未占用目录，原目录和文件原样保留。实际目录写入 `local_work.dir`，以 prepare 返回的 `directory` 为准，提交、放弃及报告通过记录定位，不按编号推算。准备失败时只清理本次确实新建的目录。沉淀、合并、SOP 编写、草稿与启动记录也使用未占用目录。环境只要 adapter 输出就绪就可以准备，不要求每个服务都在运行；输出另有 `environment`（`{name, state, address_env, addresses, credentials}`，`name` 为所选环境；`addresses`、`credentials` 是本轮绑定的入口地址与凭据来源变量名，`本机` 为 `{}`）、`services`、`not_running`、`missing_address_env` 与 `source_prompts`（本轮场景引用的业务 SOP 的资料提示，没有时为 null，见 §9“业务 SOP”）。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -422,7 +423,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | `probes.jsonl` | 守护进程按次追加的探测记录，每行 `{source: "prepare"|"manual", at, probes}`；`probes` 同 §2。没有探测命令也可记 `undeclared` |
 | `progress.json` | 计时记录与本机裁决摘要，见本节“执行进度” |
 | `prepare.json` | 首次准备的输出原文，重复准备时原样返回（另加 `resumed: true`） |
-| `brief.md` | 速查卡：所选环境（名称、业务说明、是否由看板启停；不是 `本机` 时写明不能停启服务、凭据变量在该环境改取哪个环境变量的值）、范围计数、入口证据、缺失的入口地址、各服务的状态与业务说明及按服务判定未执行与受阻的规则、浏览器问题、前置数据（本轮环境可用的配方：名称、说明、参数与产生的对象；能否临时写入及可写的数据范围；real_only 规则）、时间上限、排除的入口、点名命中的卡住项及相关的已解决说明、产品备注、测试数据现状（§9）与已登记过的前置缺口 |
+| `brief.md` | 速查卡：所选环境（名称、业务说明、是否由看板启停；不是 `本机` 时写明不能停启服务、凭据变量在该环境改取哪个环境变量的值）、范围计数、入口证据、缺失的入口地址、各服务的状态与业务说明及按服务判定未执行与受阻的规则、浏览器问题、前置数据（本轮环境可用的配方：名称、说明、参数与产生的对象；能否临时写入及可写的数据范围；real_only 规则）、时间上限、排除的入口、点名命中的卡住项及相关的已解决说明、产品备注、测试数据现状（§9）与已登记过的前置缺口；本轮场景引用的业务 SOP 和它的资料对不上时，另有「业务规则的资料」一节（§9“业务 SOP”），执行会话只转述，不改 SOP 与资料 |
 | `services.json` | 准备时的环境名与状态、各服务（名称、业务说明、可停、状态，异常退出附日志与末尾）、`not_running`、`missing_address_env` |
 | `scenarios.yaml`、`pending.json` | 本轮场景（带 key、reason）与范围 |
 | `entries.json`、`repos.json` | 用到的入口与地址；检出仓库路径 |
@@ -645,11 +646,24 @@ sops:
 
 ### 业务 SOP
 
-- `sop prepare --source <资料>...`（最多 32 份、每份 ≤20 MiB）把资料复制到 `<数据目录>/authoring/<编号>/sources/S<n>/`，写 `sources.json`、`inflight.json`（别处正在改的规则与场景，见 §1）、`doubts.json`（还没写回的口径存疑，结构同 `doubt list` 的每条，见 §1“线上口径与口径存疑”）与 `prompt.md`。
-- 会话先逐份核对场景目录中已有的 SOP，找出业务交叉（见[标准](standard.md)第 5 节）；新规则改变已有规则口径的，经使用者确认后同时改正已有 SOP（删去其文末确认记录后重新 `sop submit`）。然后在场景目录写 SOP Markdown，二级标题须有：业务目标与范围、角色、业务规则（其下 `###`/`####` 的 `R<n>` 规则小节）、流程图、禁止的副作用、未覆盖范围。规则编号是口径的锚点：一份 SOP 里不重复，新规则接着往后排，已有编号不改、不复用，删掉的编号作废。规则只认「业务规则」一节里的 `R<n>` 小节：别的章节按规则编号起的小标题（如“R6 的依据”）与规则正文里同编号的小标题（如“R33 补充”）不算重复。SOP 里引用别的规则一律写成 `<SOP 文件>.md#R<n>`，一条规则写一个，不写区间与简称；引用紧跟在文字后面时用反引号括起或在前面加空格，否则前面的字会被算进文件名。
-- `sop submit --file <场景目录下的 .md>` 校验六个标题、规则编号不重复、规则引用是固定写法（散文写法如“《某文件》R3”“R4～R6”返回 `sop-invalid`，写明所在的规则与原文）、每个固定写法的引用指向场景目录里存在的 SOP 与它「业务规则」里的编号（不存在的返回 `sop-invalid`，写明哪条规则里的哪个引用；前面的字被算进文件名时给出本来的写法；编号不存在时列出那份 SOP 现有的规则）后在文末追加 `## 确认记录`（确认人、时间、各资料摘要）；正文不能自带该节。带 `--settles <存疑编号>`（可重复）时，先核对这些口径存疑都已有人的决定（否则 409 `doubt-state-invalid`，SOP 不动），提交成功后把它们关闭，输出另带 `settled`（这次关闭的编号）。
-- 一次 `sop prepare` 后，新 SOP 与随之改正的已有 SOP 分别 `sop submit`，每份各自校验、追加确认记录，资料清单都取这次工作的 `sources.json`。首次提交把工作标为 submitted，后续仍可继续提交；本机与业务记录库的同一条工作结果累计列出各文件的文件名、确认人和时间。
+- `sop prepare --source <资料>...`（最多 32 份、每份 ≤20 MiB）把资料复制到 `<数据目录>/authoring/<编号>/sources/<n>/`，写 `sources.json`（每份的 `name`、`path`、`sha256`；声明了资料位置时另有出处，见下）、`inflight.json`（别处正在改的规则与场景，见 §1）、`doubts.json`（还没写回的口径存疑，结构同 `doubt list` 的每条，见 §1“线上口径与口径存疑”）与 `prompt.md`。
+- 会话先逐份核对场景目录中已有的 SOP，找出业务交叉（见[标准](standard.md)第 5 节）；新规则改变已有规则口径的，经使用者确认后同时改正已有 SOP（同样 `sop submit`）。然后在场景目录写 SOP Markdown，二级标题须有：业务目标与范围、角色、业务规则（其下 `###`/`####` 的 `R<n>` 规则小节）、流程图、禁止的副作用、未覆盖范围。规则编号是口径的锚点：一份 SOP 里不重复，新规则接着往后排，已有编号不改、不复用，删掉的编号作废。规则只认「业务规则」一节里的 `R<n>` 小节：别的章节按规则编号起的小标题（如“R6 的依据”）与规则正文里同编号的小标题（如“R33 补充”）不算重复。SOP 里引用别的规则一律写成 `<SOP 文件>.md#R<n>`，一条规则写一个，不写区间与简称；引用紧跟在文字后面时用反引号括起或在前面加空格，否则前面的字会被算进文件名。
+- `sop submit --file <场景目录下的 .md>` 校验六个标题、规则编号不重复、规则引用是固定写法（散文写法如“《某文件》R3”“R4～R6”返回 `sop-invalid`，写明所在的规则与原文）、每个固定写法的引用指向场景目录里存在的 SOP 与它「业务规则」里的编号（不存在的返回 `sop-invalid`，写明哪条规则里的哪个引用；前面的字被算进文件名时给出本来的写法；编号不存在时列出那份 SOP 现有的规则）后更新文末的 `## 确认记录`，没有这一节时新建：确认人与时间换成这一次的；这次用到的资料换成这一版；之前登记的其余资料与别的行保留，不再是依据的由会话删掉那一行。带 `--settles <存疑编号>`（可重复）时，先核对这些口径存疑都已有人的决定（否则 409 `doubt-state-invalid`，SOP 不动），提交成功后把它们关闭，输出另带 `settled`（这次关闭的编号）。
+- 一次 `sop prepare` 后，新 SOP 与随之改正的已有 SOP 分别 `sop submit`，每份各自校验、更新确认记录，都记下这次工作 `sources.json` 里的资料。首次提交把工作标为 submitted，后续仍可继续提交；本机与业务记录库的同一条工作结果累计列出各文件的文件名、确认人和时间，业务记录库另记这次登记的各规则口径摘要与资料分支的提交（`registered`），之后据此判断哪些规则改了口径。
 - 不带 `--work` 时取本检出最近一次 SOP 编写工作；带 `--work <编号>` 时使用指定工作。prepared 和 submitted 都可提交，abandoned 返回 `work-state-invalid`，从未准备过则返回 `work-not-found`。有新资料时重新 `sop prepare`，之后不带编号的提交归入新工作。
+
+**资料的出处与变化**（项目声明了资料位置 `sources` 时，§2）：业务 SOP 记下每份资料出自哪一版，之后资料或规则单方面改了都给出提示。只提示，不拦登记、准备与验收；看板只读资料仓库的 `origin/<分支>`，不切分支、不动工作区、不提交、不推送，也不解析资料的格式。
+
+- **取得**：`sop prepare`、`run prepare` 与 `settle_doubts` 立刻 `git fetch` 一次（两次至少隔 15 秒），`status` 与业务 SOP 页距上一次超过 5 分钟才取；超时 30 秒，不询问凭据。记录在 `<数据目录>/sources-fetch.json`。取不到时按上一次取得的那一版比较，读不到资料位置时不比较，两种都在提示里写明；原因只在本机给出。
+- **`sop prepare` 取哪一版**：给的文件属于资料仓库（哪个副本、哪个工作树都行，按 origin 认）并在资料目录下时，取资料分支上最新的一版，本机副本旧了、没有这份文件都不影响。不在资料位置里的、改了还没推送的，用本机的内容，算只在本机。输出与 `sources.json` 的每份资料另有 `state`、`origin`、`where`：`state` 为 `placed`（在资料位置里，`origin` 为 `{repo, branch, path, commit}`）、`local`（只在本机）或 `plain`（读不到资料位置，没有核对出处），后两种 `origin` 为 null；`where` 写明取自哪里或为什么只在本机。`name` 是在资料目录里的路径，规则与确认记录用它称呼这份资料。准备时的资料位置记在工作目录的 `place.json`，`prompt.md` 多一节「资料位置」。
+- **确认记录**：在资料位置里的写 `- 资料：<名字>（<仓库名> 的 <分支> 分支 <仓内路径>，提交 <提交>，sha256 <摘要>）`，只在本机的写 `- 资料：<名字>（只在本机，sha256 <摘要>）`，没有核对出处的只写名字与摘要（已有同一份资料的出处时留着出处那一行）。不写远端地址与本机路径。
+- **资料变了**：资料位置上现在的内容和登记时不同，或文件已经不在。
+- **资料还没写上**：和这份 SOP 登记过的内容比，新定或改过口径的规则（只改引用写法不算），要写明出自资料位置里的哪份资料，而且那份资料在这份 SOP 上次登记之后有新的一版；第一次登记时，在资料位置里即可。规则里写资料的名字、仓内路径，或不重名的文件名都认；写明了而这次没有给出的，直接核对资料位置里现在的一版，核对得上就记进确认记录。不满足的规则写进确认记录 `- 资料还没写上：R1、R2`，留到补上为止；`settle_doubts` 写回的规则也这样核对（§14）。
+- **登记过的内容**按确认记录里的确认人与时刻在业务记录库里找。对不上时（登记早于这项记录，或在别的库里登记）以线上分支那一版为底；都没有时写明这次没有核对，从这次登记起开始比较。读不到资料位置、或这台机器没有声明时照常登记，改过的规则留到下一次能核对时再核对。
+- **去掉提示**：以新的一版为资料重新登记；改动不影响口径的也登记一次。资料本来就写着、或口径来自别的规则的，用 `--source-ok <规则编号>`（可重复）带 `--note <理由>`，确认记录写 `- 资料不用改：R2（<理由>；<登记人>，<时间>）`，这条规则再改口径时作废。两个选项缺一个返回 `invalid-arguments`（退出码 2）；规则编号不在这份 SOP 里，或项目没有声明资料位置，返回 `sop-invalid`。
+- **`sop submit` 输出的 `source_check`**：`{checked, note, traced, unused, behind, text}`，没有声明时为 null。`traced` 是写明了出处、资料也有新的一版的规则 `[{rule, title, sources: [{name, commit}]}]`；`unused` 结构相同，是资料有新的一版、这次登记没有用它的规则，以那一版登记时再核对；`behind` 是还没写上的 `[{rule, title, why}]`；没能核对时 `checked` 为 false，`note` 写原因。看板不核对结论是否真的写在资料里，由会话照 `text` 逐条打开核对。
+- **`source_prompts`**：`status --json`、`sop prepare` 与 `run prepare` 都带，没有声明时为 null。`{place: {repo, branch, path, commit, fetched_at, local}, note, changed: [{sop, name, path, registered, current, gone, diff}], elsewhere, behind: [{sop, rules}], local_only: [{sop, names}], tracked, text}`：`diff` 是查看差异的命令；`elsewhere` 是登记时的出处不在现在的资料位置里、没有比较的资料；`tracked` 是记着出处的业务 SOP；`text` 是逐行的提示，`status` 的文字输出照它写，“只在本机”合成一行。`status` 与 `sop prepare` 列出全部业务 SOP；`run prepare` 与 brief 只留本轮场景的 `refs` 引用到的，不列只在本机的，没有可说的为 null。
+- 看不出来的：规则改了却没有重新登记；规则被删掉而资料里还写着。声明之前登记的业务 SOP 没有出处，不提示，下次以同一份资料登记时补上。
 
 ### 草稿
 
@@ -794,7 +808,7 @@ fixtures:
 | `GET /api/draft?file=<草稿>[&checkout=]` | lan | 文件面板与节点面板的数据：需求说明、来源、审阅进度、各节点场景的四要素与审阅状态、文件级批注、能否确认；确认命令只在本机响应中 |
 | `POST /api/approve` | lan | 同意草稿场景：`checkout` 取页面所看的视图，`file` 加 `scenario`（单条，可带 `fingerprint`）或 `node`（本组全部待审，可带 `fingerprints`）；`by` 内网必填（`signer-required`），本机缺省为操作者 |
 | `POST /api/unapprove` | lan | 撤销自己的同意：`checkout` 取页面所看的视图，`approval`（同意编号）或 `scenario`（场景编号）；`by` 须与同意人相同 |
-| `GET /p/<项目>/sop[?checkout=]`、`GET /api/sop[?checkout=]` | lan | 业务 SOP：场景目录下的 Markdown 按 1～3 级标题分节，左树右文；含“答复”小节的节标出已答复 / 待答复；别处也在改、内容与这里不同的规则小节带 `rule`（规则引用）与 `inflight_elsewhere`（出处），页面标出并可展开对方那版与线上的那一版；规则上有还没写回的口径存疑时带 `rule` 与 `doubts`（条数），页面标“疑”并链接到线上口径页的这条规则 |
+| `GET /p/<项目>/sop[?checkout=]`、`GET /api/sop[?checkout=]` | lan | 业务 SOP：场景目录下的 Markdown 按 1～3 级标题分节，左树右文；含“答复”小节的节标出已答复 / 待答复；别处也在改、内容与这里不同的规则小节带 `rule`（规则引用）与 `inflight_elsewhere`（出处），页面标出并可展开对方那版与线上的那一版；规则上有还没写回的口径存疑时带 `rule` 与 `doubts`（条数），页面标“疑”并链接到线上口径页的这条规则；文档带 `source_prompts`（这份业务 SOP 的资料提示，逐行文字；没有时为 `[]`，内网不带原因与本机命令，§9），资料还没写上的规则小节带 `source_behind: true`，页面在文档与规则上标“资”，打开后列出提示 |
 | `POST /api/launch`、`/api/distill` | local | AI 重跑此场景（`environment` 选环境，规则同 `run launch --env`）、沉淀。`checkout` 取页面所看的视图 |
 | `GET /api/launches/<编号>/log` | local | 启动日志末尾 512 KiB |
 | `/local/health`（restart 交接后另带 `restart`：认回的浏览器与会话、重新拉起的环境）、`/local/stop`、`/local/restart`、`/local/run/acquire`（run prepare 取得环境与身份，带排队）、`/local/env/{up,down,restart,status,service,restore}`、`/local/browser/{lease,release,crashes,open,close,status}`、`/local/distill/submit`、`/local/launch`、`/local/launch/stop` | token | CLI 调用 |
@@ -1043,10 +1057,10 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 
 ## 13. 设置接口
 
-设置页“仓库与场景目录”一节另有“线上分支”（`scenarios.online_branch`，见 §2）。
+设置页“仓库与场景目录”一节另有“线上分支”（`scenarios.online_branch`）与“资料位置”（`sources`：资料仓库在本机的路径、分支、仓内目录，三项都空着就是不用），见 §2。
 
 全部路径仅允许实际回环连接，内网返回 403 `local-only`。写入使用 JSON，沿用同源校验（403 `cross-origin`）。不返回密码及凭据取值。
-每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment（页面标题“环境”）为 environments、可选 scenario_timeout；fixtures 为 fixtures（含数据配方与测试数据现状命令 `state`；现状命令的入口与场景文件清空即不限）；agents 为 agents。验证入口节的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。环境节逐个编辑环境：名称、业务说明，`本机` 的 adapter，其他环境的入口地址（地址变量名 → 取值，页面列出各入口的地址变量名）与凭据来源；保存只改这一节，其他环境与其他节原样保留。环境节可设单场景超时秒数，清空即回到缺省。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。仓库与场景目录一节在有已准备未提交的工作、运行中的启动或环境时不能改仓库、场景目录与快照排除（`settings-locked`）；只改线上分支（`scenarios.online_branch`）的保存不受这些占用限制，它只决定线上口径读哪个分支。前置数据节的配方与临时写入各有一组可用环境勾选（选项为声明的环境）：一个都不勾表示未声明、只在 `本机` 可用，勾了就写成 `environments` / `adhoc_environments`。省略字段表示删除该字段。
+每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、sources、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment（页面标题“环境”）为 environments、可选 scenario_timeout；fixtures 为 fixtures（含数据配方与测试数据现状命令 `state`；现状命令的入口与场景文件清空即不限）；agents 为 agents。验证入口节的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。环境节逐个编辑环境：名称、业务说明，`本机` 的 adapter，其他环境的入口地址（地址变量名 → 取值，页面列出各入口的地址变量名）与凭据来源；保存只改这一节，其他环境与其他节原样保留。环境节可设单场景超时秒数，清空即回到缺省。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。仓库与场景目录一节在有已准备未提交的工作、运行中的启动或环境时不能改仓库、场景目录与快照排除（`settings-locked`）；只改线上分支（`scenarios.online_branch`）或资料位置（`sources`）的保存不受这些占用限制，它们只决定线上口径读哪个分支、业务 SOP 的资料和哪里比。资料仓库的副本用不了时，这一节列出 `sources.repo` 的问题，也不能这样保存。前置数据节的配方与临时写入各有一组可用环境勾选（选项为声明的环境）：一个都不勾表示未声明、只在 `本机` 可用，勾了就写成 `environments` / `adhoc_environments`。省略字段表示删除该字段。
 
 | 方法与路径 | 请求 | 成功响应 |
 | --- | --- | --- |
@@ -1114,6 +1128,6 @@ config.yaml 解析失败时，设置读取与保存返回 settings-invalid，保
 
 | 工具与参数 | 成功时的 `structuredContent` |
 | --- | --- |
-| `settle_doubts(file, doubts, rules, by, branch?)` 按决定改写一份 SOP 的规则并关闭存疑。`file` 是 SOP 文件名；`doubts` 是这次写回的存疑编号（1–50 条），都须已有人的决定，挂在这份 SOP 的规则上或没有规则覆盖；`rules` 是改写或新增的规则整节 `[{rule, text}]`（1–40 条，`text` 以这条规则的 `R<n>` 标题开头、最长 20000 字，只含这一条规则）；`by` 是写回的人或 agent；本机几个检出都有这份 SOP 时用 `branch` 指定 | `file`、写进的检出 `checkout` 与分支 `branch`、改写或新增的规则编号 `rules`、这次关闭的 `settled` 与之前已关闭的 `unchanged` |
+| `settle_doubts(file, doubts, rules, by, branch?)` 按决定改写一份 SOP 的规则并关闭存疑。`file` 是 SOP 文件名；`doubts` 是这次写回的存疑编号（1–50 条），都须已有人的决定，挂在这份 SOP 的规则上或没有规则覆盖；`rules` 是改写或新增的规则整节 `[{rule, text}]`（1–40 条，`text` 以这条规则的 `R<n>` 标题开头、最长 20000 字，只含这一条规则）；`by` 是写回的人或 agent；本机几个检出都有这份 SOP 时用 `branch` 指定 | `file`、写进的检出 `checkout` 与分支 `branch`、改写或新增的规则编号 `rules`、这次关闭的 `settled` 与之前已关闭的 `unchanged`。可另带 `sources_behind`：这份 SOP 里资料还没写上的规则编号（§9“业务 SOP”） |
 
-`settle_doubts` 在本机看板登记的检出里找这份 SOP（只在别的机器上时拒绝，404 `sop-not-found`；几个检出都有又没给 `branch` 时 409 `sop-ambiguous`）。已有的规则整节替换，标题级别不变，原来的来源摘录（`>` 开头的行）都要保留，改掉或删掉时拒绝；新增的规则编号接着往后排，放在「业务规则」一节末尾。改完按 `sop submit` 的校验核对（六个标题、编号不重复、引用固定写法且指向存在的规则），不合格返回 422 `sop-invalid`；存疑还没有人的决定返回 409 `doubt-state-invalid`，挂在别的 SOP 上返回 422 `doubt-invalid`；这些情况下文件不动、存疑不关。合格时去掉原来的「确认记录」再追加：第一行的确认人是做这些决定的人，写明存疑编号、写回的人与时间，原来的确认行依次保留。随后关闭这些存疑（关闭说明写明随哪份 SOP 的哪几条规则写回），并把这个检出的改动登记为进行中的改动，`get_rule` 的“别的分支正在改”随即是写回后的一版。改动不提交，随分支由开发者提交。
+`settle_doubts` 在本机看板登记的检出里找这份 SOP（只在别的机器上时拒绝，404 `sop-not-found`；几个检出都有又没给 `branch` 时 409 `sop-ambiguous`）。已有的规则整节替换，标题级别不变，原来的来源摘录（`>` 开头的行）都要保留，改掉或删掉时拒绝；新增的规则编号接着往后排，放在「业务规则」一节末尾。改完按 `sop submit` 的校验核对（六个标题、编号不重复、引用固定写法且指向存在的规则），不合格返回 422 `sop-invalid`；存疑还没有人的决定返回 409 `doubt-state-invalid`，挂在别的 SOP 上返回 422 `doubt-invalid`；这些情况下文件不动、存疑不关。合格时更新文末的「确认记录」：第一行的确认人是做这些决定的人，写明存疑编号、写回的人与时间，原来的确认行与资料依次保留；项目声明了资料位置时，改过口径、资料还没写上的规则一并记下，文字结果里也列出。随后关闭这些存疑（关闭说明写明随哪份 SOP 的哪几条规则写回），并把这个检出的改动登记为进行中的改动，`get_rule` 的“别的分支正在改”随即是写回后的一版。改动不提交，随分支由开发者提交。

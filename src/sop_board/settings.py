@@ -18,7 +18,7 @@ from .store import DB, VERSION, version_error
 from .time_format import local_time
 
 SECTIONS = {
-    'repositories': ('repos', 'identities', 'scenarios', 'snapshot_exclude'),
+    'repositories': ('repos', 'identities', 'scenarios', 'sources', 'snapshot_exclude'),
     'verification': ('entries',), 'environment': ('environments', 'scenario_timeout'),
     'fixtures': ('fixtures',), 'agents': ('agents',),
     'shared': ('shared_database',), 'local': (),
@@ -50,7 +50,11 @@ SHOWN_IN = {'environment': ('adapter',)}
 
 def section_problems(values, section):
     fields = SECTIONS[section] + SHOWN_IN.get(section, ())
-    return [p for p in values['problems'] if any(p['field'] == f or p['field'].startswith(f + '.') for f in fields)]
+    problems = [p for p in values['problems'] if any(p['field'] == f or p['field'].startswith(f + '.') for f in fields)]
+    # 资料仓库的副本用不了不算配置不合格（见 config.validate_sources），但在这一节照样标出来，也不能这样保存。
+    if section == 'repositories' and values['sources'] and values['sources']['problem']:
+        problems.append(dict(field='sources.repo', problem=values['sources']['problem']))
+    return problems
 
 
 def occupants(app):
@@ -295,11 +299,12 @@ def save_section(app, request):
         candidate = {key: value for key, value in before.items() if key not in SECTIONS[section]}
         candidate.update(content)
         if section == 'repositories':
-            # 线上分支只决定线上口径读哪个分支，不动仓库、身份与场景目录：只改它的保存，进行中的工作与环境不挡。
+            # 线上分支只决定线上口径读哪个分支，资料位置只决定业务 SOP 的资料和哪里比，都不动仓库、身份与场景目录：
+            # 只改这两样的保存，进行中的工作与环境不挡。
             def placement(value):
                 where = value.get('scenarios')
                 where = {key: item for key, item in where.items() if key != 'online_branch'} if isinstance(where, dict) else where
-                return {key: value.get(key) for key in SECTIONS[section] if key != 'scenarios'}, where
+                return {key: value.get(key) for key in SECTIONS[section] if key not in ('scenarios', 'sources')}, where
             if placement(before) != placement(candidate):
                 locked(owners)
         validate(app, before, candidate, section)

@@ -37,4 +37,9 @@
 
 ## 写回开发者确认的口径
 
-开发者已决定采纳草稿批注或收件箱用例中的新口径时，按 [author-sop.md](author-sop.md) 更新对应 SOP 规则；没有对应规则时新增一条。把开发者的答复原文存成一个文件，作为 `sop-board sop prepare --source` 的来源，再运行 `sop-board sop submit` 登记，再按新口径更新场景和引用。有待写回的口径存疑时，按上一节一并关闭。
+开发者在对话里定下或改了口径（含采纳草稿批注、收件箱用例中的新口径）时，按 [author-sop.md](author-sop.md) 更新对应 SOP 规则；没有对应规则时新增一条。`sop-board sop prepare --source` 给哪份资料，看 `status --json` 的 `source_prompts`：
+
+- 不为 null（项目声明了资料位置）：给资料位置里记这条口径的那份文件，`source_prompts.place` 写着它在本机的副本与目录。按输出的 prompt.md「资料位置」先把口径写进资料，再改规则。
+- 为 null：把开发者的答复原文存成一个文件，给这个文件。
+
+`sop-board sop submit` 登记后，再按新口径更新场景和引用。有待写回的口径存疑时，按上一节一并关闭。

@@ -7,7 +7,7 @@ import json
 import re
 from urllib.parse import quote
 
-from . import checkouts as checkout_store, dispositions, doubts, scenarios, status
+from . import checkouts as checkout_store, dispositions, doubts, scenarios, sources, status
 from .cli import Context, scene_board
 from .errors import reject
 from .evidence_types import content_type, video_response
@@ -793,6 +793,7 @@ def sop_api(app, request):
     changes = scene_board(context)[1]['inflight'] if directory else None
     with context.store.records() as db:
         doubted = doubts.pending_by_rule(db, context.store.product)
+    prompts = sources.prompts(context, local=request.local)
     documents = []
     for path in authoring.sop_files(context):
         try:
@@ -801,6 +802,9 @@ def sop_api(app, request):
             documents.append(dict(name=path.name, problem=f'无法读取：{error}', sections=[]))
             continue
         parts = sections(raw, path.name)
+        # 这份 SOP 的资料提示：资料变了、资料还没写上、只在本机，以及没有取到最新一版或没有比较。
+        mine = sources.narrow(prompts, {path.name}, local_only=True)
+        behind = {rule for item in mine['behind'] for rule in item['rules']} if mine else set()
         inside = False
         for part in parts:
             # 规则小节只在「业务规则」一节里（同 sop_rules.rules_in）：别的章节按规则编号起的小标题不是规则。
@@ -814,7 +818,9 @@ def sop_api(app, request):
             # 规则小节：这条规则上还有没写回的口径存疑时标出来，改它之前先看人的决定。
             if rule and doubted.get(sop_rules.reference(path.name, rule[1])):
                 part.update(rule=sop_rules.reference(path.name, rule[1]), doubts=doubted[sop_rules.reference(path.name, rule[1])])
-        documents.append(dict(name=path.name, sections=parts))
+            if rule and rule[1] in behind:
+                part.update(source_behind=True)
+        documents.append(dict(name=path.name, sections=parts, source_prompts=mine['text'] if mine else []))
     return json_response(dict(ok=True, checkout=context.checkout.name,
                               checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()], documents=documents))
 

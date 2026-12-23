@@ -10,10 +10,10 @@ from pathlib import Path
 import subprocess
 
 
-def git(root, *args, check=True, timeout=60):
+def git(root, *args, check=True, timeout=60, stdin=b''):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     env['GIT_OPTIONAL_LOCKS'] = '0'
-    result = subprocess.run(['git', '-C', str(root), *args], env=env, stdin=subprocess.DEVNULL,
+    result = subprocess.run(['git', '-C', str(root), *args], env=env, input=stdin,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     if check and result.returncode:
         raise subprocess.CalledProcessError(result.returncode, ['git', *args], result.stdout, result.stderr)

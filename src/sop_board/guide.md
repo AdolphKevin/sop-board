@@ -184,6 +184,16 @@ docker run -d --name sopboard-pg --restart unless-stopped -p 5432:5432 \
 1. 接入完成后，问使用者线上代码在场景仓库的哪个分支，写进 `scenarios.online_branch`（或本机设置页“仓库与场景目录”）。`sop-board rule list` 能列出规则即生效；返回 `online-branch-not-found` 时核对分支名与这个仓库能否 fetch。
 2. 在一台常开、内网地址固定的机器上以 `sop-board serve <项目> --lan` 运行看板。看板的“线上口径”页列出 MCP 地址与各客户端的接入命令，把它发给团队成员；他们的 agent 就能查口径、查场景、提出口径存疑。口径存疑由人在这个页面署名决定，写回业务 SOP 的做法见随包技能的 references/rules.md。
 
+## 9. 资料或规则单方面改了有提示（可选）
+
+写业务 SOP 用的资料（PRD、原型说明、口径清单）放在单独的 Git 仓库里，或固定在某个分支上时，问使用者它在哪个仓库、分支和目录，写进 `sources`（或本机设置页“仓库与场景目录”的“资料位置”）：
+
+```yaml
+sources: {repo: /absolute/docs, branch: main, path: prd}   # repo 是资料仓库在本机的副本，不写进 repos；path 省略时整个仓库都是资料
+```
+
+之后登记的业务 SOP 记下每份资料的出处。资料有了新的一版，或规则改了口径而资料没有跟着写时，`status`、`sop prepare`、`run prepare` 与看板的业务 SOP 页都会提示，处理办法见随包技能的 references/author-sop.md。看板只读取资料仓库，不改它。每台机器各填自己的副本。资料和代码放在同一个功能分支上一起改的，不用填。
+
 ## 交给开发者的产品仓库约定
 
 把下列约定交给开发者，由开发者决定是否加入自己的 AGENTS.md。接入会话只在 Flow Board 数据目录登记和搭建，产品仓库里的文件（包括 AGENTS.md 与 CLAUDE.md）一律保持原样。

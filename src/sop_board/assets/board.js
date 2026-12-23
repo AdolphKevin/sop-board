@@ -363,13 +363,16 @@
     const rest = settingsEditor(objectField('', {
       scenarios: objectField('场景目录', {repo: textField('场景仓库别名', {required: true}), path: textField('仓内目录', {required: true}),
         online_branch: textField('线上分支（线上口径取自这个分支，如 main；不填没有线上口径）')}),
+      sources: objectField('资料位置（可选）', {
+        repo: textField('资料仓库在本机的路径', {hint: '写业务 SOP 用的 PRD、原型说明或口径清单放在哪个仓库、分支和目录。填了之后，资料或规则单方面改了会有提示；三项都空着就是不用。不用登记到上面的仓库。'}),
+        branch: textField('资料所在的分支（如 main）'), path: textField('仓内目录（整个仓库都是资料时不填）')}),
       snapshot_exclude: mapField('快照排除目录', linesField('仓内相对路径'), '仓库别名'),
     }), Object.fromEntries(Object.entries(content).filter(([key]) => !['repos', 'identities'].includes(key))), () => '', form.fields);
     host.append(items, el('button', {type: 'button', onclick: () => add()}, '添加仓库'), rest.host);
     return {host, read: () => {
-      const {scenarios, snapshot_exclude} = rest.read();
+      const {scenarios, sources, snapshot_exclude} = rest.read();
       return {repos: rows.map(r => ({path: r.path.read(), ...(r.alias.read() ? {alias: r.alias.read()} : {})})),
-        scenarios, ...(snapshot_exclude !== undefined ? {snapshot_exclude} : {})};
+        scenarios, ...(Object.keys(sources).length ? {sources} : {}), ...(snapshot_exclude !== undefined ? {snapshot_exclude} : {})};
     }};
   }
 
@@ -1793,7 +1796,15 @@
       el('span', {class: 'stitle', title: label || shortTitle(section.title)}, label || shortTitle(section.title)),
       section.inflight_elsewhere?.length ? el('span', {class: 'tag inflight',
         title: '别处也在改这条规则：' + section.inflight_elsewhere.map(inflightWho).join('；')}, '别') : null,
-      section.doubts ? el('span', {class: 'tag doubt', title: `这条规则有 ${section.doubts} 条口径存疑还没写回，改它之前先到“线上口径”页看人的决定`}, '疑') : null);
+      section.doubts ? el('span', {class: 'tag doubt', title: `这条规则有 ${section.doubts} 条口径存疑还没写回，改它之前先到“线上口径”页看人的决定`}, '疑') : null,
+      section.source_behind ? el('span', {class: 'tag source', title: '这条规则改了口径，资料还没写上'}, '资') : null);
+  }
+
+  // 这份业务 SOP 的资料提示；缩进的行是上一行的补充（本机看差异的命令）。
+  function sourcesBlock(doc) {
+    if (!doc.source_prompts?.length) return null;
+    return el('section', {class: 'block source'}, el('h3', {}, '资料'),
+      doc.source_prompts.map(line => el('p', {class: line.startsWith(' ') ? 'mono small' : ''}, line.trim())));
   }
 
   function renderDocFilters() {
@@ -1840,7 +1851,8 @@
         const open = questions.filter(s => s.answer === 'open').length;
         groups.push(group('d:' + doc.name, false, filtering,
           el('span', {class: 'group-label'}, el('span', {class: 'fname', title: doc.name}, doc.name.replace(/\.md$/, '')),
-            questions.length ? el('span', {class: 'tag ' + (open ? 'warn' : 'pass')}, open ? `待答复 ${open}` : `已答复 ${questions.length}`) : null),
+            questions.length ? el('span', {class: 'tag ' + (open ? 'warn' : 'pass')}, open ? `待答复 ${open}` : `已答复 ${questions.length}`) : null,
+            doc.source_prompts?.length ? el('span', {class: 'tag source', title: doc.source_prompts.filter(line => !line.startsWith(' ')).join('；')}, '资') : null),
           el('div', {class: 'nodes'}, doc.problem ? el('p', {class: 'finding'}, doc.problem) : rows), 'group file'));
       }
       tree.replaceChildren(...(groups.length ? groups : [el('p', {class: 'muted pad'}, docs.data.documents.length ? '没有符合条件的章节' : '场景目录下没有业务 SOP（.md）')]));
@@ -1924,6 +1936,7 @@
     pane.replaceChildren(el('div', {class: 'doc-view'},
       el('div', {class: 'crumbs'}, doc.name, parent ? [el('span', {}, '›'), shortTitle(doc.sections[parent.index].title)] : null),
       answer ? el('div', {class: `banner ${answer[0]}`}, pill(answer[0], answer[1])) : null,
+      sourcesBlock(doc),
       body,
       ...sections.filter(s => s.inflight_elsewhere?.length).map(s => inflightBlock(s.inflight_elsewhere, s.rule)),
       ...sections.filter(s => s.doubts).map(s => el('section', {class: 'block doubt'}, el('h3', {}, '口径存疑'),
