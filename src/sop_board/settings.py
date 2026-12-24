@@ -5,11 +5,12 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 
 import yaml
 
-from . import config, products, peers, scenarios, browsers, sources
+from . import config, gitops, online, products, peers, scenarios, browsers, sources
 from .entries import identities
 from .errors import APIError, reject
 from .redaction import names, ENV_NAME
@@ -146,6 +147,18 @@ def read(app):
         place = sources.Place(app.project, fetch=False)
         if place.commit is None:
             sections['repositories']['problems'].append(dict(field='sources.branch', problem=place.unreadable()))
+        elif place.directory and not has_folder(place.repo, place.commit, place.directory):
+            sections['repositories']['problems'].append(dict(field='sources.path', problem=f'{place.name} 的 {place.branch} 分支里没有 {place.directory} 目录，读不到资料'))
+    if app.project.scenario_repo in app.project.repos and not any(c.scenarios_dir(app.project, readable=True) for c in app.checkouts()):
+        # 新产品还没写第一份业务 SOP 时本来就没有这个目录，分不出是不是填错：只请人确认，不算配置问题。
+        sections['repositories']['problems'].append(dict(field='scenarios.path', confirm=True,
+            problem=f'{app.project.scenario_repo} 里没有 {app.project.scenario_path.as_posix()} 目录，现在读不到任何场景。填错了就改；还没写过业务 SOP 的不用管，写第一份时会建'))
+    if app.project.online_branch and app.project.scenario_repo in app.project.repos:
+        # 线上分支同样：读不到不挡保存，写在这一栏，不让页面说成配置没有问题。
+        repo, _, branch = online.require(app.project)
+        if online.tip_of(repo, branch) is None:
+            reason = online.read_stamp(app.project.data / 'online-fetch.json', repo, branch).get('error') or '这台电脑上还没取到'
+            sections['repositories']['problems'].append(dict(field='scenarios.online_branch', problem=f'读不到 {repo.name} 的 {branch} 分支：{reason}'))
     shared = sections['shared']['content'].get('shared_database', {})
     if isinstance(shared, dict):
         saved = 'password' in shared
@@ -266,6 +279,86 @@ def get_settings(app, request):
         return json_response(read(app))
 
 
+# 选仓库时最多列多少个分支、目录与资料名：够挑就行，列不出来的可以自己填。
+LISTED_BRANCHES, LISTED_FOLDERS, LISTED_NAMES = 200, 300, 12
+
+
+@route('GET', '/api/settings/repositories/nearby', 'local')
+def nearby_repositories(app, request):
+    """和已登记仓库放在一起、还没登记的 Git 仓库，给设置页挑选，不用手写路径。
+
+    只看已登记仓库的上一层和上两层目录；使用者主目录及以上不看，那里和产品无关，读它还会触发系统的隐私授权。"""
+    app.reload()
+    registered = {Path(path).expanduser().resolve() for path in app.project.repos.values()}
+    home, found = Path.home().resolve(), set()
+    for folder in {parent for path in registered for parent in list(path.parents)[:2]}:
+        if home.is_relative_to(folder):
+            continue
+        try:
+            # 工作树的 .git 是文件，不列：它和登记的仓库是同一个。
+            found.update(item.resolve() for item in folder.iterdir() if (item / '.git').is_dir())
+        except OSError:
+            continue
+    return json_response(dict(ok=True, repositories=[dict(path=str(path), name=path.name) for path in
+                                                     sorted(found - registered, key=lambda path: (len(path.parts), path.name))]))
+
+
+@route('GET', '/api/settings/repositories/look', 'local')
+def look_repository(app, request):
+    """一个本机仓库里有哪些分支；给了分支时，再给出目录和这个目录里有什么。只读本机已取到的 origin/<分支>，不取远端。
+
+    worktree=1 时改为只给工作目录里现有的目录，含没提交、没推送的：业务规则和场景就从工作目录读。"""
+    path = Path(request.query.get('repo', '')).expanduser()
+    if not path.is_absolute():
+        reject(422, 'settings-invalid', 'sources.repo', '写仓库在这台电脑上的完整路径')
+    try:
+        config.repository(path.resolve(), app.project.data)
+        if request.query.get('worktree'):
+            names = os.fsdecode(gitops.git(path.resolve(), 'ls-files', '-z', '--cached', '--others', '--exclude-standard')).split('\0')[:-1]
+            return json_response(dict(ok=True, folders=folders_of(names)))
+        return json_response(dict(ok=True, **look(path.resolve(), request.query.get('branch', ''), request.query.get('path', ''))))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        reject(422, 'settings-invalid', 'sources.repo', str(error) if isinstance(error, ValueError) else '读不了这个仓库')
+
+
+def has_folder(repo, commit, folder):
+    try:
+        return bool(gitops.text(repo, 'ls-tree', '--name-only', commit, '--', folder.strip('/') + '/'))
+    except (OSError, subprocess.SubprocessError):
+        return True     # 看不了就不下结论
+
+
+def folders_of(names):
+    """文件清单里的目录与各自的文件数，最多三层，不含点开头的。目录太多时先留浅的几层。"""
+    count = {}
+    for name in names:
+        parts = name.split('/')[:-1][:3]
+        for depth, part in enumerate(parts, 1):
+            if part.startswith('.'):
+                break
+            key = '/'.join(parts[:depth])
+            count[key] = count.get(key, 0) + 1
+    return [dict(path=key, files=count[key]) for key in sorted(sorted(count, key=lambda key: (key.count('/'), key))[:LISTED_FOLDERS])]
+
+
+def look(repo, branch, folder):
+    refs = gitops.text(repo, 'for-each-ref', '--sort=-committerdate', '--format=%(refname:lstrip=3)', 'refs/remotes/origin').split('\n')
+    branches = [name for name in refs if name and name != 'HEAD']
+    result = dict(branches=branches[:LISTED_BRANCHES], branch=branch or next(
+        (name for name in (gitops.branch(repo), 'main', 'master') if name in branches), branches[0] if branches else ''),
+        folders=[], files=None, names=[], updated_at=None)
+    commit = online.tip_of(repo, result['branch']) if result['branch'] else None
+    if not commit:
+        return result
+    folder = folder.strip().strip('/')
+    names = os.fsdecode(gitops.git(repo, 'ls-tree', '-r', '-z', '--name-only', commit)).split('\0')[:-1]
+    inside = [name[len(folder) + 1 if folder else 0:] for name in names if not folder or name.startswith(folder + '/')]
+    tops = sorted({name.split('/')[0] for name in inside if not name.startswith('.')})
+    return dict(result, folders=folders_of(names), files=len(inside),
+                names=tops[:LISTED_NAMES], more=max(0, len(tops) - LISTED_NAMES),
+                updated_at=local_time(gitops.text(repo, 'log', '-1', '--no-show-signature', '--format=%cI', commit)))
+
+
 @route('POST', r'/api/settings/sections/(?P<section>repositories|verification|environment|fixtures|agents)', 'local')
 def save_section(app, request):
     section = request.match.group('section')
@@ -314,6 +407,9 @@ def save_section(app, request):
                 locked(owners)
         validate(app, before, candidate, section)
         write(app, raw, candidate)
+    if section == 'repositories' and app.project.online_branch and app.project.scenario_repo in app.project.repos \
+            and before.get('scenarios') != content.get('scenarios'):
+        online.refresh(app.project)
     if section == 'repositories' and app.project.sources and before.get('sources') != content.get('sources'):
         sources.Place(app.project)      # 换了资料位置马上取一次，读不到时这次保存的回答里就写明
     if section in ('verification', 'environment', 'fixtures') and app.project.shared and app.project.binding():

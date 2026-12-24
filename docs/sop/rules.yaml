@@ -10,12 +10,12 @@
 #   - “演示用例文件”指 examples/demo-shop/materials/cases.yaml（细节用例 TC_REFUND_AMOUNT_001、新流程用例 TC_REFUND_QUERY_001）；cases-invalid.yaml 缺 expected_results。
 #   - “内网设备”的浏览器已在顶栏存好姓名（各场景写明是谁）。
 #   - “可拉取的 origin”指按 docs/verification.md 用 --origin-dir 与 --origin-port 生成的演示 Git 远端；开启提供裸仓库的回环 HTTP 服务后可拉取，停掉服务即远端取不到。
-#   - “线上口径演示项目”使用可拉取的 origin；除非场景另写，在本机设置页“仓库与场景目录”保存线上分支 main，线上口径读 origin/main。
+#   - “线上口径演示项目”使用可拉取的 origin；除非场景另写，在本机设置页“线上分支”保存 main，线上口径读 origin/main。
 #     “合入线上分支”是在演示 app 仓库的 main 上提交（来自其他分支的改动先合并），用 git push origin main 推送；后续读取按契约刷新。
 #   - RUL-05 至 RUL-07 的各场景使用独立的演示仓库和数据目录。wt1、wt2 是由 checkout create 建立的检出，页面使用其实际分支名（sop-board/wt1、sop-board/wt2）。
 #   - “资料仓库”指按 docs/verification.md 生成、不登记进项目的演示 Git 仓库 docs，有可拉取的 origin。它的 main 分支 prd/ 目录下有演示 PRD、decisions.md
 #     （口径清单：开头写着“确认过的口径逐条记在这里”，表头为事项、结论、日期，开始时没有条目）和没有业务 SOP 用到的 other.md。
-#     “资料位置”指在本机设置页“仓库与场景目录”填的资料仓库副本、分支 main、目录 prd。
+#     “资料位置”指在本机设置页“产品资料”填的资料仓库副本、分支 main、目录 prd。
 #     “别人改资料”指从资料仓库的另一个副本提交并 git push origin main；看板填的那个副本不动。
 #   - “部分退款材料”指测试者放进 app 场景目录的两份文件：partial-refund.md（六个标题齐全；R1 金额不超过实付金额，R2 每单只能成功一次，
 #     R3 签收超过 7 天不能申请、沿用 refund.md#R1（没有反引号）；每条都写明来源 prd-partial-refund.md，用 > 开头的行引用它的一句原文），
@@ -356,7 +356,7 @@ sops:
           - "在 main 经真实退款接口执行并提交 shop#A 两次，先用环境 本机、后用环境 test，并用不同的测试订单；记录两个通过的时间 T1、T2"
           - "wt1 从 C1 建立。只在 wt1 把 refund.md 的 R2 标题与口径改成“退款金额固定为 1 元”，并改 shop#A 的前置订单金额形成新版场景；新版未执行"
         steps:
-          - "在本机设置页“仓库与场景目录”填写线上分支 main 并保存。保持看板运行，不重启"
+          - "在本机设置页“线上分支”填写 main 并保存。保持看板运行，不重启"
           - "在 wt1 运行 sop-board rule list --json 与 sop-board rule show 'refund.md#R2' --json；在看板切到 sop-board/wt1 分支，打开线上口径目录和 R2 详情"
           - "分别用“退款金额”和“退款金额 海外仓调拨”运行 sop-board rule search --json，并在页面搜索框用相同字词查询"
           - "在 wt1 运行 sop-board rule show 'refund.md#R1' --json，在线上口径页打开 R1 查看它的验证场景；用 scenario show shop#A 对照 wt1 当前内容的状态"
@@ -418,7 +418,7 @@ sops:
           - "在本机设置页把线上分支填为 absent-online 并保存；再次查看线上口径页、运行 rule list --json 并读取 GET /api/rules"
           - "在同一设置字段输入带空格的 bad branch 并保存，查看字段旁的问题"
         expected:
-          - "未声明时 rule list 返回 online-branch-required，命令和页面均指明在设置页“仓库与场景目录”填写线上分支"
+          - "未声明时 rule list 返回 online-branch-required，命令和页面均指明在设置页“线上分支”填写"
           - "存疑可从页面提出，页面和 doubt list 均能查到，状态为待决定"
           - "填写 absent-online 后请求读取口径时收到 online-branch-not-found（接口 HTTP 409），线上口径页说明读不到该分支"
           - "bad branch 被拒，问题显示在“线上分支”字段；拒绝后没有保存这个名称"
@@ -585,7 +585,7 @@ sops:
   - id: RUL-08
     title: 资料的出处与变化
     actor: 开发者
-    entry: "本机设置页“仓库与场景目录”；sop-board sop prepare、sop submit、status、run prepare；看板业务 SOP 页；真实会话"
+    entry: "本机设置页“产品资料”；sop-board sop prepare、sop submit、status、run prepare；看板业务 SOP 页；真实会话"
     must:
       - "资料位置可选，写明一个仓库、分支与目录；没有声明时不比较、不提示"
       - "确认记录写明每份资料来自资料位置的哪一版，不在里面的写只在本机；再次登记时其余资料保留"
@@ -606,7 +606,7 @@ sops:
           - "部分退款材料已放好，partial-refund.md 还没登记；refund.md 是填资料位置之前登记的，确认记录里没有资料出处"
           - "有一份已准备、没提交的 SOP 编写工作；仓库外有一份 notes.md"
         steps:
-          - "在本机设置页“仓库与场景目录”填资料位置并保存，看板不重启"
+          - "在本机设置页“产品资料”填资料位置并保存，看板不重启"
           - "在 app 目录运行 sop-board sop prepare --source <资料仓库副本>/prd/prd-partial-refund.md --source <notes.md>，再运行 sop-board sop submit --file <partial-refund.md>；查看输出、它的文末、sop-board status 与内网业务 SOP 页"
           - "别人改资料：把演示 PRD 的“金额不超过实付金额”改为“金额不超过实付金额的 50%”，给“每单只能成功一次”加粗，末尾加一条“部分退款成功后给买家发送邮件通知”；同一次推送还改了 other.md"
           - "距上次取得至少 15 秒后运行 sop-board run prepare --scope PARTIAL-R1-P01 --env 本机 --session S1，看过输出与 brief.md 后放弃；换成 --scope shop#A 同样做一次；再运行 sop-board status，刷新内网业务 SOP 页"

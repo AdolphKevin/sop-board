@@ -72,415 +72,635 @@
   };
   const post = (path, body) => api(path, {method: 'POST', body: JSON.stringify(body)});
 
-  // ---- 设置：字段结构只描述编辑控件；校验和占用判断由设置接口统一执行 ----
+  // ---- 设置 ----
+  // 一行一件事：管什么、现在是什么、改。人定的几项在这一行里改；验收入口、测试账号、造测试数据的办法与启动命令由会话维护，
+  // 这里只看，给一句可以交给会话的话。保存仍按配置的一节提交：只换这一项，同一节的其他内容照原样带上；
+  // 校验与占用由设置接口统一判断，这里只把结果写成人看得懂的话。
 
-  const textField = (label, extra = {}) => ({label, type: 'text', ...extra});
-  const linesField = (label, extra = {}) => ({label, type: 'lines', ...extra});
-  const numberField = label => ({label, type: 'number'});
-  const boolField = label => ({label, type: 'choice', choices: [['true', '开启'], ['false', '关闭']], boolean: true});
-  const objectField = (label, fields, extra = {}) => ({label, type: 'object', fields, ...extra});
-  const mapField = (label, item, keyLabel = '名称') => ({label, type: 'map', item, keyLabel});
-  const listField = (label, item) => ({label, type: 'list', item});
-  const commandField = label => linesField(label, {hint: '每行一个参数，按行顺序执行，不经过 shell。'});
-  // 可用环境：勾选声明的环境；一个都不勾表示未声明，只在“本机”可用。
-  const envsField = label => ({label, type: 'envs'});
-  const agentField = objectField('会话配置', {
-    runner: {label: '代理', type: 'choice', choices: ['codex', 'claude'], required: true},
-    model: textField('模型'), effort: {label: '推理强度', type: 'choice', choices: ['low', 'medium', 'high', 'xhigh', 'max']},
-    args: commandField('附加参数'),
-  });
-  const identityField = objectField('身份', {
-    id: textField('身份编号', {required: true}), label: textField('身份说明', {required: true}),
-    profile: textField('ego 资料（名称或编号，可与别的身份共用）'),
-    account_env: textField('账号环境变量名'), real: boolField('真实账号（由人在 ego 窗口登录）'),
-    code: {label: '验证码来源', type: 'choice', choices: [['mailbox', '测试邮箱'], ['backend', '测试后台'], ['manual', '由人处理']]},
-    limits: objectField('使用次数上限', {logins_per_day: numberField('每日登录次数'), codes_per_hour: numberField('每小时验证码次数'), codes_per_day: numberField('每日验证码次数')}, {optional: true}),
-  });
-  const entryField = objectField('验证入口', {
-    surface: textField('入口类型（网页填 web，HTTP 接口填 http）', {required: true}),
-    operate: textField('操作说明', {multiline: true, required: true}),
-    observe: linesField('观察位置', {required: true}), evidence: linesField('证据要求', {required: true}),
-    isolation: textField('数据隔离说明', {multiline: true, required: true}),
-    address_env: textField('入口地址的环境变量名'),
-    probe: {...commandField('探测命令'), omitEmpty: true}, probe_timeout: numberField('探测超时（秒，缺省 10）'),
-    credential_env: linesField('凭据环境变量名'),
-    identities: listField('浏览器身份', identityField),
-    profile: textField('ego 资料（没有声明身份时，default 身份用它）'),
-  });
-  const settingsSchemas = {
-    verification: objectField('验证入口', {entries: {...mapField('入口列表', entryField, '入口名称'), required: true}}),
-    environment: objectField('环境', {scenario_timeout: numberField('停滞提醒（秒，缺省 900）'),
-      environments: {...mapField('环境列表', objectField('环境', {
-        about: textField('业务说明'),
-        adapter: objectField('看板拉起这个环境（adapter，只用于名为“本机”的环境）', {
-          env: {...commandField('环境启动命令'), required: true}, worktree: commandField('建立工作树命令'), cleanup: commandField('清理工作树命令'),
-          ports: linesField('基础端口', {numbers: true}), port_step: numberField('各分支端口间隔'), ready_timeout: numberField('就绪时限（秒）'),
-          service_timeout: numberField('服务停启时限（秒）'), services: mapField('服务列表', objectField('服务', {
-            about: textField('业务说明', {required: true}), stoppable: boolField('允许停启'),
-          }), '服务名称'),
-        }, {optional: true}),
-        addresses: {...mapField('入口地址（“本机”以外的环境填写）', textField('地址', {required: true}), '地址变量名'),
-          hint: () => addressHint()},
-        credentials: mapField('凭据来源（这个环境的账号不同时填写）', textField('取值所在的环境变量名', {required: true}), '凭据变量名'),
-      }), '环境名称'), required: true},
-    }),
-    fixtures: objectField('前置数据', {fixtures: objectField('前置数据配置', {
-      environment: textField('环境说明', {required: true, multiline: true}), scope: linesField('可写范围', {required: true}),
-      credential_env: linesField('凭据环境变量名'), adhoc: boolField('允许临时数据命令'),
-      adhoc_environments: envsField('临时数据命令可用的环境'), real_only: linesField('必须由人准备的数据'),
-      recipes: listField('数据配方', objectField('配方', {
-        name: textField('配方名称', {required: true}), title: textField('配方说明', {required: true}),
-        params: mapField('参数说明', textField('说明', {required: true}), '参数名称'), creates: linesField('创建的对象'),
-        run: {...commandField('准备命令'), required: true}, check: commandField('核对命令'),
-        environments: envsField('可用的环境'),
-      })),
-      state: listField('测试数据现状（只读命令，准备运行时取得并写进 brief）', objectField('现状命令', {
-        name: textField('名称', {required: true}), title: textField('给出哪些测试数据的现状', {required: true}),
-        run: {...commandField('只读命令'), required: true}, timeout: numberField('超时（秒，缺省 30，最多 300）'),
-        entries: linesField('只在本轮用到这些入口时取得（入口与场景文件都不写时每轮都取）', {omitEmpty: true}),
-        files: linesField('只在本轮用到这些场景文件时取得（文件名，不带 .yaml）', {omitEmpty: true}),
-        environments: envsField('可用的环境'),
-      })),
-    }, {optional: true})}),
-    agents: objectField('无头会话', {agents: objectField('各类工作使用的会话', Object.fromEntries(
-      [['default', '缺省'], ['run', '执行场景'], ['distill', '沉淀'], ['merge', '合并用例'],
-        ['author', '编写业务流程'], ['draft', '编写场景草稿']]
-        .map(([key, label]) => [key, {...agentField, label, optional: true}])))}),
+  const settings = {data: null, rows: new Map(), drawer: null, busy: false};
+  const settingsPart = key => settings.data.sections[key].content;
+  const homePath = path => String(path).replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, '~');
+  const lastName = path => String(path).split('/').filter(Boolean).pop() || String(path);
+  const optional = value => value.trim() || undefined;
+  const textInput = (value, attrs = {}) => el('input', {type: 'text', value: value ?? '', ...attrs});
+  const numberInput = (value, attrs = {}) => el('input', {type: 'number', value: value ?? '', ...attrs});
+  const choiceInput = (choices, value) => el('select', {}, choices.map(([v, label]) => el('option', {value: v, selected: v === (value ?? '')}, label)));
+  // path 是这一格对应的配置字段：接口说哪个字段不合格，原因就写在哪一格下面。
+  const settingsField = (label, input, hint, path) => el('label', {class: 'field', 'data-path': path}, el('span', {}, label), input,
+    hint ? el('small', {}, hint) : null, el('small', {class: 'field-problems'}));
+  const settingsFold = (title, ...children) => el('details', {class: 'settings-fold'}, el('summary', {}, title), ...children);
+  const settingsFacts = pairs => el('dl', {class: 'settings-facts'}, pairs.filter(([, value]) => value).flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]));
+  const plainList = items => el('ul', {class: 'plain'}, items.map(item => el('li', {}, item)));
+
+  const settingsSaid = el('p', {id: 'settings-said', role: 'status'});
+  function settingsSay(text) {
+    const box = settingsSaid, drawer = $('#settings-drawer');
+    // 面板开着时在最上层，提示放进面板里才看得见。
+    (drawer?.open ? drawer : $('#settings')).append(box);
+    box.textContent = text;
+    clearTimeout(settings.timer);
+    settings.timer = setTimeout(() => { box.textContent = ''; }, 4000);
+  }
+  const copyText = (text, said = '已复制，粘贴给会话就行') => navigator.clipboard.writeText(text)
+    .then(() => settingsSay(said), () => window.prompt('没能自动复制，请手动复制：', text));
+  const SEND = '把这句话发给 Claude Code 或 Codex';
+  const askSession = (sentence, lead = '要改就把这句话补完，发给 Claude Code 或 Codex') => el('div', {class: 'settings-ask'}, el('p', {}, el('span', {}, lead), `“${sentence}”`),
+    el('button', {type: 'button', onclick: () => copyText(sentence)}, '复制这句话'));
+
+  // 下拉挑选，最后一项可以自己填：列不出来的（如还没取到本机的分支）照样能写。
+  function picker(choices, value, label, changed = () => {}) {
+    const known = choices.some(([v]) => v === value);
+    const list = el('select', {'aria-label': label}, choices.map(([v, text]) => el('option', {value: v, selected: v === value}, text)),
+      el('option', {value: '', selected: !known}, '自己填…'));
+    const own = textInput(known ? '' : value, {'aria-label': label, hidden: known});
+    const typing = () => list.selectedIndex === choices.length;
+    list.addEventListener('change', () => { own.hidden = !typing(); if (typing()) own.focus(); else changed(); });
+    own.addEventListener('change', () => changed());
+    return {host: el('div', {class: 'settings-pick'}, list, own), read: () => typing() ? own.value.trim() : list.value};
+  }
+
+  // ---- 占用：有没做完的工作或在跑的环境时，仓库和共享库改不了，点开就说清楚 ----
+
+  const WORK_KINDS = {run: ['次验收', '做完'], distill: ['次沉淀测试', '做完'], merge: ['次合并用例', '做完'], author: ['份业务 SOP', '写完'], draft: ['份场景草稿', '写完']};
+  function occupantsText(occupants) {
+    const count = new Map();
+    for (const item of occupants) {
+      const [thing, done] = WORK_KINDS[item.work_kind] || ['项工作', '做完'], branch = `${branchName(item.branch)} 分支`;
+      const said = item.kind === 'environment' ? `${branch}的环境正在运行` : item.kind === 'browser' ? `${branch}正在用账号 ${item.identity} 的浏览器`
+        : item.kind === 'launch' ? `${branch}有会话正在跑` : null;
+      const key = said || `${branch}|${thing}|${done}`;
+      count.set(key, (count.get(key) || 0) + 1);
+    }
+    return [...count].map(([key, n]) => { const [branch, thing, done] = key.split('|'); return thing ? `${branch}有 ${n} ${thing}没${done}` : branch; }).join('，');
+  }
+  const settingsLock = (what, occupants) => el('div', {class: 'settings-lock'},
+    el('p', {}, el('b', {}, `现在改不了${what}`), `${occupantsText(occupants)}。都结束后就能改。`),
+    el('button', {type: 'button', onclick: () => copyText('把 Flow Board 里还没结束的工作和在跑的环境列给我看，我来挑要放弃或停掉哪些')}, '复制一句话让会话清理'));
+  const lockedPart = (part, what) => {
+    const occupants = settings.data.sections[part].occupants;
+    return occupants.length ? settingsLock(what, occupants) : null;
   };
-  const settingsTitles = {local: '本机', repositories: '仓库与场景目录', verification: '验证入口', environment: '环境',
-    fixtures: '前置数据', agents: '无头会话', shared: '共享库'};
-  const settingsState = {data: null, forms: new Map(), busy: false};
 
-  // 每个编辑器返回读取函数与字段位置函数，增删列表后仍能把服务返回的问题标在当前字段旁。
-  function settingsEditor(schema, value, path, fields) {
-    const host = el('div', {class: 'settings-field'});
-    const errors = el('div', {class: 'field-problems', role: 'status'});
-    fields.push({path, errors});
-    let read;
-    if (schema.type === 'object') {
-      const enabled = schema.optional ? el('input', {type: 'checkbox', checked: value !== undefined}) : null;
-      const body = el('div', {class: 'settings-object'});
-      if (enabled) {
-        host.append(el('label', {class: 'settings-enable'}, enabled, '启用' + schema.label));
-        const update = () => { body.hidden = !enabled.checked; };
-        enabled.addEventListener('change', update); update();
-      } else if (path()) host.append(el('h3', {}, schema.label));
-      const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-      const children = Object.entries(schema.fields).map(([key, child]) => [key,
-        settingsEditor(child, source[key], () => path() ? path() + '.' + key : key, fields)]);
-      body.append(...children.map(([, editor]) => editor.host));
-      // 格式外字段显式列出，使用者可删除；保存其他字段时保留其原值供后端拒绝，避免无声丢失。
-      const extras = Object.entries(source).filter(([key]) => !(key in schema.fields));
-      const removed = new Set();
-      for (const [key, extra] of extras) body.append(el('div', {class: 'settings-item'},
-        el('p', {}, '格式外字段 ' + key + '：' + JSON.stringify(extra)),
-        el('button', {type: 'button', onclick: event => { removed.add(key); event.target.parentElement.remove(); }}, '删除这个字段')));
-      host.append(body);
-      read = () => enabled && !enabled.checked ? undefined : Object.fromEntries([
-        ...extras.filter(([key]) => !removed.has(key)), ...children.map(([key, editor]) => [key, editor.read()]).filter(([, v]) => v !== undefined)]);
-    } else if (schema.type === 'map' || schema.type === 'list') {
-      host.append(el('h3', {}, schema.label));
-      const items = el('div');
-      const rows = [];
-      const add = (key = '', item) => {
-        const row = {host: el('div', {class: 'settings-item'})};
-        rows.push(row);
-        if (schema.type === 'map') {
-          row.key = el('input', {type: 'text', value: key, 'aria-label': schema.keyLabel});
-          row.host.append(el('label', {class: 'field'}, el('span', {}, schema.keyLabel), row.key));
-        }
-        const itemPath = () => schema.type === 'map' ? path() + '.' + row.key.value : path() + '[' + rows.indexOf(row) + ']';
-        row.editor = settingsEditor(schema.item, item, itemPath, fields);
-        row.host.append(row.editor.host, el('button', {type: 'button', onclick: () => {
-          rows.splice(rows.indexOf(row), 1); row.host.remove();
-        }}, '删除这一项'));
-        items.append(row.host);
-      };
-      const source = schema.type === 'map' ? Object.entries(value || {}) : (Array.isArray(value) ? value.map((v, i) => [i, v]) : []);
-      source.forEach(([key, item]) => add(key, item));
-      host.append(items, el('button', {type: 'button', onclick: () => add()}, '添加' + schema.label.replace('列表', '').replace(/（.*）$/, '')));
-      if (schema.hint) host.append(el('p', {class: 'muted'}, typeof schema.hint === 'function' ? schema.hint() : schema.hint));
-      read = () => {
-        if (!rows.length && value === undefined && !schema.required) return undefined;
-        if (schema.type === 'list') return rows.map(row => row.editor.read());
-        const keys = rows.map(row => row.key.value);
-        if (new Set(keys).size !== keys.length) throw new Error(schema.label + '的名称不能重复');
-        return Object.fromEntries(rows.map(row => [row.key.value, row.editor.read()]));
-      };
-    } else {
-      let input;
-      if (schema.type === 'envs') {
-        const current = Array.isArray(value) ? value.map(String) : [];
-        let boxes = [];
-        input = el('span', {class: 'settings-envs'});
-        // 选项取设置页里已保存的环境；环境一节保存后重建选项，保留这里还没保存的勾选。
-        const build = checked => {
-          const declared = Object.keys(settingsState.data?.sections?.environment?.content?.environments || {});
-          const names = declared.concat(checked.filter(name => !declared.includes(name)));
-          boxes = names.map(name => el('input', {type: 'checkbox', value: name, checked: checked.includes(name)}));
-          input.replaceChildren(...(boxes.length ? boxes.map(box => el('label', {}, box, ' ' + box.value)) : ['（还没有声明环境）']));
-        };
-        build(current);
-        (settingsState.envFields ||= new Set()).add(() => {
-          if (!input.isConnected) return false;
-          build(boxes.filter(box => box.checked).map(box => box.value));
-          return true;
-        });
-        read = () => {
-          const chosen = boxes.filter(box => box.checked).map(box => box.value);
-          return chosen.length ? chosen : undefined;
-        };
-        host.append(el('div', {class: 'field'}, el('span', {}, schema.label), input),
-          el('p', {class: 'muted'}, current.length ? '已声明：只在勾选的环境可用；全部取消勾选即改回未声明（只在“本机”可用）。'
-            : '未声明（缺省只在“本机”可用）；勾选后只在勾选的环境可用。'));
-        host.append(errors);
-        return {host, read};
-      }
-      if (schema.type === 'choice') {
-        let choices = schema.choices.map(c => Array.isArray(c) ? c : [c, c]);
-        if (value !== undefined && !choices.some(([v]) => v === String(value))) choices = [[String(value), String(value)], ...choices];
-        input = el('select', {}, el('option', {value: ''}, schema.required ? '请选择' : '未声明（沿用缺省）'),
-          choices.map(([v, label]) => el('option', {value: v, selected: String(value) === v}, label)));
-        read = () => input.value === '' ? (schema.required ? '' : undefined) : schema.boolean ? input.value === 'true' : input.value;
-      } else if (schema.type === 'lines' || schema.multiline) {
-        input = el('textarea', {rows: schema.type === 'lines' ? 3 : 2}, Array.isArray(value) ? value.join('\n') : value ?? '');
-        read = () => {
-          if (!input.value && value === undefined && !schema.required) return undefined;
-          if (schema.type !== 'lines') return input.value;
-          const lines = input.value.split('\n').filter(v => v.trim() !== '');
-          return schema.omitEmpty && !lines.length ? undefined : lines.map(v => schema.numbers ? Number(v) : v);
-        };
-      } else {
-        input = el('input', {type: schema.type === 'number' ? 'number' : 'text', value: value ?? ''});
-        read = () => input.value === '' && !schema.required ? undefined : schema.type === 'number' ? Number(input.value) : input.value;
-      }
-      input.setAttribute('aria-label', schema.label);
-      host.append(el('label', {class: 'field'}, el('span', {}, schema.label), input));
-      if (schema.hint) host.append(el('p', {class: 'muted'}, schema.hint));
-    }
-    host.append(errors);
-    return {host, read};
+  // ---- 保存 ----
+
+  // 表单：save 返回 [接口, 请求内容]，返回 null 表示没有要存的（原因已写在表单里）。
+  function settingsForm(save, close, ...children) {
+    const message = el('div', {class: 'settings-message', role: 'status'});
+    const form = el('form', {class: 'settings-form', onsubmit: async event => {
+      event.preventDefault();
+      const request = save();
+      if (request && await settingsSend(form, ...request)) close();
+    }}, ...children, message, el('div', {class: 'form-actions'},
+      // 按下时不抢走输入框的焦点：输入框失焦会让上面的内容重排，按钮从光标下移开，这一下就点空了。
+      el('button', {type: 'submit', class: 'primary', onmousedown: event => event.preventDefault()}, '保存'),
+      el('button', {type: 'button', onclick: () => close()}, '取消')));
+    return form;
   }
+  const savePart = (part, change) => {
+    const content = structuredClone(settingsPart(part));
+    change(content);
+    return ['/api/settings/sections/' + part, {content}];
+  };
 
-  // 环境的入口地址按变量名填写：列出各入口的地址变量名，方便对照。
-  function addressHint() {
-    const entries = settingsState.data?.sections?.verification?.content?.entries || {};
-    const pairs = Object.entries(entries).filter(([, entry]) => entry?.address_env).map(([name, entry]) => `入口 ${name} 用 ${entry.address_env}`);
-    return '地址变量名取自入口的 address_env' + (pairs.length ? '：' + pairs.join('，') : '') + '。看板不启停这些环境，只用这里写的地址。';
-  }
-
-  function settingsProblems(form, problems) {
-    form.fields.forEach(field => field.errors.replaceChildren());
-    form.problems.replaceChildren();
-    for (const problem of problems) {
-      const matches = form.fields.filter(f => f.errors.isConnected && (f.path() === problem.field ||
-        problem.field.startsWith(f.path() + '.') || problem.field.startsWith(f.path() + '[')));
-      matches.sort((a, b) => b.path().length - a.path().length);
-      (matches[0]?.errors || form.problems).append(el('p', {}, problemText(problem)));
-    }
-  }
-
-  function occupantText(item) {
-    if (item.kind === 'environment') return `分支 ${item.branch} 的环境正在运行`;
-    if (item.kind === 'browser') return `分支 ${item.branch} 的身份 ${item.identity} 的浏览器正在使用`;
-    const label = {work: '工作', launch: '启动'}[item.kind] || item.kind;
-    return `${label} #${item.id}（分支 ${item.branch}）`;
-  }
-
-  function settingsExtras() {
-    const data = settingsState.data;
-    $('#settings-notices').replaceChildren(...data.notices.map(p => el('p', {class: 'settings-note'}, problemText(p))));
-    $('#settings-other').replaceChildren(...(data.other_problems.length ? [el('div', {class: 'problems'},
-      el('h2', {}, '其他配置问题'), el('ul', {}, data.other_problems.map(p => el('li', {}, problemText(p)))))] : []));
-    for (const [key, form] of settingsState.forms) {
-      const section = data.sections[key];
-      form.heading.textContent = `${settingsTitles[key]} · ${section.problems.length} 个问题`;
-      settingsProblems(form, section.problems);
-      form.owners.replaceChildren(...section.occupants.map(o => el('p', {class: 'muted'}, occupantText(o))));
-    }
-    const credentials = $('#settings-credentials');
-    if (credentials) credentials.replaceChildren(el('div', {}, el('h3', {}, '凭据变量（仅显示声明与是否已设置）'),
-      ...data.credentials.map(c => el('p', {}, el('strong', {class: 'mono'}, c.name), `：${c.present ? '已设置' : '未设置'}`,
-        el('span', {class: 'muted'}, '；声明来源：' + c.source.field + (c.source.recipes?.length ? '；配方：' + c.source.recipes.join('、') : '')))),
-      !data.credentials.length ? el('p', {class: 'muted'}, '尚未声明凭据变量') : null));
-  }
-
-  async function settingsAction(form, path, body, {saved = true} = {}) {
-    if (settingsState.busy) return;
-    settingsState.busy = true;
-    const buttons = [...document.querySelectorAll('.settings-page button')];
-    buttons.forEach(b => { b.disabled = true; });
-    form.message.textContent = '正在处理…';
+  async function settingsSend(form, path, body, {quiet = false} = {}) {
+    if (settings.busy) return null;
+    const message = form.querySelector('.settings-message');
+    form.querySelectorAll('.field-problems').forEach(node => node.replaceChildren());
+    message.replaceChildren('正在处理…');
+    settings.busy = true;
+    const buttons = [...form.querySelectorAll('button')].filter(button => !button.disabled);
+    buttons.forEach(button => { button.disabled = true; });
     try {
-      const data = await post(path, body);
-      settingsProblems(form, []);
-      if (saved) {
-        settingsState.data = data;
-        renderSettingsSection(form.key);
-        if (form.key === 'environment') {
-          for (const refresh of [...(settingsState.envFields || [])]) if (!refresh()) settingsState.envFields.delete(refresh);
-        }
-        settingsExtras();
-        settingsState.forms.get(form.key).message.textContent = '已保存，已生效';
-      }
+      const data = await post(path, {digest: settings.data.digest, ...body});
+      message.replaceChildren();
+      if (!quiet) { settings.data = data; settingsRefresh(); settingsSay(settingsProblems().length ? `已保存。还有 ${settingsProblems().length} 处要看，在页面最上面` : '已保存，马上生效'); }
       return data;
     } catch (error) {
-      const problems = error.problems || [];
-      const lead = {'settings-stale': '配置已被别处修改，请重新载入；这次修改没有保存。',
-        'settings-locked': '配置正在使用，未保存。', 'settings-invalid': '内容不合格，未保存。',
-        'database-authentication': '共享库认证失败，请核对用户名与密码。',
-        'database-unreachable': '连不上共享库，请核对连接地址、端口与服务状态。'}[error.code] || '操作没有完成。';
-      form.message.textContent = lead + (error.code ? `（${error.code}）` : '') + (problems.length ? '' : error.message);
-      settingsProblems(form, problems);
-      // 其他节的引用也可能被这次编辑破坏，在对应的控件旁展示同一份问题。
-      for (const other of settingsState.forms.values()) if (other !== form) {
-        const related = problems.filter(p => other.fields.some(f => f.path() === p.field));
-        if (related.length) settingsProblems(other, related);
-      }
-      if (error.occupants?.length) form.owners.replaceChildren(...error.occupants.map(o => el('p', {}, occupantText(o))));
+      settingsFailed(form, message, error);
+      return null;
     } finally {
-      settingsState.busy = false;
-      buttons.forEach(b => { b.disabled = false; });
+      settings.busy = false;
+      buttons.forEach(button => { button.disabled = false; });
     }
   }
 
-  function repositoriesEditor(form, content) {
-    const rows = [], host = el('div'), items = el('div');
-    const add = (alias = '', path = '') => {
-      const row = {host: el('div', {class: 'settings-item'})}; rows.push(row);
-      row.alias = settingsEditor(textField('仓库别名（新仓库留空时自动生成）'), alias, () => 'repos.' + row.alias.read(), form.fields);
-      row.path = settingsEditor(textField('仓库路径', {required: true}), path, () => 'repos.' + (row.alias.read() || ''), form.fields);
-      if (alias) row.alias.host.querySelector('input').readOnly = true;
-      row.host.append(row.alias.host, row.path.host);
-      if (alias) row.host.append(el('p', {class: 'muted'}, '已登记的 origin 身份：' + (content.identities?.[alias] || '尚未登记')),
-        el('button', {type: 'button', onclick: () => {
-          if (confirm('按当前 origin 重新登记仓库 ' + alias + '？')) settingsAction(form, '/api/settings/repositories/reregister', {digest: settingsState.data.digest, alias});
-        }}, '按当前 origin 重新登记'));
-      row.host.append(el('button', {type: 'button', onclick: () => { rows.splice(rows.indexOf(row), 1); row.host.remove(); }}, '删除仓库'));
-      items.append(row.host);
-    };
-    Object.entries(content.repos || {}).forEach(([a, p]) => add(a, p));
-    const rest = settingsEditor(objectField('', {
-      scenarios: objectField('场景目录', {repo: textField('场景仓库别名', {required: true}), path: textField('仓内目录', {required: true}),
-        online_branch: textField('线上分支（线上口径取自这个分支，如 main；不填没有线上口径）')}),
-      sources: objectField('资料位置（可选）', {
-        repo: textField('资料仓库在本机的路径', {hint: '写业务 SOP 用的 PRD、原型说明或口径清单放在哪个仓库、分支和目录。填了之后，资料或规则单方面改了会有提示；三项都空着就是不用。不用登记到上面的仓库。'}),
-        branch: textField('资料所在的分支（如 main）'), path: textField('仓内目录（整个仓库都是资料时不填）')}),
-      snapshot_exclude: mapField('快照排除目录', linesField('仓内相对路径'), '仓库别名'),
-    }), Object.fromEntries(Object.entries(content).filter(([key]) => !['repos', 'identities'].includes(key))), () => '', form.fields);
-    host.append(items, el('button', {type: 'button', onclick: () => add()}, '添加仓库'), rest.host);
-    return {host, read: () => {
-      const {scenarios, sources, snapshot_exclude} = rest.read();
-      return {repos: rows.map(r => ({path: r.path.read(), ...(r.alias.read() ? {alias: r.alias.read()} : {})})),
-        scenarios, ...(Object.keys(sources).length ? {sources} : {}), ...(snapshot_exclude !== undefined ? {snapshot_exclude} : {})};
-    }};
-  }
-
-  function sharedEditor(form, section) {
-    const host = el('div');
-    const bound = section.product;
-    host.append(el('p', {}, bound ? `已接入产品：${bound.name}；产品 ID：${bound.id}` : '尚未接入共享产品'));
-    const editor = settingsEditor(objectField('', {shared_database: objectField('连接', {
-      host: textField('主机', {required: true}), port: numberField('端口（缺省 5432）'),
-      dbname: textField('库名', {required: true}), user: textField('用户名', {required: true}),
-    })}), section.content, () => '', form.fields);
-    const password = el('input', {type: 'password', autocomplete: 'new-password'});
-    const clear = el('input', {type: 'checkbox'});
-    password.addEventListener('input', () => { if (password.value !== '') clear.checked = false; });
-    clear.addEventListener('change', () => { if (clear.checked) password.value = ''; });
-    host.append(editor.host, el('p', {}, '密码：' + (section.password_saved ? '已保存' : '未保存（可使用本机密码文件）')),
-      el('label', {class: 'field'}, el('span', {}, '新密码'), password),
-      el('p', {class: 'muted'}, '新密码留空表示不修改；改用密码文件请勾选“清除”。'),
-      el('label', {class: 'settings-enable'}, clear, '清除已保存的密码，改用本机密码文件'));
-    const candidate = () => ({connection: editor.read().shared_database,
-      ...(password.value !== '' ? {password: password.value} : {}), ...(clear.checked ? {clear_password: true} : {})});
-    const choices = el('div');
-    let tested = null;
-    const invalidate = () => { tested = null; choices.replaceChildren(); };
-    host.addEventListener('input', invalidate); host.addEventListener('change', invalidate);
-    const connect = (action, extra = {}) => {
-      if (!tested && action !== 'keep') return;
-      const label = action === 'new' ? '新建产品 ' + extra.name : action === 'join' ? '加入所选产品' : '保存连接与密码';
-      if (confirm(label + '？本机已有的结果不带入共享库。')) {
-        settingsAction(form, '/api/settings/shared/connect', {digest: settingsState.data.digest, ...candidate(), action, ...extra});
-      }
-    };
-    host.append(el('div', {class: 'row-actions'}, el('button', {type: 'button', onclick: async () => {
-      invalidate();
-      const result = await settingsAction(form, '/api/settings/shared/test', candidate(), {saved: false});
-      if (!result) return;
-      tested = result;
-      form.message.textContent = '测试连接成功；尚未保存连接或绑定产品。';
-      const name = el('input', {type: 'text', value: config.project});
-      // 产品名称在测试区内编辑不会改变待测试的连接。
-      choices.replaceChildren(el('div', {}, el('h3', {}, '选择产品'),
-        result.empty ? el('p', {}, '库里还没有产品') : null,
-        ...result.products.map(product => el('article', {class: 'settings-item'}, el('h3', {}, product.name),
-          el('p', {class: 'mono'}, '产品 ID：' + product.id), el('p', {}, '创建人：' + product.created_by),
-          el('p', {}, `有结果的场景数：${product.scenarios_with_results}；最近写入时间：${product.latest_write || '暂无'}`),
-          el('p', {}, product.hint), bound?.id === product.id ? el('span', {class: 'chip'}, '当前产品')
-            : el('button', {type: 'button', onclick: () => connect('join', {product_id: product.id})}, '加入 ' + product.name))),
-        ...result.notes.map(note => el('p', {class: 'settings-note'}, note)),
-        el('p', {class: 'muted'}, result.unregistered_aliases.length ? '本机未登记的仓库别名：' + result.unregistered_aliases.join('、') : '守护索引没有引用本机未登记的仓库'),
-        el('label', {class: 'field'}, el('span', {}, '新产品名称'), name),
-        el('button', {type: 'button', onclick: () => connect('new', {name: name.value})}, '新建产品')));
-      choices.oninput = event => event.stopPropagation(); choices.onchange = event => event.stopPropagation();
-    }}, '测试连接'), bound ? el('button', {type: 'button', onclick: () => connect('keep')}, '保存连接与密码') : null,
-      section.content.shared_database || bound ? el('button', {type: 'button', onclick: () => {
-        if (confirm('断开共享库？\n共享库里的记录不删不搬，只是本机不再显示；\n接入之前本机库里的结果重新可见；\n别的机器读不到留在本机的证据；\n之后可以重新接入。')) {
-          settingsAction(form, '/api/settings/shared/disconnect', {digest: settingsState.data.digest});
-        }
-      }}, '断开') : null), choices);
-    return {host};
-  }
-
-  function renderSettingsSection(key) {
-    const section = settingsState.data.sections[key];
-    const form = {key, fields: [], host: el('form', {class: 'card settings-section', id: 'settings-' + key}),
-      heading: el('h2'), owners: el('div'), problems: el('div', {class: 'problems'}), message: el('span', {role: 'status', class: 'message'})};
-    form.host.append(form.heading, form.owners, form.problems);
-    let editor;
-    if (key === 'local') {
-      const content = section.content;
-      editor = settingsEditor(objectField('', {operator: textField('操作者姓名', {required: true}), machine: textField('机器显示名', {required: true})}),
-        {operator: content.operator, machine: content.machine}, () => '', form.fields);
-      form.host.append(editor.host, el('p', {class: 'muted'}, '操作者来源：' + content.operator_source),
-        el('p', {}, 'ego 浏览器：' + (content.ego ? `ego-browser ${content.ego.version || ''}`.trim() : '没有找到 ego-browser 命令（安装 ego lite）')),
-        el('p', {}, '本机地址：' + content.local_address),
-        el('p', {}, '内网地址：' + (content.lan_addresses.join('、') || '未启用内网访问')), el('p', {}, '数据目录：' + content.data));
-    } else if (key === 'repositories') { editor = repositoriesEditor(form, section.content); form.host.append(editor.host); }
-    else if (key === 'shared') { editor = sharedEditor(form, section); form.host.append(editor.host); }
-    else {
-      editor = settingsEditor(settingsSchemas[key], section.content, () => '', form.fields); form.host.append(editor.host);
-      if (key === 'verification') form.host.append(el('div', {id: 'settings-credentials'}));
+  function settingsFailed(form, message, error) {
+    if (error.code === 'settings-locked') return message.replaceChildren(settingsLock('', error.occupants));
+    if (error.code === 'settings-stale') {
+      return message.replaceChildren(el('p', {}, '这份配置刚被别处改过，这次没有保存。'),
+        el('button', {type: 'button', onclick: async () => {
+          try { await settingsLoad(); } catch (reason) { return message.replaceChildren(reason.message); }
+          settingsRefresh();
+          message.replaceChildren('已换成最新内容，你填的还在，核对后再保存。');
+          settingsSay('已换成最新内容');
+        }}, '载入最新内容'));
     }
-    form.host.append(el('div', {class: 'form-actions'}, key !== 'shared' ? el('button', {type: 'submit', class: 'primary'}, '保存' + settingsTitles[key]) : null, form.message));
-    form.host.addEventListener('submit', event => {
-      event.preventDefault();
-      if (key === 'shared') return;
-      try {
-        const content = editor.read();
-        settingsAction(form, key === 'local' ? '/api/settings/local' : '/api/settings/sections/' + key,
-          key === 'local' ? content : {digest: settingsState.data.digest, content});
-      } catch (error) { form.message.textContent = error.message; }
+    const rest = [];
+    for (const problem of error.problems || []) {
+      const spot = [...form.querySelectorAll('[data-path]')].filter(node => problem.field === node.dataset.path || problem.field?.startsWith(node.dataset.path + '.'))
+        .sort((a, b) => b.dataset.path.length - a.dataset.path.length)[0];
+      if (spot) spot.querySelector('.field-problems').append(problem.problem); else rest.push(problem);
+    }
+    const database = {'database-authentication': '用户名或密码不对。', 'database-unreachable': '连不上这个地址。'}[error.code];
+    if (database) return message.replaceChildren(el('p', {class: 'field-problems'}, database), el('small', {}, rest.map(problem => problem.problem).join('；')));
+    const lead = error.code === 'settings-invalid' ? '没有保存。' : '没有完成。';
+    message.replaceChildren(el('p', {}, lead, rest.map(problem => `${settingsTitle(problem.field)}${problem.problem}`).join('；') || (error.problems?.length ? '' : error.message)));
+  }
+
+  // ---- 一个仓库里的分支、目录与内容 ----
+
+  const lookAt = asked => api('/api/settings/repositories/look?' + new URLSearchParams(Object.entries(asked).filter(([, value]) => value)));
+  const nearby = async () => (await api('/api/settings/repositories/nearby')).repositories.map(item => [item.path, `${item.name}（${homePath(item.path)}）`]);
+
+  function sourcesForm(close) {
+    const now = {repo: '', branch: '', path: '', ...settingsPart('repositories').sources}, picks = {};
+    const boxes = {repo: el('div', {class: 'field'}, '正在找这台电脑上的仓库…'), branch: el('div', {class: 'field'}), path: el('div', {class: 'field'})};
+    const found = el('div', {class: 'settings-found', role: 'status'});
+    const put = (key, label, control, hint) => {
+      picks[key] = control;
+      boxes[key].dataset.path = 'sources.' + key;
+      boxes[key].replaceChildren(el('span', {}, label), control.host, el('small', {}, hint), el('small', {class: 'field-problems'}));
+    };
+    let asked = 0;
+    const look = async () => {
+      const turn = ++asked;
+      const say = (tone, ...children) => { found.className = 'settings-found ' + tone; found.replaceChildren(...children); };
+      if (!now.repo) { boxes.branch.replaceChildren(); boxes.path.replaceChildren(); return say('', '先选仓库。'); }
+      say('', '正在看这个仓库…');
+      let got;
+      try { got = await lookAt(now); } catch (error) { if (turn === asked) say('bad', error.message); return; }
+      if (turn !== asked) return;
+      now.branch = got.branch;
+      const branch = picker(got.branches.map(name => [name, name]), now.branch, '哪个分支', () => { now.branch = branch.read(); look(); });
+      put('branch', '哪个分支', branch, '产品平时更新的那个分支');
+      const path = picker([['', '整个仓库'], ...got.folders.map(folder => [folder.path, `${folder.path}（${folder.files} 个文件）`])], now.path, '哪个目录',
+        () => { now.path = path.read(); look(); });
+      put('path', '哪个目录', path, '选只放资料的那一层，无关的提示更少。这里列的是已经推送的目录');
+      if (got.files === null) say('', now.branch ? `这台电脑上还没有 ${now.branch} 分支，保存时会去远端取一次，取不到会告诉你。` : '这个仓库还没有取到任何远端分支。');
+      else if (!got.files) say('bad', now.path ? `${now.branch} 分支里没有 ${now.path} 目录，或者里面没有文件。` : '这个分支里没有文件。');
+      else say('good', el('b', {}, `能读到 ${got.files} 个文件，最近更新 ${got.updated_at.slice(0, 16)}`), el('p', {}, got.names.join('、') + (got.more ? ` 等 ${got.names.length + got.more} 项` : '')));
+    };
+    nearby().catch(() => []).then(near => {
+      const mine = Object.values(settingsPart('repositories').repos || {}).map(path => [path, `${lastName(path)}（已登记的代码仓库）`]);
+      const repo = picker([...(now.repo ? [] : [['', '选一个仓库']]), ...near, ...mine], now.repo, '在哪个仓库', () => {
+        // 换了仓库，原来的分支和目录都不算数；只换分支时目录留着。
+        Object.assign(now, {repo: repo.read(), branch: '', path: ''});
+        delete picks.branch;
+        delete picks.path;
+        look();
+      });
+      put('repo', '在哪个仓库', repo, '列出的是和代码仓库放在一起的仓库');
     });
-    const old = settingsState.forms.get(key);
-    if (old) old.host.replaceWith(form.host); else $('#settings-sections').append(form.host);
-    settingsState.forms.set(key, form);
+    look();
+    const form = settingsForm(() => {
+      // 以格子里现在写的为准：自己填的内容还没离开输入框时，上面的 now 还是旧的。
+      for (const [key, control] of Object.entries(picks)) now[key] = control.read();
+      if (!now.repo) { found.className = 'settings-found bad'; found.replaceChildren('先选仓库。'); return null; }
+      return savePart('repositories', content => { content.sources = {repo: now.repo, branch: now.branch, ...(now.path ? {path: now.path} : {})}; });
+    }, close, el('div', {class: 'settings-grid'}, boxes.repo, boxes.branch, boxes.path), found);
+    if (settingsPart('repositories').sources) {
+      form.querySelector('.form-actions').append(el('button', {type: 'button', class: 'link danger', onclick: async () => {
+        if (confirm('清空后，资料或规则单方面改了不再提示。继续？') && await settingsSend(form, ...savePart('repositories', content => { delete content.sources; }))) close();
+      }}, '不用了，清空'));
+    }
+    return form;
   }
+
+  function onlineForm(close) {
+    const {repos = {}, scenarios} = settingsPart('repositories');
+    const now = scenarios.online_branch || '';
+    const box = el('div', {class: 'field', 'data-path': 'scenarios.online_branch'}, '正在看有哪些分支…');
+    let branch = {read: () => now};
+    lookAt({repo: repos[scenarios.repo]}).then(got => got.branches, () => []).then(names => {
+      branch = picker([['', '不设，不看线上口径'], ...names.map(name => [name, name])], now, '哪个分支');
+      box.replaceChildren(el('span', {}, '哪个分支'), branch.host, el('small', {}, '线上代码所在的分支，一般是 main'), el('small', {class: 'field-problems'}));
+    });
+    return settingsForm(() => savePart('repositories', content => {
+      if (branch.read()) content.scenarios.online_branch = branch.read(); else delete content.scenarios.online_branch;
+    }), close, el('div', {class: 'settings-grid'}, box));
+  }
+
+  function scenesForm(close) {
+    const lock = lockedPart('repositories', '存放位置');
+    if (lock) return lock;
+    const {repos = {}, scenarios = {}} = settingsPart('repositories');
+    const repo = choiceInput(Object.keys(repos).map(alias => [alias, alias]), scenarios.repo), box = el('div', {class: 'field', 'data-path': 'scenarios.path'});
+    let path = {read: () => scenarios.path || 'docs/sop'};
+    const list = async () => {
+      const now = path.read(), folders = await lookAt({repo: repos[repo.value], worktree: 1}).then(got => got.folders, () => []);
+      path = picker(folders.map(folder => [folder.path, `${folder.path}（${folder.files} 个文件）`]), now, '哪个目录');
+      box.replaceChildren(el('span', {}, '哪个目录'), path.host, el('small', {}, '还没有这个目录时选“自己填”，会话写第一份业务 SOP 时建'), el('small', {class: 'field-problems'}));
+    };
+    repo.addEventListener('change', list);
+    list();
+    return settingsForm(() => savePart('repositories', content => { content.scenarios = {...content.scenarios, repo: repo.value, path: path.read()}; }), close,
+      el('div', {class: 'settings-grid'}, settingsField('哪个仓库', repo, null, 'scenarios.repo'), box));
+  }
+
+  function reposView(host) {
+    const lock = lockedPart('repositories', '仓库');
+    const {repos = {}, identities = {}, scenarios = {}, snapshot_exclude: skipped = {}} = settingsPart('repositories');
+    const message = el('div', {class: 'settings-message', role: 'status'});
+    const change = apply => settingsSend(host, ...savePart('repositories', apply));
+    host.append(...[lock, el('ul', {class: 'settings-list'}, Object.entries(repos).map(([alias, path]) => {
+      const problems = settings.data.sections.repositories.problems.filter(p => p.field === 'repos.' + alias || p.field === 'identities.' + alias);
+      return el('li', {}, el('div', {class: 'settings-main'}, el('b', {}, alias), el('small', {}, homePath(path) + (identities[alias] ? ` · ${identities[alias]}` : '')),
+        problems.map(p => el('small', {class: 'field-problems'}, plainProblem(p)))),
+      !lock && problems.some(p => p.field.startsWith('identities.')) ? el('button', {type: 'button', onclick: () => {
+        if (confirm(`仓库 ${alias} 的远端地址变了。确认它还是同一个仓库，按现在的地址重新登记？`)) settingsSend(host, '/api/settings/repositories/reregister', {alias});
+      }}, '按现在的地址重新登记') : null,
+      alias === scenarios.repo ? el('span', {class: 'chip'}, '业务规则和场景存在这里，不能移除') : lock ? null : el('button', {type: 'button', class: 'link danger', onclick: () => {
+        if (confirm(`从这个产品里移除仓库 ${alias}？磁盘上的代码不动。`)) change(content => { for (const part of ['repos', 'identities', 'snapshot_exclude']) delete content[part]?.[alias]; });
+      }}, '移除'));
+    })), message].filter(Boolean));
+    const pairs = Object.entries(skipped).flatMap(([alias, paths]) => paths.map(path => [alias, path]));
+    if (!lock) {
+      const add = el('form', {class: 'settings-add'}, '正在找这台电脑上的仓库…');
+      host.append(el('h3', {}, '添加仓库'), add);
+      nearby().catch(() => []).then(near => {
+        const repo = picker([['', '选一个仓库'], ...near], '', '添加哪个仓库');
+        add.replaceChildren(repo.host, el('button', {type: 'submit'}, '添加'));
+        add.onsubmit = event => {
+          event.preventDefault();
+          if (repo.read()) change(content => { content.repos = [...Object.entries(content.repos || {}).map(([alias, path]) => ({alias, path})), {path: repo.read()}]; });
+        };
+      });
+    }
+    const alias = choiceInput(Object.keys(repos).map(name => [name, name])), path = textInput('', {placeholder: 'docs/notes/', 'aria-label': '目录'});
+    const editSkipped = edit => change(content => {
+      const next = structuredClone(content.snapshot_exclude || {});
+      edit(next);
+      for (const key of Object.keys(next)) if (!next[key].length) delete next[key];
+      if (Object.keys(next).length) content.snapshot_exclude = next; else delete content.snapshot_exclude;
+    });
+    host.append(settingsFold(`哪些目录改了不用重启环境（${pairs.length}）`, el('p', {class: 'muted'}, '代码一改，下次验收前看板会重启本机环境。只放文档、不影响运行的目录可以写在这里。'),
+      el('ul', {class: 'settings-list'}, pairs.map(([name, skip]) => el('li', {}, el('div', {class: 'settings-main'}, `${name} 的 ${skip}`),
+        lock ? null : el('button', {type: 'button', class: 'link danger', onclick: () => editSkipped(next => { next[name] = next[name].filter(item => item !== skip); })}, '移除')))),
+      lock ? null : el('form', {class: 'settings-add', onsubmit: event => {
+        event.preventDefault();
+        if (path.value.trim()) editSkipped(next => { next[alias.value] = [...(next[alias.value] || []), path.value.trim()]; });
+      }}, alias, path, el('button', {type: 'submit'}, '添加'))));
+  }
+
+  // ---- 验收环境：本机环境的启动命令由会话维护；已经部署好的环境在这里填地址 ----
+
+  const addressNames = () => {
+    const names = new Map();
+    for (const [name, entry] of Object.entries(settingsPart('verification').entries || {})) {
+      if (entry?.address_env) names.set(entry.address_env, [...(names.get(entry.address_env) || []), name]);
+    }
+    return names;
+  };
+
+  function environmentForm(name, close) {
+    const now = settingsPart('environment').environments?.[name] || {};
+    const title = textInput(name, {placeholder: '如 test', maxlength: 32}), about = textInput(now.about, {maxlength: 200});
+    const at = key => name ? `environments.${name}${key}` : null;
+    // 网页和接口的地址须是网址，由浏览器当场检查；命令行等入口的地址写什么由入口自己定。
+    const isUrl = entries => entries.every(entry => ['web', 'http'].includes(settingsPart('verification').entries[entry].surface));
+    const addresses = [...addressNames()].map(([variable, entries]) => [variable, textInput(now.addresses?.[variable], isUrl(entries) ? {type: 'url', placeholder: 'https://'} : {}), entries]);
+    const credentials = [...new Set(settings.data.credentials.map(item => item.name))].map(variable => [variable, textInput(now.credentials?.[variable], {placeholder: variable})]);
+    const filled = pairs => Object.fromEntries(pairs.map(([variable, input]) => [variable, input.value.trim()]).filter(([, value]) => value));
+    const form = settingsForm(() => {
+      const key = name || title.value.trim();
+      const message = form.querySelector('.settings-message');
+      if (!key) { message.replaceChildren(el('p', {}, '给环境起个名字。')); return null; }
+      if (!name && settingsPart('environment').environments?.[key]) { message.replaceChildren(el('p', {}, `已经有叫“${key}”的环境了。`)); return null; }
+      return savePart('environment', content => {
+        const next = {...now, about: optional(about.value), addresses: filled(addresses), credentials: filled(credentials)};
+        if (!next.about) delete next.about;
+        if (!Object.keys(next.credentials).length) delete next.credentials;
+        content.environments = {...content.environments, [key]: next};
+      });
+    }, close, el('div', {class: 'settings-grid'}, name ? null : settingsField('环境叫什么', title), settingsField('一句话说明', about, null, at('.about')),
+      addresses.map(([variable, input, entries]) => settingsField(`${entries.join('、')} 的访问地址`, input, variable, at('.addresses.' + variable)))),
+    credentials.length ? settingsFold('这个环境的账号密码和本机不一样时', el('p', {class: 'muted'}, '写这个环境的密码放在哪个环境变量里，不写就和本机用同一个。只写变量名，不写密码。'),
+      el('div', {class: 'settings-grid'}, credentials.map(([variable, input]) => settingsField(variable, input, null, at('.credentials.' + variable))))) : null);
+    return form;
+  }
+
+  function environmentsView(host) {
+    const environments = Object.entries(settingsPart('environment').environments || {});
+    const names = addressNames();
+    host.append(el('div', {class: 'settings-message', role: 'status'}));
+    for (const [name, environment] of environments) {
+      const adapter = environment.adapter, services = Object.entries(adapter?.services || {});
+      const box = el('section', {class: 'settings-block'}, el('h3', {}, name),
+        el('p', {class: 'muted'}, [environment.about, adapter ? `看板启动和停止它，最多等 ${Math.ceil((adapter.ready_timeout || 180) / 60)} 分钟。` : '看板只用下面的地址，不启停它。'].filter(Boolean).join('。')));
+      if (adapter) {
+        box.append(...[services.length ? el('ul', {class: 'settings-list'}, services.map(([service, item]) => el('li', {}, el('div', {class: 'settings-main'}, el('b', {}, item.about), el('small', {}, service)),
+          item.stoppable ? el('span', {class: 'chip'}, '验收时可以停掉') : null))) : null,
+        settingsFold('启动命令和端口', settingsFacts([['启动', adapter.env?.join(' ')], ['给分支建目录', adapter.worktree?.join(' ')], ['清理分支目录', adapter.cleanup?.join(' ')],
+          ['端口', adapter.ports?.join('、')], ['别的分支同时跑', adapter.port_step ? `每多一个分支，端口加 ${adapter.port_step}` : null]]), askSession(`把 Flow Board 里“${name}”环境的启动方式改成……`))].filter(Boolean));
+      } else {
+        const edit = el('div');
+        box.append(settingsFacts([...Object.entries(environment.addresses || {}).map(([variable, address]) => [names.get(variable)?.join('、') || variable, address]),
+          ...Object.entries(environment.credentials || {}).map(([variable, from]) => [variable, `取自环境变量 ${from}`])]),
+        el('div', {class: 'form-actions'}, el('button', {type: 'button', onclick: () => edit.replaceChildren(environmentForm(name, () => edit.replaceChildren()))}, '改'),
+          el('button', {type: 'button', class: 'link danger', onclick: () => {
+            if (confirm(`删除环境“${name}”？已经登记的结果不受影响。`)) settingsSend(host, ...savePart('environment', content => { delete content.environments[name]; }));
+          }}, '删除')), edit);
+      }
+      host.append(box);
+    }
+    if (!environments.length) return host.append(askSession('给这个产品的 Flow Board 配好本机环境和验收入口', SEND));
+    const add = el('div');
+    host.append(el('section', {class: 'settings-block'}, el('h3', {}, '再加一个环境'), el('p', {class: 'muted'}, '已经部署好的环境，比如测试环境，只要给出访问地址。'), add));
+    if (names.size) add.append(el('button', {type: 'button', onclick: () => add.replaceChildren(environmentForm('', () => settingsRefresh()))}, '添加环境'));
+    else add.append(el('p', {}, '现在的验收入口没有写明地址从哪取，加不了别的环境，要先让会话改。'), askSession('让 Flow Board 的验收入口按环境取访问地址，再加一个测试环境，地址是……', '把这句话补完，发给 Claude Code 或 Codex'));
+  }
+
+  // ---- 只看的几项 ----
+
+  const SURFACES = {web: '网页', http: '接口', cli: '命令行', agent: '会话'};
+  const surfaceName = entry => SURFACES[entry.surface] || entry.surface || '没写类型';
+  const settingsEntries = () => Object.entries(settingsPart('verification').entries || {}).filter(([, entry]) => entry && typeof entry === 'object');
+  const settingsAccounts = () => settingsEntries().flatMap(([entry, item]) => (Array.isArray(item.identities) ? item.identities : []).map(identity => ({...identity, entry})));
+  const lines = value => Array.isArray(value) ? value.join('；') : value;
+  // 可以展开的一行：标题、一句说明、右边的标签，点开看全部。
+  const openRow = (title, note, side, ...children) => el('li', {class: 'open'}, el('details', {}, el('summary', {}, el('div', {class: 'settings-main'}, el('b', {}, title), el('small', {}, note)), ...side), ...children));
+
+  function entriesView(host) {
+    const uses = name => settings.data.references[name]?.count || 0;
+    const entries = settingsEntries().sort((a, b) => uses(b[0]) - uses(a[0]));
+    host.append(askSession(entries.length ? '给 Flow Board 加一个验收入口，从……进去，用来测……' : '给这个产品的 Flow Board 写好验收入口', entries.length ? '要加就把这句话补完，发给 Claude Code 或 Codex' : SEND),
+      el('ul', {class: 'settings-list'}, entries.map(([name, entry]) => openRow(name, entry.operate, [el('span', {class: 'chip'}, surfaceName(entry)),
+        el('span', {class: 'settings-count'}, uses(name) ? `${uses(name)} 条场景在用` : '还没有场景用')],
+      settingsFacts([['怎么操作', entry.operate], ['看哪里', lines(entry.observe)], ['留什么证据', lines(entry.evidence)], ['不能影响什么', entry.isolation],
+        ['地址取自', entry.address_env], ['怎么探测能不能用', entry.probe?.join(' ')], ['密码取自', entry.credential_env?.join('、')], ['浏览器资料', entry.profile]]), askSession(`把 Flow Board 的验收入口 ${name} 改成……`)))));
+  }
+
+  const CODES = {mailbox: '取自测试邮箱', backend: '取自测试后台', manual: '由人处理'};
+  function accountsView(host) {
+    const accounts = settingsAccounts(), list = el('ul', {class: 'settings-list'});
+    const show = word => list.replaceChildren(...accounts.filter(item => !word || `${item.id} ${item.label}`.toLowerCase().includes(word)).map(item => openRow(item.id, item.label,
+      [el('span', {class: 'chip' + (item.real ? ' warn' : '')}, item.real ? '你来登录' : 'AI 自己登录')],
+      settingsFacts([['说明', item.label], ['从哪个入口用', item.entry], ['浏览器资料', item.profile], ['密码取自', item.account_env], ['验证码', CODES[item.code]],
+        ['用多少次为止', item.limits && [['logins_per_day', '每天登录'], ['codes_per_hour', '每小时取验证码'], ['codes_per_day', '每天取验证码']]
+          .filter(([key]) => item.limits[key]).map(([key, name]) => `${name} ${item.limits[key]} 次`).join('，')]]))));
+    show('');
+    const variables = new Map(settings.data.credentials.map(item => [item.name, item.present]));
+    host.append(...[accounts.length > 8 ? el('input', {type: 'search', class: 'search', placeholder: '找账号', oninput: event => show(event.target.value.trim().toLowerCase())}) : null,
+      askSession('给 Flow Board 加一个测试账号，邮箱是……，用来测……', '要加就把这句话补完，发给 Claude Code 或 Codex'), list,
+      el('section', {class: 'settings-block'}, el('h3', {}, '密码变量'), el('p', {class: 'muted'}, variables.size ? '密码只放在启动看板的环境变量里，这里只看有没有，不显示内容。' : '没有声明密码变量。'),
+        variables.size ? el('ul', {class: 'settings-list'}, [...variables].map(([name, present]) => el('li', {}, el('div', {class: 'settings-main mono'}, name),
+          el('span', {class: 'chip' + (present ? '' : ' warn')}, present ? '已设置' : '没有设置')))) : null)].filter(Boolean));
+  }
+
+  function fixturesView(host) {
+    const fixtures = settingsPart('fixtures').fixtures || {}, recipes = fixtures.recipes || [];
+    const groupOf = recipe => recipe.name.split('-')[0];
+    const groups = new Map();
+    for (const recipe of recipes) groups.set(groupOf(recipe), (groups.get(groupOf(recipe)) || 0) + 1);
+    const only = item => item.environments ? item.environments.join('、') : '本机';
+    const chips = el('div', {class: 'settings-chips'}), list = el('ul', {class: 'settings-list'});
+    let word = '', group = '';
+    const show = () => {
+      chips.replaceChildren(...[['', recipes.length], ...[...groups].sort((a, b) => b[1] - a[1])].map(([name, count]) => el('button', {type: 'button', class: name === group ? 'active' : null,
+        'aria-pressed': String(name === group), onclick: () => { group = name; show(); }}, name || '全部', el('span', {class: 'count'}, count))));
+      const shown = recipes.filter(recipe => (!group || groupOf(recipe) === group) && (!word || `${recipe.name} ${recipe.title}`.toLowerCase().includes(word)));
+      list.replaceChildren(...(shown.length ? shown.map(recipe => openRow(recipe.title.split('（')[0], recipe.name, [],
+        settingsFacts([['说明', recipe.title], ...Object.entries(recipe.params || {}), ['会建出什么', lines(recipe.creates)], ['命令', recipe.run?.join(' ')], ['核对命令', recipe.check?.join(' ')], ['能用在', only(recipe)]]),
+        askSession(`把 Flow Board 造测试数据的办法 ${recipe.name} 改成……`))) : [el('li', {class: 'muted'}, '没有找到')]));
+    };
+    show();
+    const count = items => items?.length || 0;
+    host.append(...[recipes.length > 8 ? el('input', {type: 'search', class: 'search', placeholder: '搜说明或名称', oninput: event => { word = event.target.value.trim().toLowerCase(); show(); }}) : null,
+      groups.size > 1 && recipes.length > 8 ? chips : null, recipes.length ? askSession('给 Flow Board 加一个造测试数据的办法，用来造……', '要加就把这句话补完，发给 Claude Code 或 Codex') : null, recipes.length ? list : askSession('给这个产品的 Flow Board 写几个造测试数据的办法', SEND),
+      count(fixtures.scope) ? settingsFold(`AI 造数据时只能动这些（${count(fixtures.scope)}）`, plainList(fixtures.scope)) : null,
+      count(fixtures.real_only) ? settingsFold(`必须真实产生、不能造的（${count(fixtures.real_only)}）`, plainList(fixtures.real_only)) : null,
+      count(fixtures.state) ? settingsFold(`每次验收前先查一遍的数据（${count(fixtures.state)}）`, el('ul', {class: 'settings-list'}, fixtures.state.map(item => openRow(item.title, item.name, [],
+        settingsFacts([['命令', item.run?.join(' ')], ['最多等', item.timeout ? `${item.timeout} 秒` : null], ['只在用到这些入口时', lines(item.entries)], ['只在用到这些场景文件时', lines(item.files)], ['能用在', only(item)]]))))) : null].filter(Boolean));
+  }
+
+  // ---- 谁来执行 ----
+
+  const RUNNERS = {codex: 'Codex', claude: 'Claude Code'}, EFFORTS = {low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高'};
+  // 没有单独写的沿用 default，再没有就是 Codex（与启动器一致）。
+  const agentOf = kind => { const agents = settingsPart('agents').agents || {}; return agents[kind] || agents.default || {runner: 'codex'}; };
+  const agentText = agent => [RUNNERS[agent.runner] || agent.runner, agent.model, agent.effort ? `推理强度${EFFORTS[agent.effort] || agent.effort}` : null].filter(Boolean).join(' · ');
+
+  function runnerForm(close) {
+    const parts = [['run', '验收场景'], ['distill', '把通过的场景写成测试']].map(([kind, title]) => {
+      const now = agentOf(kind), at = key => `agents.${kind}.${key}`;
+      const runner = choiceInput(Object.entries(RUNNERS), now.runner), model = textInput(now.model, {placeholder: '不填就用它自己的默认'});
+      const effort = choiceInput([['', '用它自己的默认'], ...Object.entries(EFFORTS)], now.effort);
+      runner.addEventListener('change', () => { model.value = ''; effort.value = ''; });
+      // 换了 AI，原来的附加参数不通用，不带过去。
+      const read = () => Object.fromEntries(Object.entries({runner: runner.value, model: optional(model.value), effort: effort.value || undefined,
+        args: runner.value === now.runner ? now.args : undefined}).filter(([, value]) => value !== undefined));
+      const same = next => ['runner', 'model', 'effort'].every(key => next[key] === now[key]);
+      return {kind, read, same, host: el('fieldset', {}, el('legend', {}, title), el('div', {class: 'settings-grid'}, settingsField('用哪个 AI', runner, null, at('runner')),
+        settingsField('模型', model, null, at('model')), settingsField('推理强度', effort, null, at('effort'))), now.args?.length ? el('small', {class: 'muted'}, `附加参数：${now.args.join(' ')}`) : null)};
+    });
+    return settingsForm(() => savePart('agents', content => {
+      for (const part of parts) { const next = part.read(); if (!part.same(next)) content.agents = {...content.agents, [part.kind]: next}; }
+    }), close, ...parts.map(part => part.host));
+  }
+
+  // ---- 共享记录库 ----
+
+  function sharedForm(close) {
+    const section = settings.data.sections.shared, bound = section.product, now = section.content.shared_database;
+    const lock = lockedPart('shared', '共享库');
+    if (lock) return lock;
+    const at = key => 'shared_database.' + key;
+    const inputs = {host: textInput(now?.host), port: numberInput(now?.port, {placeholder: '5432'}), dbname: textInput(now?.dbname), user: textInput(now?.user)};
+    const password = el('input', {type: 'password', autocomplete: 'new-password', placeholder: section.password_saved ? '已保存，不改就空着' : '不填就用这台电脑的密码文件'});
+    const clear = el('input', {type: 'checkbox'});
+    password.addEventListener('input', () => { if (password.value) clear.checked = false; });
+    clear.addEventListener('change', () => { if (clear.checked) password.value = ''; });
+    const candidate = () => ({connection: Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, key === 'port' ? (input.value ? Number(input.value) : undefined) : input.value.trim()])
+      .filter(([, value]) => value !== undefined)), ...(password.value ? {password: password.value} : {}), ...(clear.checked ? {clear_password: true} : {})});
+    const choices = el('div', {class: 'settings-products'});
+    const connect = async (label, body) => {
+      if (confirm(`${label}？这台电脑上已有的结果不会带进共享库。`) && await settingsSend(form, '/api/settings/shared/connect', {...candidate(), ...body})) close();
+    };
+    const test = async () => {
+      choices.replaceChildren();
+      const got = await settingsSend(form, '/api/settings/shared/test', candidate(), {quiet: true});
+      if (!got) return;
+      const name = textInput(config.project, {'aria-label': '新产品名称'});
+      choices.replaceChildren(el('div', {}, el('h3', {}, got.products.length ? '连上了，选这个项目对应的产品' : '连上了，库里还没有产品'),
+        el('ul', {class: 'settings-list'}, got.products.map(product => el('li', {}, el('div', {class: 'settings-main'}, el('b', {}, product.name),
+          el('small', {}, `${product.created_by} 创建，${product.scenarios_with_results} 条场景有结果，${product.latest_write ? '最近写入 ' + product.latest_write.slice(0, 16) : '还没有写入'}`), el('small', {}, product.hint)),
+        product.id === bound?.id ? el('span', {class: 'chip'}, '现在用的') : el('button', {type: 'button', onclick: () => connect('加入产品 ' + product.name, {action: 'join', product_id: product.id})}, '加入')))),
+        got.notes.map(note => el('p', {class: 'muted'}, note)), got.unregistered_aliases.length ? el('p', {class: 'muted'}, '沉淀的测试用到了这台电脑没登记的仓库：' + got.unregistered_aliases.join('、')) : null,
+        el('div', {class: 'settings-add'}, name, el('button', {type: 'button', onclick: () => connect('新建产品 ' + name.value.trim(), {action: 'new', name: name.value.trim()})}, '新建一个产品'))));
+    };
+    const form = el('form', {class: 'settings-form', onsubmit: event => { event.preventDefault(); test(); }},
+      el('div', {class: 'settings-grid', oninput: () => choices.replaceChildren()}, settingsField('地址', inputs.host, null, at('host')), settingsField('端口', inputs.port, null, at('port')), settingsField('库名', inputs.dbname, null, at('dbname')),
+        settingsField('用户名', inputs.user, null, at('user')), settingsField('密码', password, '存在这台电脑的配置文件里，保存后页面不再显示', at('password'))),
+      section.password_saved ? el('label', {class: 'check'}, clear, '删掉已保存的密码，改用这台电脑的密码文件') : null,
+      el('div', {class: 'settings-message', role: 'status'}),
+      el('div', {class: 'form-actions'}, el('button', {type: 'submit', class: bound ? null : 'primary'}, '测试连接'),
+        bound ? el('button', {type: 'button', class: 'primary', onclick: () => connect('保存连接', {action: 'keep'})}, '保存') : null, el('button', {type: 'button', onclick: () => close()}, '取消'),
+        now || bound ? el('button', {type: 'button', class: 'link danger', onclick: async () => {
+          if (confirm('断开共享库？\n共享库里的记录不删，只是这台电脑不再显示；\n接入之前留在这台电脑的结果会重新出现；\n别人的电脑读不到留在这台电脑的证据；\n之后可以重新接入。') && await settingsSend(form, '/api/settings/shared/disconnect', {})) close();
+        }}, '断开') : null), choices);
+    return form;
+  }
+
+  function localForm(key, label, close) {
+    const input = textInput(settingsPart('local')[key], {maxlength: 64});
+    return settingsForm(() => { const {operator, machine} = settingsPart('local'); return ['/api/settings/local', {operator: operator || '', machine, [key]: input.value}]; }, close,
+      el('div', {class: 'settings-grid'}, settingsField(label, input, null, key)));
+  }
+
+  // ---- 每一行 ----
+  // now 返回现在的内容，空值表示没有，页面写 missing；form 在这一行里改，view 打开右侧面板（edit 表示面板里能改），copy 是点一下就复制的内容；quiet 的空着也正常，不醒目提示。
+
+  const settingsItems = {
+    sources: {title: '产品资料', why: '产品的需求、原型放在哪。填了之后，产品改了哪句、影响哪条规则，看板会指出来。', missing: '还没填', offer: true, form: sourcesForm,
+      now: () => { const at = settingsPart('repositories').sources; return at && [el('b', {}, lastName(at.repo || '')), ` 的 ${at.branch} 分支，${at.path ? at.path + ' 目录' : '整个仓库'}`]; }},
+    scenes: {title: '业务规则和场景', why: '业务 SOP 和验收场景存在哪个仓库、哪个目录。', missing: '还没填', form: scenesForm,
+      now: () => { const at = settingsPart('repositories').scenarios; return at?.repo && [el('b', {}, at.repo), ` 的 ${at.path} 目录`]; }},
+    online: {title: '线上分支', why: '已上线的规则以哪个分支为准，“线上口径”页看的就是它。', missing: '还没填', offer: true, form: onlineForm,
+      ready: () => settingsPart('repositories').scenarios?.repo, now: () => { const branch = settingsPart('repositories').scenarios?.online_branch; return branch && el('b', {}, branch); }},
+    repos: {title: '代码仓库', why: '这个产品由哪些仓库组成。启动环境、识别分支都靠它。', missing: '还没有', view: reposView, edit: true,
+      now: () => { const names = Object.keys(settingsPart('repositories').repos || {}); return names.length && [el('b', {}, `${names.length} 个`), `：${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}`]; }},
+    environments: {title: '验收环境', why: 'AI 在哪套环境里验收。“本机”由看板启动，别的环境只填访问地址。', missing: '还没有', view: environmentsView, edit: true,
+      now: () => { const all = Object.entries(settingsPart('environment').environments || {}); return all.length && all.flatMap(([name, item], i) => [i ? '；' : '', el('b', {}, name), item?.about ? '，' + item.about : '']); }},
+    runner: {title: '谁来执行', why: '在看板上点“启动”时，用哪个 AI 去验收、去沉淀测试。', form: runnerForm,
+      now: () => { const [run, distill] = ['run', 'distill'].map(kind => agentText(agentOf(kind))); return run === distill ? [el('b', {}, run), '，验收和沉淀都用它'] : [el('b', {}, run), ' 验收，', el('b', {}, distill), ' 沉淀测试']; }},
+    stall: {title: '多久没结果算卡住', why: 'AI 做一条场景超过这个时间还没结果，看板就提醒它。不会中断它。',
+      now: () => el('b', {}, `${Math.round((settingsPart('environment').scenario_timeout || 900) / 6) / 10} 分钟`),
+      form: close => { const input = numberInput(Math.round((settingsPart('environment').scenario_timeout || 900) / 6) / 10, {min: 0.1, max: 1440, step: 'any', required: true});
+        return settingsForm(() => savePart('environment', content => { content.scenario_timeout = Math.round(Number(input.value) * 60); }), close, el('div', {class: 'settings-grid'}, settingsField('分钟', input, null, 'scenario_timeout'))); }},
+    entries: {title: '验收入口', why: 'AI 从哪里进到产品里操作，每个入口要看什么、留什么证据。', missing: '还没有', view: entriesView,
+      now: () => { const kinds = new Map(); for (const [, entry] of settingsEntries()) kinds.set(surfaceName(entry), (kinds.get(surfaceName(entry)) || 0) + 1);
+        return kinds.size && [el('b', {}, `${settingsEntries().length} 个`), '：' + [...kinds].map(([kind, n]) => `${kind} ${n} 个`).join('，')]; }},
+    accounts: {title: '测试账号', why: 'AI 验收时能用哪些账号登录。', missing: '没有声明账号', view: accountsView,
+      now: () => { const all = settingsAccounts(), real = all.filter(item => item.real).length, absent = new Set(settings.data.credentials.filter(item => !item.present).map(item => item.name)).size;
+        const parts = !all.length ? '' : !real ? '，都由 AI 自己登录' : real === all.length ? '，都要你亲自登录' : `：${real} 个要你亲自登录，${all.length - real} 个 AI 自己登录`;
+        return (all.length || absent) && [el('b', {}, `${all.length} 个`), parts, absent ? el('span', {class: 'settings-missing'}, `，${absent} 个密码变量没有设置`) : null]; }},
+    fixtures: {title: '造测试数据的办法', why: '有些状态很难等到，比如额度用完、试用到期，AI 用这些办法直接造出来。', missing: '还没有', view: fixturesView,
+      now: () => { const fixtures = settingsPart('fixtures').fixtures; return fixtures && [el('b', {}, `${fixtures.recipes?.length || 0} 个`), fixtures.adhoc ? '，也允许 AI 临时想别的办法' : '，不允许 AI 用这些之外的办法']; }},
+    shared: {title: '共享记录库', why: '接入后，验收结果和同事互相看得到。', missing: '没有接入，结果只存在这台电脑', quiet: true, form: sharedForm,
+      now: () => { const {product, password_saved: saved, content} = settings.data.sections.shared; return product ? ['已接入产品 ', el('b', {}, product.name), saved ? '，密码已保存' : '，密码取自这台电脑的密码文件'] : content.shared_database && '填了连接，还没选产品'; }},
+    operator: {title: '你的署名', why: '你确认规则、标注结果时写的名字。', missing: '还没填', form: close => localForm('operator', '名字', close), now: () => settingsPart('local').operator && el('b', {}, settingsPart('local').operator)},
+    machine: {title: '这台电脑的名字', why: '同事在共享记录里看到的机器名。', form: close => localForm('machine', '名字', close),
+      now: () => [el('b', {}, settingsPart('local').machine), settingsPart('local').machine_name_sync_pending ? '，还没同步到共享库，连上后自动同步' : null]},
+    address: {title: '看板地址', why: '同一内网的同事用内网地址打开，能看、能标注，进不了设置。', missing: '只有这台电脑能打开',
+      copy: () => settingsPart('local').lan_addresses[0], now: () => settingsPart('local').lan_addresses.length && [el('b', {}, settingsPart('local').lan_addresses.join('、')), ' 给同事用']},
+    ego: {title: '验收用的浏览器', why: 'AI 用它打开产品页面。你要登录的账号也在这个浏览器里登。', missing: '没有找到 ego 浏览器，网页场景验收不了', now: () => settingsPart('local').ego && [el('b', {}, 'ego 浏览器'), ' 已装好']},
+  };
+  const settingsGroups = [['需求和规则从哪来', ['sources', 'scenes', 'online', 'repos']],
+    ['AI 怎么验收', ['environments', 'runner', 'stall', 'entries', 'accounts', 'fixtures']], ['结果给谁看', ['shared', 'operator', 'machine', 'address', 'ego']]];
+
+  // 配置字段属于哪一行。
+  function settingsItemOf(field = '') {
+    if (/^entries\.[^.]+\.identities/.test(field)) return 'accounts';
+    if (field.startsWith('scenarios.online_branch')) return 'online';
+    return {sources: 'sources', scenarios: 'scenes', repos: 'repos', identities: 'repos', snapshot_exclude: 'repos', environments: 'environments', adapter: 'environments', scenario_timeout: 'stall',
+      entries: 'entries', fixtures: 'fixtures', agents: 'runner', shared_database: 'shared', project: 'shared', operator: 'operator', machine: 'machine'}[field.split(/[.[]/)[0]];
+  }
+  const settingsTitle = field => { const key = settingsItemOf(field); return key ? settingsItems[key].title + '：' : field ? field + '：' : ''; };
+
+  // 仓库换了远端地址，用人话说；原文和字段名在“复制给会话”那句里。
+  const plainProblem = problem => problem.field.startsWith('identities.') ? `仓库 ${problem.field.slice('identities.'.length)} 的远端地址和登记时不一样了` : problem.problem;
+  // 机器名没同步到共享库会自动补上，写在它那一行，不算要改的。
+  const settingsProblems = () => [...Object.values(settings.data.sections).flatMap(section => section.problems), ...settings.data.other_problems].filter(p => p.field !== 'machine');
+
+  function settingsHead() {
+    // confirm 的只请人确认一下（如还没写过业务 SOP 时没有场景目录），不说成要改。
+    const {notices} = settings.data, problems = settingsProblems(), wrong = problems.filter(problem => !problem.confirm).length;
+    const offers = Object.entries(settingsItems).filter(([, item]) => item.offer && !item.now() && (!item.ready || item.ready()));
+    const head = [el('p', {class: 'settings-state ' + (wrong ? 'bad' : problems.length ? 'ask' : 'good')}, el('b', {}, wrong ? `有 ${wrong} 处要改` : problems.length ? `有 ${problems.length} 处要确认` : '配置没有问题'),
+      !problems.length && offers.length ? ['，还可以填：', ...offers.flatMap(([key, item], i) => [i ? '、' : '', el('button', {type: 'button', class: 'link', onclick: () => openSetting(key)}, item.title)])] : null)];
+    if (problems.length) {
+      head.push(el('ul', {class: 'settings-problems'}, problems.map(problem => {
+        const key = settingsItemOf(problem.field), item = settingsItems[key], empty = item && !item.now();
+        return el('li', {}, el('div', {class: 'settings-main'}, el('b', {}, item ? item.title : '配置文件'), el('span', {}, empty ? item.missing : plainProblem(problem)), item ? null : el('small', {class: 'mono'}, problem.field)),
+          item?.form || item?.edit ? el('button', {type: 'button', onclick: () => openSetting(key)}, empty ? '去填' : '去改') : null,
+          el('button', {type: 'button', onclick: () => copyText(`Flow Board 的配置有问题，帮我改好。${problem.field}：${problem.problem}`)}, '复制给会话'));
+      })));
+    }
+    // 上一份副本是正常产物，页脚已经写明；只列没写完的临时文件这类要人看的。
+    head.push(...notices.filter(notice => notice.field !== 'config.yaml.prev').map(notice => el('p', {class: 'muted'}, problemText(notice))));
+    $('#settings-head').replaceChildren(...head);
+  }
+
+  function settingsRow(key) {
+    const item = settingsItems[key], now = el('div', {class: 'settings-now'}), edit = el('div', {class: 'settings-edit', hidden: true});
+    const button = el('button', {type: 'button', onclick: () => item.copy ? copyText(item.copy(), '已复制地址') : item.view ? openDrawer(key) : row.toggle(edit.hidden)});
+    const row = {
+      host: el('article', {class: 'settings-row', id: 'setting-' + key}, el('div', {class: 'settings-name'}, el('h3', {}, item.title), el('p', {}, item.why)), now, button, edit),
+      refresh() {
+        const value = item.now(), open = !edit.hidden;
+        now.replaceChildren(value ? el('span', {}, value) : el('span', {class: item.copy || item.quiet ? 'muted' : 'settings-missing'}, item.missing),
+          ...(value ? settingsProblems().filter(p => settingsItemOf(p.field) === key).map(p => el('small', {class: 'field-problems'}, plainProblem(p))) : []));
+        button.hidden = !(item.copy ? value : item.view || item.form) || Boolean(item.ready && !item.ready());
+        button.textContent = item.copy ? '复制' : open ? '收起' : item.view && !item.edit ? '查看' : value ? '改' : '去填';
+        button.className = !value && !open && item.offer ? 'primary' : '';
+        if (item.form) button.setAttribute('aria-expanded', String(open));
+      },
+      toggle(open) {
+        edit.replaceChildren(...(open ? [item.form(() => row.toggle(false))] : []));
+        edit.hidden = !open;
+        row.refresh();
+        if (open) edit.querySelector('input, select')?.focus();
+      },
+    };
+    return row;
+  }
+
+  // 右侧面板：看一长串内容，或在里面加仓库、加环境。
+  function openDrawer(key) {
+    const item = settingsItems[key], dialog = $('#settings-drawer'), body = el('div', {class: 'settings-body'});
+    settings.drawer = key;
+    dialog.replaceChildren(el('header', {}, el('div', {}, el('h2', {}, item.title), el('p', {}, item.why)), el('button', {type: 'button', onclick: () => dialog.close()}, '关闭')), body, settingsSaid);
+    item.view(body);
+    if (!dialog.open) dialog.showModal();
+  }
+  function openSetting(key) {
+    const row = settings.rows.get(key);
+    if (settingsItems[key].view) return openDrawer(key);
+    if (settingsItems[key].form) row.toggle(true);
+    row.host.scrollIntoView({block: 'center'});
+  }
+  // 保存之后：各行换成新内容，正在填的别的行不动；面板开着就按新内容重画。
+  function settingsRefresh() {
+    settingsHead();
+    settings.rows.forEach(row => row.refresh());
+    if (config.operator !== settingsPart('local').operator) { config.operator = settingsPart('local').operator; renderSigner(); }
+    const drawer = $('#settings-drawer');
+    if (!drawer.open) return;
+    const folds = [...drawer.querySelectorAll('.settings-fold')].map(fold => fold.open), top = drawer.scrollTop;
+    openDrawer(settings.drawer);
+    drawer.querySelectorAll('.settings-fold').forEach((fold, i) => { fold.open = Boolean(folds[i]); });
+    drawer.scrollTop = top;
+  }
+
+  const settingsLoad = async () => { settings.data = await api('/api/settings'); };
 
   async function startSettings() {
-    const reload = async () => {
-      const data = await api('/api/settings');
-      settingsState.data = data; settingsState.forms.clear();
-      $('#settings-sections').replaceChildren();
-      Object.keys(settingsTitles).forEach(renderSettingsSection); settingsExtras();
-      $('#settings-sections').setAttribute('aria-busy', 'false');
-    };
-    $('#settings-reload').onclick = () => {
-      if (confirm('重新载入会放弃页面上尚未保存的输入，继续？')) reload().catch(error => { $('#settings-message').textContent = error.message; });
-    };
-    await reload();
+    const host = $('#settings');
+    try { await settingsLoad(); } catch (error) {
+      if (error.code !== 'settings-invalid') throw error;
+      const reason = (error.problems || []).map(problemText).join('；');
+      return host.replaceChildren(el('div', {class: 'settings-state bad'}, el('b', {}, '配置文件读不出来'), el('p', {}, reason)),
+        el('div', {class: 'form-actions'}, el('button', {type: 'button', onclick: () => location.reload()}, '重新读取'),
+          el('button', {type: 'button', onclick: () => copyText('Flow Board 的配置文件读不出来，帮我修好：' + reason, '已复制，粘贴给会话就行')}, '复制给会话')));
+    }
+    const {data: folder} = settingsPart('local'), file = folder + '/config.yaml';
+    host.replaceChildren(el('div', {id: 'settings-head'}), ...settingsGroups.map(([title, keys]) => el('section', {class: 'settings-group'}, el('h2', {}, title), el('div', {class: 'settings-rows'}, keys.map(key => {
+      settings.rows.set(key, settingsRow(key));
+      return settings.rows.get(key).host;
+    })))), el('p', {class: 'settings-foot'}, '这些设置存在这台电脑的 ', el('span', {class: 'mono'}, homePath(file)), '，会话也会直接改它。在这里保存会把文件重新排版，手写的注释不保留；上一份在旁边的 config.yaml.prev。',
+      el('button', {type: 'button', class: 'link', onclick: () => copyText(file, '已复制路径')}, '复制路径')),
+    el('dialog', {id: 'settings-drawer', class: 'settings-drawer', onclick: event => { if (event.target === event.currentTarget) event.target.close(); }}));
+    host.setAttribute('aria-busy', 'false');
+    settingsRefresh();
+    // 会话给的链接带 #<行>：打开就是那一行。
+    const openAsked = () => { const asked = location.hash.slice(1); if (Object.hasOwn(settingsItems, asked)) openSetting(asked); };
+    window.addEventListener('hashchange', openAsked);
+    openAsked();
+    // 会话常在这一页开着的时候改配置：回到页面时，没有正在填的内容就换成最新的。
+    window.addEventListener('focus', () => {
+      if (settings.busy || $('#settings-drawer').open || host.querySelector('.settings-edit:not([hidden])')) return;
+      settingsLoad().then(settingsRefresh, () => {});
+    });
   }
 
   // 分支与环境筛选：分支的选项是业务记录里出现过的分支，环境的选项是声明的环境加上业务记录里出现过的环境；

@@ -167,7 +167,7 @@ docker run -d --name sopboard-pg --restart unless-stopped -p 5432:5432 \
 
 每台机器：
 
-1. 首选本机看板的“设置 → 共享库”：使用者填写主机、端口、库名、用户名与密码，点“测试连接”，再选择加入或新建产品。页面列出产品名称、创建人、有结果的场景数、最近写入时间与本机场景重合数，由使用者判断归属。
+1. 首选本机看板的“设置 → 共享记录库”：使用者填写主机、端口、库名、用户名与密码，点“测试连接”，再选择加入或新建产品。页面列出产品名称、创建人、有结果的场景数、最近写入时间与本机场景重合数，由使用者判断归属。
 2. 设置页把密码保存在本机数据目录 config.yaml 的可选 `shared_database.password`，文件与上一份副本权限为 600；页面只显示“已保存”，可以重填或清除。会话不经手密码。使用者也可照旧省略 password，用 `~/.pgpass`（权限 600）或 `PGPASSFILE` 提供，工具不会抄入配置。
 3. 已写好连接但尚未绑定时，运行 `sop-board init <项目>` 列出产品并以 `product-choice-required` 结束。问使用者加入哪个产品或新建，再运行 `init <项目> --join <ID>` 或 `--new [--product <名称>]`，用 status 核对。不要按 origin、目录名或重合数自行绑定。
 4. 绑定提示的两件事照实告诉使用者：本机已有的结果不带入共享库；`regression.yaml` 引用、但本机没有登记的仓库别名。加入已有产品时，产品里有、本机还没有的入口与“本机”以外的环境（名称、业务说明、入口地址）预填进本机 config.yaml；`本机` 的 adapter 由本机自己写。
@@ -181,12 +181,12 @@ docker run -d --name sopboard-pg --restart unless-stopped -p 5432:5432 \
 
 测试、产品、项目经理不执行场景，他们要的是线上代码现在实现的业务规则。做两件事：
 
-1. 接入完成后，问使用者线上代码在场景仓库的哪个分支，写进 `scenarios.online_branch`（或本机设置页“仓库与场景目录”）。`sop-board rule list` 能列出规则即生效；返回 `online-branch-not-found` 时核对分支名与这个仓库能否 fetch。
+1. 接入完成后，问使用者线上代码在场景仓库的哪个分支，写进 `scenarios.online_branch`（或本机设置页“线上分支”）。`sop-board rule list` 能列出规则即生效；返回 `online-branch-not-found` 时核对分支名与这个仓库能否 fetch。
 2. 在一台常开、内网地址固定的机器上以 `sop-board serve <项目> --lan` 运行看板。看板的“线上口径”页列出 MCP 地址与各客户端的接入命令，把它发给团队成员；他们的 agent 就能查口径、查场景、提出口径存疑。口径存疑由人在这个页面署名决定，写回业务 SOP 的做法见随包技能的 references/rules.md。
 
 ## 9. 资料或规则单方面改了有提示（可选）
 
-写业务 SOP 用的资料（PRD、原型说明、口径清单）放在单独的 Git 仓库里，或固定在某个分支上时，问使用者它在哪个仓库、分支和目录，写进 `sources`（或本机设置页“仓库与场景目录”的“资料位置”）：
+写业务 SOP 用的资料（PRD、原型说明、口径清单）放在单独的 Git 仓库里，或固定在某个分支上时，问使用者它在哪个仓库、分支和目录，写进 `sources`（或本机设置页“产品资料”）：
 
 ```yaml
 sources: {repo: /absolute/docs, branch: main, path: prd}   # repo 是资料仓库在本机的副本，不写进 repos；path 省略时整个仓库都是资料

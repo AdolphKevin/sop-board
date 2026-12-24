@@ -44,7 +44,7 @@ def require(project):
         reject(409, 'online-branch-required', 'scenarios', '还没有声明场景目录（config.yaml 的 scenarios）')
     if not project.online_branch:
         reject(409, 'online-branch-required', 'scenarios.online_branch',
-               '还没有声明线上分支：在本机看板“设置 → 仓库与场景目录”填写线上分支（线上代码所在的分支，如 main），'
+               '还没有声明线上分支：在本机看板“设置 → 线上分支”填写线上代码所在的分支（如 main），'
                '或在 config.yaml 的 scenarios 下写 online_branch')
     return Path(project.repos[project.scenario_repo]), project.scenario_path.as_posix(), project.online_branch
 
@@ -80,6 +80,8 @@ def why(stderr):
     """git 报错里写明原因的那一行：空行后面是套话，“Could not read from remote repository”只说读不了，原因在它前面。"""
     said = os.fsdecode(stderr).strip().split('\n\n')[0].splitlines()
     told = [line for line in said if 'Could not read from remote repository' not in line]
+    if any("couldn't find remote ref" in line for line in told):
+        return '远端没有这个分支'
     return (told or said or ['git fetch 失败'])[-1].strip()[:300]
 
 
@@ -293,7 +295,7 @@ def baseline(project, root):
     （merge-base）的内容索引，用来分清“这个分支改了”与“这个分支只是还没合入线上分支后来的改动”，求不出时为 None。
     没有声明线上分支或读不到时底为 None，说明写是哪一种；读不到的原因另给，只在本机显示（git 的报错里可能有远端地址）。"""
     if not project.scenario_repo or not project.online_branch:
-        return None, '还没有声明线上分支，看板不登记各分支进行中的改动：在本机看板“设置 → 仓库与场景目录”填写线上分支', None
+        return None, '还没有声明线上分支，看板不登记各分支进行中的改动：在本机看板“设置 → 线上分支”填写', None
     try:
         repo, directory, commit, _ = tip(project)
     except APIError as error:

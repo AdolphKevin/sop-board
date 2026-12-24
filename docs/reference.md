@@ -731,7 +731,7 @@ fixtures:
 本机配置中产品级的部分随产品存在业务记录库的 `definitions`，供同一产品的新成员预填本机配置；运行只读本机 `config.yaml`。
 
 - 内容：入口（`kind: entry`）取 `surface, operate, observe, evidence, isolation, address_env, credential_env`（地址变量名，不带地址值）与身份的 `id, label, real`；服务（`service`）取 `environments.本机.adapter.services` 的 `about, stoppable`；数据配方（`recipe`）取 `title, params, creates, environments`；环境（`environment`）取名称与 `about`，`本机` 以外的环境另取 `addresses`。adapter、本机地址、命令、端口、探测、凭据取值、`credentials` 与身份的使用上限不发布。
-- 发布：`run prepare` 在写运行材料时、设置页保存“验证入口”“环境”“前置数据”三节后（已绑定共享库时），把本机的这些定义写入共享副本；内容相同的不改，不同的整条覆盖并记 `updated_by, updated_at, machine`。发布失败不影响准备或保存，下次再发布。本机已删除的入口与环境不从共享副本删除。
+- 发布：`run prepare` 在写运行材料时、经设置接口保存 verification、environment、fixtures 三节后（已绑定共享库时），把本机的这些定义写入共享副本；内容相同的不改，不同的整条覆盖并记 `updated_by, updated_at, machine`。发布失败不影响准备或保存，下次再发布。本机已删除的入口与环境不从共享副本删除。
 - 预填：`init <项目> --join <ID>` 成功后，把共享副本里本机 `config.yaml` 还没有的入口与 `本机` 以外的环境（名称、`about`、`addresses`）写入配置（原文件留在 `config.yaml.prev`），输出 `prefilled_entries`、`prefilled_environments` 为补上的入口名与环境名，`definitions` 列出服务、配方与环境的说明供编写适配与配方时照抄。设置页加入已有产品时同样补上缺的入口与环境。已有的入口与环境（含本机的 `本机`）不覆盖；`本机` 不预填，adapter 由本机自己写。预填后核对环境对入口的引用：预填环境的 `addresses` 只留补完后的配置里某个入口的 `address_env`，其余变量不写入；一个地址都不剩的环境不预填。
 
 ### 待人处理
@@ -781,7 +781,7 @@ fixtures:
 | 路由 | 级别 | 内容 |
 | --- | --- | --- |
 | `GET /` | lan | 跳转到 `/p/<项目>` |
-| `GET /p/<项目>/settings` | local | 七节设置、每节问题数与字段旁的问题、凭据声明来源及是否已设置、共享库测试与产品选择；逐节保存，无需重启。顶栏“设置”只在本机显示，内网直访返回 403 local-only，不带配置内容。接口见 §13 |
+| `GET /p/<项目>/settings` | local | 一页清单，一行一件事：管什么、现在是什么、在这一行里改；验收入口、测试账号与造测试数据的办法只看。页首写明配置有没有问题与怎么改。保存后立即生效，无需重启。各行与接口见 §13。顶栏“设置”只在本机显示，内网直访返回 403 local-only，不带配置内容 |
 | `GET /p/<项目>?checkout=<名称>#<场景键>` | lan | 场景工作台。顶栏项目名旁写当前分支，本机有多个检出时改为切换（`checkout` 查询参数失效时使用缺省视图并提示，选项只写分支名，不在分支上时写“（无分支）”，写法相同的依次加（2）（3）；工作台、业务 SOP 与运行记录共用）；任何页面（含本机的环境占用、服务状态与设置）都不出现“检出”和检出名，只写分支名。左栏依次是：查看范围（`scope` 查询参数，有上线记录时显示“本迭代 n / 全部 n”两段切换，缺省本迭代；从上线记录进入 `release:<编号>` 时另显示“上线 #编号 ×”，点它回到本迭代；见 §1）；搜索（场景编号、标题与 `refs` 里的规则或来源）与旁边的「筛选」菜单，里面是分支（`branch` 查询参数，选项为业务记录里出现过的分支）与环境（`environment` 查询参数，选项为声明的环境加上业务记录里出现过的环境），只有一个选项可选且未筛选的那一项不显示，两项都不显示时没有「筛选」；生效的筛选在搜索下方显示为“分支：X ×”“环境：Y ×”，点 × 清除；筛选后状态、徽标、计数与历史只用符合条件的结论推导，选项随工作台轮询更新，保留当前选择；状态筛选（含待沉淀、待人工复核与计数；有上线遗留时另有“已上线”；失败、待人工复核、未执行、通过在计数为 0 时也显示）与 文件→节点→场景 树；不带 `#场景键` 时右栏是概况，显示声明的环境（名称、业务说明、是否由看板启停）、各状态与徽标计数、最近一次上线与本迭代的条数、别处在改的（按人、机器与分支列出，不写检出名）及与这里相交的规则与场景（§1“别处在改”；两边都改了的规则可在概况里展开对方那版与线上的那一版）、Agent 独立通过的人工确认率与复核覆盖，守护索引不合格时写明问题；右侧标题与徽标、状态与原因（旁边标出状态所取记录的分支、环境与时间）、场景相对上线记录的位置（上线遗留、已上线或口径变更）、别处也在改这条场景时对方的出处与可展开的各版内容、四要素、已沉淀的测试位置（内容改过时标“测试对应旧内容”）、最新结果与证据（截图、视频、文本，压缩包只提供下载；别的机器上的证据取不到时逐份写明名称、sha256 与产出机器）、复测标注（复核的是“最新结果与证据”里显示的那条 Agent 结果，提交时带上它的编号与场景指纹；环境缺省为这条结果的环境，可以改选或留空，使用者没动环境选择时页面不带 `environment`，由服务端从这条结果推导；页面停留期间场景内容变了，提交被拒并提示刷新后重新查看）、本机按钮（声明了多个环境时“AI 重跑”先选环境）、历史（每条标出分支、环境与时间；内网用“Agent 会话”指代执行者，人工复测仍写复测人。Agent 结果写明实现者：内网只显示 `--implemented-by` 声明的操作者，本机页面另显示 `--implementer` 声明的会话编号）。草稿场景的详情与 `#review:<文件>`（文件面板）、`#review:<文件>#<节点>`（节点面板）见 §9“草稿” |
 | （左栏，工作台与业务 SOP 页共用） | | 缺省展开：工作台展开全部文件，场景不超过 40 条的文件连节点一起展开；业务 SOP 页只展开当前打开的文档。点名称与点箭头都是展开或收起。工作台在每个标签页、每个分支视图记住滚动位置，刷新后恢复；轮询与点击树中的场景保留树的展开状态与滚动位置。树中分组都已展开时按钮显示「全部收起」，否则显示「全部展开」；有筛选或搜索时只作用于当前显示的结果，不改记住的状态，清除后按记住的状态显示。「全部展开 / 全部收起」切换与手动展开收起一样按项目与页面记在浏览器 localStorage；「隐藏左栏」后右栏占满，左侧窄栏里的「显示左栏」恢复，隐藏状态两页共用。左栏右边缘的手柄拖拽调宽，范围 240px 到窗口宽度的 60%，双击恢复 360px；宽度记在 localStorage（`sop-board-sidebar-width`），两页共用、不分项目，刷新、轮询、隐藏再显示后保持，窗口变窄时按新边界显示。文件、节点与场景标题悬停显示全文。这些都只改本浏览器，不向看板写入 |
 | `GET /p/<项目>/runs[?checkout=]` | lan | 运行记录：一张表，每行一次执行（一次无头会话启动连同它产生的运行，或会话自己准备的一次运行或沉淀），新到旧先显示 20 条，「加载更早的 20 条」往后翻；点一行才取它的详情 |
@@ -819,7 +819,7 @@ fixtures:
 
 工作台场景详情在状态与处置旁显示本检出的卡住标记、类别、缘由及待人处理编号；疑似缺陷独立标出。历史结果与最近一次未执行显示原因类别（旧记录无类别时保持原说明）。待人处理页的卡住条目标出疑似缺陷与卡在哪个分支或机器，链接回场景详情；场景状态点和状态筛选计数照常计算。`/api/board` 与 `/api/scenario` 以 `held` 给出 §1 的结构，详情仅含当前场景；Agent 历史条目与最近一次未执行另带 `cause`、`suspect_defect`（旧记录和人工标注分别为 null、false）。报告在失败、受阻等条目与未执行范围里附原因类别、疑似缺陷标记与卡住的待人处理编号，保留各自原有状态；旧记录类别留空。`--file` 对这些明细使用相同的文件筛选。内网和导出继续遮蔽凭据，内网及共享业务记录里的探测输出、自动待人处理说明不含本机路径和凭据变量名。
 
-运行页一行写编号、状态、类型、场景数、结果（各裁决的条数、进行中的条数与尚未裁决的条数，尚未裁决的在运行中写“待裁决”、结束后写“未裁决”）、开始时间与发起人；点开一行显示启动的各次会话、问题与日志入口（本机），以及每个运行的进度、进行中的场景、尚未裁决的场景、已登记和暂记的条数。已登记的结果随场景详情可查。设置页「验证入口」为每个入口显示可选的探测命令（按 argv 编辑）和超时秒数，保存时按 §2 校验。清空命令与超时即删除声明；非法字段的问题指向入口对应字段。
+运行页一行写编号、状态、类型、场景数、结果（各裁决的条数、进行中的条数与尚未裁决的条数，尚未裁决的在运行中写“待裁决”、结束后写“未裁决”）、开始时间与发起人；点开一行显示启动的各次会话、问题与日志入口（本机），以及每个运行的进度、进行中的场景、尚未裁决的场景、已登记和暂记的条数。已登记的结果随场景详情可查。设置页「验收入口」点开一个入口，显示它的操作、观察、留证、隔离说明与探测命令，只看不改（§13）。
 
 ## 11. 错误码
 
@@ -914,7 +914,7 @@ fixtures:
 | `identity-not-found` / `identity-limit` | 身份未声明 / 计数达上限（已登记待人处理） |
 | `release-invalid` / `release-exists` / `release-empty` / `release-not-found` | 上线登记的名称、说明或分支不合格 / 已有同名的上线记录 / 当前检出没有已确认的场景 / 没有这个编号的上线记录 |
 | `inflight-target-invalid` / `inflight-target-not-found` | `inflight show` 的对象不是场景编号或 `<SOP 文件>.md#R<n>` / 对象不存在，别处也没有在改 |
-| `online-branch-required` / `online-branch-not-found` | 还没有声明线上分支：在设置页“仓库与场景目录”或 config.yaml 的 `scenarios.online_branch` 写线上代码所在的分支 / 场景仓库里没有 `origin/<线上分支>`，也没取到：核对分支名与仓库的远端访问（HTTP 409） |
+| `online-branch-required` / `online-branch-not-found` | 还没有声明线上分支：在设置页“线上分支”或 config.yaml 的 `scenarios.online_branch` 写线上代码所在的分支 / 场景仓库里没有 `origin/<线上分支>`，也没取到：核对分支名与仓库的远端访问（HTTP 409） |
 | `rule-ref-invalid` / `rule-not-found` / `sop-not-found` | 规则引用不是 `<SOP 文件>.md#R<n>`（422）/ 线上分支上没有这条规则，也没有分支正在新增它，提出存疑时本检出里也没有（404）/ `rule list --sop` 的文件不在线上（404） |
 | `doubt-invalid` / `doubt-not-found` / `doubt-state-invalid` | 口径存疑的姓名、标题、说明、决定、规则引用或状态参数不合格（422）/ 编号不存在（404）/ 关闭还没有人决定的存疑，或改已写回的存疑的决定（409） |
 | `work-in-progress` | `database upgrade` 时这台机器上还有按旧场景键（`<文件>#<编号>`）准备、没提交也没放弃的运行或沉淀；先放弃，升级后重新准备（HTTP 409，`pending` 列出编号与种类） |
@@ -1045,7 +1045,7 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 
 **产品仓库里的守护索引**：升级不改产品仓库。`regression.yaml` 的 `version` 不是 3 时判为不合格（`guard_index` 写明怎样改写），各场景按没有条目显示。在产品仓库里改写一次，走正常审核提交。`version: 2` 的索引（键为 `<文件>#<编号>`）：把每个键里的“<文件>#”去掉、只留场景编号，再把 `version` 改为 3。更早的 `version: 1`：另删掉顶层 `commands`，`guards` 下每个场景只保留 `fingerprint` 与 `tests`，每个测试只保留 `repo`、`path`、`name`。看板不读旧格式，也不提供转换命令。
 
-**配置**：顶层 `adapter` 整节移到 `environments.本机.adapter` 下（配置校验与设置页的环境一节写明这一条）。
+**配置**：顶层 `adapter` 整节移到 `environments.本机.adapter` 下（配置校验与设置页的“验收环境”写明这一条）。
 
 旧记录的 `cause`、`hold`、`reservation`、`gap` 为 NULL，`suspect_defect` 为 0，没有关联结果的人工标注与运行以外工作的 `environment` 为 NULL。除上面删除的表与列外，原有表、唯一约束、索引、外键及业务记录保持原样。本机配置原样保留。实际升级在一个事务中依次执行全部步骤，提交前不对其他连接可见；失败回滚全部步骤。本机步骤在本机库的一个事务里执行（单机库与业务升级同一个事务）。两个升级命令撞在一起时按库串行，后到者在取得锁后重读版本。预演只读版本与升级计划，不执行步骤或改写数据；已是当前版本时两种调用均退出 0，前后版本相等、`steps: []`。
 
@@ -1059,14 +1059,30 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 
 ## 13. 设置接口
 
-设置页“仓库与场景目录”一节另有“线上分支”（`scenarios.online_branch`）与“资料位置”（`sources`：资料仓库在本机的路径、分支、仓内目录，三项都空着就是不用），见 §2。
+设置页一行一件事，写明它管什么、现在是什么，要改就在这一行里展开；代码仓库、验收环境和只看的三行内容多，在右侧面板里打开。保存只换这一项（接口仍按下表的一节提交，同一节的其他内容照原样带上）。地址带 `#<行>` 时打开那一行，如 `/p/<项目>/settings#shared`。各行与配置的对应：
+
+| 行（`#` 后的名字） | 配置 | 在页面上 |
+| --- | --- | --- |
+| 产品资料 `sources`、线上分支 `online`、业务规则和场景 `scenes` | `sources`、`scenarios.online_branch`、`scenarios.repo` 与 `path` | 改。分支与目录从本机仓库里挑，也可以自己填；产品资料写明读到了什么 |
+| 代码仓库 `repos` | `repos`、`identities`、`snapshot_exclude` | 加、移除、按现在的 origin 重新登记、改快照排除 |
+| 验收环境 `environments` | `environments` | `本机` 的启停声明只看；别的环境可加、改、删 |
+| 谁来执行 `runner` | `agents.run`、`agents.distill` | 改。没有单独写的沿用 `agents.default`。`agents` 的其他字段原样保留，直接改 config.yaml |
+| 多久没结果算卡住 `stall` | `scenario_timeout` | 改，按分钟填 |
+| 验收入口 `entries`、测试账号 `accounts`、造测试数据的办法 `fixtures` | `entries`、各入口的 `identities` 与凭据变量名、`fixtures` | 只看，另给一句可以复制给会话的话 |
+| 共享记录库 `shared` | `shared_database` 与产品绑定 | 测试连接、加入或新建产品、改密码、断开 |
+| 你的署名 `operator`、这台电脑的名字 `machine` | 本机的 `operator`、`machine.json` | 改 |
+| 看板地址 `address`、验收用的浏览器 `ego` | 无 | 复制内网地址；只看 |
+
+页首写明配置有没有问题：有问题时逐条列出，能在页面改的给“去改”，都给一句可以复制给会话的话；没有问题而产品资料、线上分支还空着时提示可以填。仓库、业务规则和场景、共享记录库被占用时，点开写明被什么占着。
 
 全部路径仅允许实际回环连接，内网返回 403 `local-only`。写入使用 JSON，沿用同源校验（403 `cross-origin`）。不返回密码及凭据取值。
-每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、sources、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment（页面标题“环境”）为 environments、可选 scenario_timeout；fixtures 为 fixtures（含数据配方与测试数据现状命令 `state`；现状命令的入口与场景文件清空即不限）；agents 为 agents。验证入口节的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。环境节逐个编辑环境：名称、业务说明，`本机` 的 adapter，其他环境的入口地址（地址变量名 → 取值，页面列出各入口的地址变量名）与凭据来源；保存只改这一节，其他环境与其他节原样保留。环境节可设单场景超时秒数，清空即回到缺省。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。仓库与场景目录一节在有已准备未提交的工作、运行中的启动或环境时不能改仓库、场景目录与快照排除（`settings-locked`）；只改线上分支（`scenarios.online_branch`）或资料位置（`sources`）的保存不受这些占用限制，它们只决定线上口径读哪个分支、业务 SOP 的资料和哪里比。资料仓库的副本用不了时，这一节列出 `sources.repo` 的问题，也不能这样保存；资料的分支读不到时照样保存，在 `sources.branch` 写明原因（换了资料位置，保存时马上取一次）。前置数据节的配方与临时写入各有一组可用环境勾选（选项为声明的环境）：一个都不勾表示未声明、只在 `本机` 可用，勾了就写成 `environments` / `adhoc_environments`。省略字段表示删除该字段。
+每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、sources、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment 为 environments、可选 scenario_timeout；fixtures 为 fixtures（含数据配方与测试数据现状命令 `state`；现状命令的入口与场景文件清空即不限）；agents 为 agents。verification 的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。保存只改请求里的这一节，其他节原样保留。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。repositories 在有已准备未提交的工作、运行中的启动或环境时不能改仓库、场景目录与快照排除（`settings-locked`）；只改线上分支（`scenarios.online_branch`）或资料位置（`sources`）的保存不受这些占用限制，它们只决定线上口径读哪个分支、业务 SOP 的资料和哪里比。资料仓库的副本用不了时，这一节列出 `sources.repo` 的问题，也不能这样保存；资料的分支或线上分支读不到时照样保存，在 `sources.branch`、`scenarios.online_branch` 写明原因（换了资料位置或线上分支，保存时马上取一次）；资料的分支里没有所填目录写在 `sources.path`。所有检出都没有场景目录时写在 `scenarios.path`，带 `confirm: true`：新产品还没写第一份业务 SOP 时本来如此，页面写成“要确认”，不算要改。省略字段表示删除该字段。
 
 | 方法与路径 | 请求 | 成功响应 |
 | --- | --- | --- |
 | GET `/api/settings` | 无 | ok、digest（config.yaml 字节的 SHA-256）、sections、other_problems、notices、references、credentials |
+| GET `/api/settings/repositories/nearby` | 无 | ok、repositories（`{path, name}` 列表：和已登记仓库同在上一层或上两层目录、还没登记的 Git 仓库；使用者主目录及以上不看） |
+| GET `/api/settings/repositories/look` | 查询参数 repo（本机仓库的完整路径）、可选 branch、path | ok、branches（本机已取到的 origin 分支，最近提交的在前）、branch（没给时取当前分支、main 或 master）、folders（`{path, files}` 列表，最多三层）、files（path 下的文件数；本机没有这个分支时为 null）、names 与 more（path 下的头几项与其余项数）、updated_at。只读本机已取到的内容，不取远端。带 `worktree=1` 时只返回 ok 与 folders，取自工作目录（含没提交、没推送的），选场景目录用；仓库用不了为 422，field 为 `sources.repo` |
 | POST `/api/settings/sections/{section}` | digest、content（上述五节之一） | 与读取相同的新状态 |
 | POST `/api/settings/repositories/reregister` | digest、alias | 按当前 origin 登记身份，返回新状态 |
 | POST `/api/settings/local` | operator、machine（均为非空单行文字，最长 64 字） | 新状态 |
@@ -1081,7 +1097,7 @@ sections 每节含 content、problems（field、problem）、occupants（占用�
 references 为入口名到 `{count, scenarios}` 的对象（列前五条场景，遍历本机所有检出、按场景键去重）。credentials 每条为 `{name, present, source}`，同名变量按声明来源分别列出，仅表示启动看板的环境里是否有非空值。source 含 kind、field；入口声明的 kind 为 entry，另含 entry；身份声明的 kind 为 identity，另含 entry、identity（account_env）；前置数据声明的 kind 为 fixtures，另含 recipes（使用这组凭据的配方名称列表，凭据统一声明在 fixtures.credential_env）。不返回取值。
 other_problems 为无法归入七节的 `{field, problem}` 列表，包括顶层格式外字段和只有产品绑定却没有连接的问题。notices 列出 config.yaml.prev 与残留临时文件的说明及人工修法；上一份副本本身是正常产物，不计为配置不合格。
 occupants 含 kind、branch（占用者所在检出的分支，按显示写法；不在分支上或检出已移除为“（无分支）”，设置页不写检出名）；kind 为 environment、work、launch、browser。工作与启动另含 id、work_kind；环境含 state；浏览器含 identity，只在身份被运行或真人持有时出现（任务空间在运行之间一直保留，不算占用），仅禁止删除这个身份。prepared 的运行、沉淀、合并、编写与草稿，以及运行中的启动，均占用仓库与共享库。
-products 的字段与 CLI init 的清单相同：id、name、created_by、created_at、scenarios_with_results、latest_write、local_overlap、hint。设置接口的 created_at、latest_write 使用与看板其他页面相同的本机时间格式 YYYY-MM-DD HH:mm:ss ±HH:mm（latest_write 没有记录时为 null），CLI init 的原始时间格式不变。页面将 ID 等于已绑定产品 ID 的条目标为“当前产品”，不提供加入按钮；其他产品仍可加入以切换产品。
+products 的字段与 CLI init 的清单相同：id、name、created_by、created_at、scenarios_with_results、latest_write、local_overlap、hint。设置接口的 created_at、latest_write 使用与看板其他页面相同的本机时间格式 YYYY-MM-DD HH:mm:ss ±HH:mm（latest_write 没有记录时为 null），CLI init 的原始时间格式不变。页面将 ID 等于已绑定产品 ID 的条目标为“现在用的”，不提供加入按钮；其他产品仍可加入以切换产品。
 
 | 错误码 | HTTP 与含义 |
 | --- | --- |

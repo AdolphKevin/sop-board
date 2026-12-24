@@ -92,11 +92,8 @@ def workbench(project, *, local, operator=None):
 
 def settings(project, *, operator=None):
     body = f'''<section class="page settings-page">
-  {page_head('设置', '每节单独保存，保存后立即生效，无需重启看板。')}
-  <p class="settings-note">保存会按标准格式重写 config.yaml，原来的注释和排版不保留；上一份保存在 config.yaml.prev。</p>
-  <p class="muted">数组每行一项；命令每行一个参数，不经过 shell。测试账号的凭据取值只通过环境变量传入。</p>
-  <div class="toolbar"><button type="button" id="settings-reload">重新载入设置</button><span id="settings-message" role="status"></span></div>
-  <div id="settings-notices"></div><div id="settings-other"></div><div id="settings-sections" aria-busy="true">正在读取设置…</div>
+  {page_head('设置', '一行一件事，改完马上生效。')}
+  <div id="settings" aria-busy="true">正在读取设置…</div>
 </section>'''
     return layout(project, '设置', body, local=True, active='/settings', page='settings', operator=operator)
 
