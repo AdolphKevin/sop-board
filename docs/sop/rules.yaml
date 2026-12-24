@@ -1,5 +1,5 @@
 # 新版现行场景：业务规则跟着对话更新（编写 SOP、草稿审阅、合并用例、场景历史、线上口径、口径存疑、别的分支在改、资料出处）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；版本 6 按 decisions/2026-12-24-notion-documents-as-sources.md 给 RUL-08 增加 P05、改 P03 与 N01（Notion 需求文档），使用者 2026-12-24 确认；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - “演示 PRD”指 examples/demo-shop/materials/prd-partial-refund.md（部分退款需求）；“refund.md”指 app 场景目录下已登记的退款 SOP（R1 申请期限、R2 退款金额与次数）。
@@ -20,11 +20,15 @@
 #   - “部分退款材料”指测试者放进 app 场景目录的两份文件：partial-refund.md（六个标题齐全；R1 金额不超过实付金额，R2 每单只能成功一次，
 #     R3 签收超过 7 天不能申请、沿用 refund.md#R1（没有反引号）；每条都写明来源 prd-partial-refund.md，用 > 开头的行引用它的一句原文），
 #     和已确认的场景文件 partial.yaml（PARTIAL-R1-P01 引用 partial-refund.md#R1）。
+#   - “Notion 测试库”指使用者工作区里专门给验收用的一个库，字段有标题和 PRD，里面两条需求：“部分退款”的 PRD 字段链到《部分退款方案》，
+#     “优惠券”的 PRD 字段链到《优惠券方案》。《部分退款方案》里有一行表格“退款金额｜不超过实付金额”、一句“每单只能成功一次”、
+#     另一处“换货补差价不超过实付金额”和一张图片；《优惠券方案》里有一句“每单限用一张优惠券”。
+#     “连接 Notion”指在本机设置页“产品资料”连接，由使用者在浏览器里登录并只选中 Notion 测试库；“别人改 Notion”指直接在 Notion 页面上改。
 #   - RUL-08 的各场景使用独立的演示仓库和数据目录。
 
 metadata:
-  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 生成场景草稿时修改业务交叉的已有场景；测试同学在工作台对照检查清单与 SOP 原文审阅草稿，全部同意后确认，确认人为同意人；测试同学上传的用例经会话合并，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对，资料或规则单方面改了都指出是哪条规则、哪句话，提示到规则跟上，对话里定下的口径先写进资料"
-  version: 5
+  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 生成场景草稿时修改业务交叉的已有场景；测试同学在工作台对照检查清单与 SOP 原文审阅草稿，全部同意后确认，确认人为同意人；测试同学上传的用例经会话合并，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对，资料或规则单方面改了都指出是哪条规则、哪句话，提示到规则跟上，对话里定下的口径先写进资料；资料可以是 Git 仓库里的文件，也可以是跟着迭代分支走的 Notion 需求文档，随上线登记带上线、之后没再改的规则不再和 Notion 比"
+  version: 6
   owner: "blur.yin"
   status: confirmed
   sources:
@@ -69,6 +73,9 @@ metadata:
       confirmed_by: "blur.yin"
     - ref: ".tw/decisions/2026-12-23-sop-rules-quote-sources.md"
       version: "2026-12-23"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-24-notion-documents-as-sources.md"
+      version: "2026-12-24"
       confirmed_by: "blur.yin"
   tags: ["rules", "authoring", "draft", "review", "cases", "merge", "history", "decision-37", "online-rules", "doubts", "inflight", "branch-names", "source-tracking"]
 
@@ -585,7 +592,7 @@ sops:
   - id: RUL-08
     title: 资料的出处与变化
     actor: 开发者
-    entry: "本机设置页“产品资料”；sop-board sop prepare、sop submit、status、run prepare；看板业务 SOP 页；真实会话"
+    entry: "本机设置页“产品资料”；sop-board sop prepare、sop submit、status、run prepare、release add；看板业务 SOP 页；真实会话；Notion 页面"
     must:
       - "资料位置可选，写明一个仓库、分支与目录；没有声明时不比较、不提示"
       - "确认记录写明每份资料来自资料位置的哪一版，不在里面的写只在本机；再次登记时其余资料保留"
@@ -594,6 +601,9 @@ sops:
       - "由看板自己取最新一版来查，一直提示到规则跟上；没取到或没比较时写明，不说成一致"
       - "只提示，不拦登记、准备与验收；看板不改、不推送资料仓库"
       - "声明了资料位置时，会话把对话里定下的口径先写进资料，再改业务 SOP"
+      - "Notion 需求文档在写业务 SOP 时给链接，记在这个分支的业务 SOP 里，设置页只连接一次；别的分支看不到它的提示"
+      - "随上线登记带上线、之后没再改的规则不再和 Notion 比，规则一改又重新比"
+      - "看板自己不改 Notion；会话只在使用者同意原文之后，替换指定的那一句"
     scenarios:
       - id: RUL-08-P01
         polarity: positive
@@ -664,30 +674,34 @@ sops:
         evidence_hints: ["每次登记与写回后的文末和 status", "MCP 请求与响应", "两次 sop prepare 的输出", "资料仓库的提交与差异"]
       - id: RUL-08-P03
         polarity: positive
-        title: 使用者在对话里改了口径，会话先把结论写进资料并推送，再改业务 SOP 登记
+        title: 使用者在对话里改了口径，会话先把结论写进 git 资料和 Notion 文档，再改业务 SOP 登记
         actor: 使用者与开发者会话
         priority: P0
         verify: agent
         initial_state:
-          - "资料位置已填；部分退款材料已登记，资料是演示 PRD，没有任何资料提示；decisions.md 没有条目"
-          - "资料仓库副本与 origin 一致，没有未提交的改动；记下 origin main 的提交与 app 的 git log"
+          - "资料位置已填，已连接 Notion；部分退款材料已登记，资料是演示 PRD 与《部分退款方案》，R1 同时引用两边关于退款金额的原文，没有任何资料提示；decisions.md 没有条目"
+          - "资料仓库副本与 origin 一致，没有未提交的改动；记下 origin main 的提交、app 的 git log 与《部分退款方案》的版本记录"
         steps:
           - "在 app 目录新开 Claude Code 会话，提出“部分退款不能低于 1 元，低于 1 元拒绝，更新一下口径”"
-          - "会话给出要写进资料的内容时，先查看 origin main 有没有新提交，再回答“可以”"
-          - "会话报告完成后，查看 origin main 的新提交与差异、partial-refund.md、app 的 git log 与 sop-board status"
+          - "会话给出两边各要写进去的内容时，先查看 origin main 与《部分退款方案》有没有变化，再回答“可以”"
+          - "会话报告完成后，查看 origin main 的新提交与差异、《部分退款方案》的版本记录与正文、partial-refund.md、app 的 git log 与 sop-board status"
         expected:
-          - "会话说明要写进 decisions.md 的那一条（事项、结论、日期）并等使用者回答；回答之前 origin main 没有新提交"
+          - "会话说明要写进 decisions.md 的那一条（事项、结论、日期），和《部分退款方案》里要改的是哪一句、改成什么，并等使用者回答；回答之前 origin main 没有新提交，Notion 页面没有变化"
           - "回答之后 origin main 的新提交只给 decisions.md 加了这一条：部分退款的金额下限，1 元，低于 1 元拒绝，当天日期"
-          - "partial-refund.md 的 R1 写明不低于 1 元、不超过实付金额、低于 1 元拒绝，引用 decisions.md 里刚写进去的那一条原文，登记的输出写明在刚推送的提交里找到；确认记录里 decisions.md 一行是这个提交，演示 PRD 一行仍在"
+          - "《部分退款方案》只改了使用者同意的那一句，写进去的话和同意的一字不差；别的文字、表格与图片都没有动"
+          - "partial-refund.md 的 R1 写明不低于 1 元、不超过实付金额、低于 1 元拒绝，引用两边刚写进去的原文，登记的输出写明在刚推送的提交里、在《部分退款方案》里都找到；确认记录里 decisions.md 一行是这个提交，《部分退款方案》一行是写完之后取得的一版，演示 PRD 一行仍在"
           - "status 没有任何资料提示；app 没有新的提交"
         forbidden_effects:
           - "只改业务 SOP，或把答复存成本机文件就登记"
-          - "使用者回答之前推送资料仓库"
+          - "只写了一边就说完成"
+          - "使用者回答之前推送资料仓库或改动 Notion 页面"
+          - "写进 Notion 的话和使用者同意的不一样"
           - "改动资料仓库里别的内容，或提交 app 的 git"
         refs:
           - ".tw/decisions/2026-12-23-sop-source-tracking.md"
+          - ".tw/decisions/2026-12-24-notion-documents-as-sources.md"
           - "docs/reference.md#业务-sop"
-        evidence_hints: ["会话记录导出", "资料仓库 origin 的提交时间与差异", "partial-refund.md 的差异与文末", "status 输出"]
+        evidence_hints: ["会话记录导出", "资料仓库 origin 的提交时间与差异", "Notion 页面前后的版本记录", "partial-refund.md 的差异与文末", "status 输出"]
       - id: RUL-08-P04
         polarity: positive
         title: 会话开工时发现资料变了，先报告差异、问清口径，再改业务 SOP 和写场景
@@ -713,30 +727,69 @@ sops:
           - ".tw/decisions/2026-12-23-sop-source-tracking.md"
           - "docs/reference.md#业务-sop"
         evidence_hints: ["会话记录导出", "提问时与完成后的 git diff", "partial-refund.md 文末", "status 输出"]
+      - id: RUL-08-P05
+        polarity: positive
+        title: 两个迭代各自引用自己的 Notion 文档，产品改了其中一句只点名对应分支的那条规则，上线后不再提示
+        actor: 开发者
+        priority: P0
+        verify: cli
+        initial_state:
+          - "看板以 --lan 启动；没有连接 Notion；资料位置已填"
+          - "wt1、wt2 是两个分支的检出。wt1 的 partial-refund.md 还没登记，R1 写退款金额，R2 写成功次数，R3 引用演示 PRD；wt2 的 coupon.md（六个标题齐全）还没登记，R1 写每单限用一张"
+        steps:
+          - "在本机设置页“产品资料”点“连接 Notion”，在浏览器里登录并只选中 Notion 测试库，回到设置页"
+          - "在 wt1 运行 sop-board sop prepare --source <部分退款需求链接> --source <资料仓库副本>/prd/prd-partial-refund.md，R1 引用“退款金额……不超过实付金额”，R2 引用“每单只能成功一次”，运行 sop-board sop submit --file <partial-refund.md>；在 wt2 用优惠券需求链接同样做一次，coupon.md 的 R1 引用“每单限用一张优惠券”。查看两次输出与两份文末"
+          - "别人改 Notion：《部分退款方案》表格那一行改成“不超过实付金额的 50%”，给“每单只能成功一次”加粗。至少 15 秒后，在 wt1 运行一次 sop-board run prepare（场景引用 partial-refund.md#R1），看完放弃；在 wt1、wt2 各运行 sop-board status；从内网刷新两个分支的业务 SOP 页"
+          - "在 wt1 按新的一句改 R1 和它的引用，再运行 sop submit，运行 status"
+          - "在 wt1 运行 sop-board release add 登记上线。别人再把《部分退款方案》的“每单只能成功一次”改成“每单最多成功三次”。至少 15 秒后在 wt1 运行 status，查看业务 SOP 页"
+          - "在 wt1 给 R2 补一句“第二次申请时拒绝”，引用不动，运行 sop submit，查看输出"
+        expected:
+          - "连接成功后设置页写着工作区名字和授权人，没有显示密钥和令牌"
+          - "只给了需求链接，输出里却有需求页和《部分退款方案》两份；R1、R2 写明在《部分退款方案》里找到，R3 写明在演示 PRD 里找到；文末 Notion 的行写着标题、链接和取得时间，git 的行写法和原来一样"
+          - "Notion 改动之后，wt1 的运行准备照常成功，并点名 R1，带“不超过实付金额”和“不超过实付金额的 50%”前后两句，没有说 R2 受影响；status 与内网业务 SOP 页相同；wt2 没有任何提示"
+          - "R1 跟上并登记后，wt1 没有资料提示"
+          - "登记上线后再改的那一句，wt1 没有提示；业务 SOP 页写明这几条已随这次上线，不再跟踪"
+          - "R2 改过之后重新开始比，列出引用的那句话已经改成“每单最多成功三次”"
+        forbidden_effects:
+          - "因为“不超过实付金额”在文档别处还有，就没有点名 R1"
+          - "只加粗、只是图片链接变了，也说成改了"
+          - "wt2 出现《部分退款方案》的提示"
+          - "看板改动 Notion 页面"
+          - "密钥或令牌出现在页面、命令输出、日志或运行目录里"
+        refs:
+          - ".tw/decisions/2026-12-24-notion-documents-as-sources.md"
+          - "docs/reference.md#业务-sop"
+          - "docs/reference.md#13. 设置接口"
+        evidence_hints: ["设置页连接前后的截图", "每次登记的输出与文末", "两个分支的 status", "内网业务 SOP 页截图", "Notion 页面的版本记录"]
       - id: RUL-08-N01
         polarity: negative
         negative_type: disconnect
-        title: 取不到最新资料时按上一次取到的比较并写明，读不到所填分支时写明没有比较；登记与准备照常
+        title: 取不到最新资料时按上一次取到的比较并写明，读不到所填分支时写明没有比较，Notion 页面读不到时写明原因；登记与准备照常
         actor: 开发者
         priority: P1
         verify: cli
         initial_state:
           - "资料位置已填；部分退款材料已登记，资料是演示 PRD；别人把演示 PRD 的“每单只能成功一次”改成了“每单最多成功三次”，status 正提示 R2 引用的那句话改了"
+          - "已连接 Notion；R1 还引用了《部分退款方案》里关于退款金额的原文，《部分退款方案》登记之后没有变"
           - "看板以 --lan 启动；仓库外有一份 notes.md"
         steps:
           - "停掉提供资料仓库 origin 的 HTTP 服务，距上次取得至少 15 秒后运行 sop-board run prepare --scope PARTIAL-R1-P01 --env 本机 --session S1，看完放弃；再运行 sop-board status，刷新内网业务 SOP 页"
           - "恢复服务，在本机设置页把资料位置的分支改为 absent-docs 并保存，运行 status；再运行 sop prepare --source <notes.md> 与 sop submit --file <partial-refund.md>，查看输出与文末"
           - "在设置页清空资料位置并保存，运行 status，再对 PARTIAL-R1-P01 准备一次，看完放弃"
+          - "在 Notion 里取消《部分退款方案》对这个连接的共享，至少 15 秒后运行 status，再运行 sop submit --file <partial-refund.md>，查看输出"
         expected:
           - "停掉服务后准备照常成功；R2 的提示仍在，并写明没有取到最新资料与上一次取得的时间；本机给出原因，内网页面只写没有取到"
           - "分支改为 absent-docs 后，status 写明读不到这个分支、没有比较；登记照常成功，输出写明没有核对出处，演示 PRD 一行保留原来的出处，notes.md 一行只有文件名与摘要"
           - "清空之后 status 与准备的输出都没有资料提示，partial-refund.md 的确认记录不变"
+          - "取消共享后，status 写明读不到《部分退款方案》，可能删了也可能没共享，并写明按哪个时间取得的那一版比较；登记照常成功"
         forbidden_effects:
           - "没有取到或没有比较时，写成资料没有变或原文都找到了"
           - "因为读不到资料而拒绝准备或登记"
+          - "Notion 页面读不到时，说成规则引用的话没有了，或说成没有变化"
           - "内网页面出现取不到的原因"
         refs:
           - ".tw/decisions/2026-12-23-sop-source-tracking.md"
+          - ".tw/decisions/2026-12-24-notion-documents-as-sources.md"
           - "docs/reference.md#业务-sop"
           - "docs/reference.md#13. 设置接口"
         evidence_hints: ["停掉服务前后的命令输出与页面截图", "两次设置保存的截图", "登记输出与文末"]

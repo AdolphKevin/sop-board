@@ -160,7 +160,7 @@ sop-board check
 - `init`：每个目录须是 Git 工作树根目录、有可规范化的 origin、不能重复；数据目录 `<根目录>/<名称>` 不能已存在，也不能位于仓库内。名称以字母或数字开头，只含字母、数字、`.`、`_`、`-`，最长 64。别名取目录名小写化（不以字母开头时加 `r-`，重复时加 `-2`…）。写出 `project.json`（`{"format": "sop-board-project-6", "name": …}`，绑定产品后另有 `product: {id, name}`）与只含 `repos`、`identities` 的 `config.yaml`。对已登记的项目不写仓库目录时，`init <项目> [--join <ID> | --new [--product 名称]]` 列出或绑定共享库里的产品，见 §12。
 - 运行时根目录是 `SOP_BOARD_HOME`（缺省 `~/.sop-board`）；`--data` 指定项目所在的根目录。本机操作者文件 `~/.sop-board/operator` 也在这里。
 - 旧格式数据目录（含 `workspace.json` / `workspace.sqlite3`、`project.json` 格式不符、本机状态 `user_version` 不是 8）一律返回 `project-format`。只有本机状态格式过旧时才适用重建做法：移走 `board.sqlite3`（连同 `-wal`、`-shm`）后重新启动看板，留在旧文件里的本机业务记录不会带入新库。本机状态格式为 8、业务记录还在格式 7 的项目用 `database upgrade` 原地升级，见 §12。
-- 数据根目录（`SOP_BOARD_HOME` 或 `--data`）下另有 `machine.json`（本机标识与显示名，第一次需要时生成一次）与 `evidence/`（本机产出的证据文件，按 sha256 存放，不随项目数据目录重建而丢失）。共享库的搭建、产品的新建与加入见 §12。
+- 数据根目录（`SOP_BOARD_HOME` 或 `--data`）下另有 `machine.json`（本机标识与显示名，第一次需要时生成一次）、`evidence/`（本机产出的证据文件，按 sha256 存放，不随项目数据目录重建而丢失）与 `notion-oauth.json`（登录 Notion 得到的令牌，和用个人令牌时它是谁的、有没有失效；个人令牌本身不在里面。权限 600，用同一个连接或令牌的项目共用）。共享库的搭建、产品的新建与加入见 §12。
 
 ### 项目与检出的识别
 
@@ -177,6 +177,7 @@ sop-board check
 | `identities` | 是 | 别名 → 登记时规范化的 origin 身份（`init` 写入）。仓库的 origin 与登记不一致时配置不合格，防止路径指向了别的仓库 |
 | `scenarios` | 是 | `{repo: <别名>, path: <仓内相对目录>[, online_branch: <分支>]}`，`path` 不含 `..`，不能是仓库根。`online_branch` 是场景仓库里线上代码所在的分支名（如 `main`，不含空白），线上口径取自它（§1“线上口径与口径存疑”）；不写时没有线上口径，其余功能不受影响 |
 | `sources` | 否 | 资料位置：写业务 SOP 用的资料（PRD、原型说明、口径清单）放在哪里，`{repo, branch[, path]}`。`repo` 是资料仓库在本机的副本（绝对路径，可 `~/`），不登记进 `repos`，不计入产品快照；`branch` 是资料所在的分支；`path` 是仓内相对目录，不写时整个仓库都是资料。声明后业务 SOP 记下资料的出处，并与资料比较（§9“业务 SOP”）；不写时不比较、不提示。副本用不了（目录不在、不是 Git 根目录、没有 origin）不算配置不合格，提示里写明读不到。各台机器各写自己的副本 |
+| `notion` | 否 | 怎么连 Notion：业务 SOP 引用 Notion 里的需求文档时用。两种选一种，两种的字段不能都写：个人令牌 `{token[, prd]}`，或登录 `{client_id, client_secret[, redirect_uri, prd]}`。`token` 是使用者在 Notion 里给自己建的个人令牌，他的账号能看的页面都读得到，到期或被删后换一个；登录只读得到登录时选中的页面。`client_id`、`client_secret` 是 Notion 开发者门户里一个 OAuth 连接的 ID 与密钥；`redirect_uri` 缺省 `http://localhost:47290/notion/callback`，要和 Notion 里登记的一字不差，只能是本机地址；`prd` 是需求页里链接方案文档的字段名，缺省 `PRD`。由使用者在设置页填写（§13）；登录得到的令牌存在 `notion-oauth.json`。这里只写怎么连接，哪份 SOP 用哪几个页面写在它自己的确认记录里（§9“业务 SOP”） |
 | `entries` | 是 | 入口名 → 入口声明，至少一个（见下表） |
 | `environments` | 是 | 环境名 → 环境声明，至少一个；见下文“环境”。顶层不再有 `adapter`：写在顶层时配置不合格，问题写明把它移进 `environments.本机.adapter` |
 | `scenario_timeout` | 否 | 1～86400 的整数秒，缺省 900，见 §5“执行进度” |
@@ -378,7 +379,8 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | 编写 | `inbox add <文件> [--kind cases\|sop] [--as]`、`inbox list [--all]`、`inbox show\|done\|reject <编号> [--note]` | 见 §9 |
 | | `merge prepare [--inbox N]...`、`merge submit [--work N]` | |
 | | `ask --about <inbox:N\|键\|文件名> --text … [--work] [--as]`、`answers [--about] [--unanswered]` | |
-| | `sop prepare --source 文件...`、`sop submit --file <md> [--work] [--as] [--settles 存疑编号]... [--source-ok 规则编号... --note 理由]` | `--settles` 关闭这份 SOP 写回了决定的口径存疑；`--source-ok` 写明这几条规则和资料对不上但不用改，见 §9“业务 SOP” |
+| | `sop prepare --source <文件或 Notion 页面链接>...`、`sop submit --file <md> [--work] [--as] [--settles 存疑编号]... [--source-ok 规则编号... --note 理由]` | `--settles` 关闭这份 SOP 写回了决定的口径存疑；`--source-ok` 写明这几条规则和资料对不上但不用改，见 §9“业务 SOP” |
+| | `source diff <页面> <旧版> [<新版>]`、`source edit <页面> --old <原文> --new <换成的原文>` | Notion 页面取到过的两版之间改了什么；把页面里的一段话换成使用者同意的那一段。见 §9“业务 SOP” |
 | | `draft annotations [文件] [--all]`、`draft resolve <批注编号> [--reject] [--note]`、`draft approve <文件> [场景编号…]`、`draft confirm <文件>` | 见 §9“草稿”；`draft approve` 和 `draft confirm` 没有 `--as` |
 | 其他 | `fixtures run <配方> [--param 名=值]... [--run N] [--scenario]`、`fixtures exec --reason … [--run] -- <命令>` | 环境取运行所选的环境，不带运行时为 `本机`；配方或临时写入在该环境不可用，或要用的凭据缺取值时返回 `fixtures-env`，见 §9 |
 | | `fixtures state [<名称>…] [--run N]` | 现在重新取得测试数据现状（只读）：点名时取这几项，带运行不点名时取与本轮入口、场景文件有关的几项，不带运行时取全部；见 §9“测试数据现状” |
@@ -549,7 +551,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 - 一次启动最多三个成功起动的会话。续跑间隔为 60 秒，测试可在启动守护进程前用环境变量 `SOP_BOARD_RETRY_DELAY`（非负整数秒）缩短。启动编号、检出、代理有效配置及实现者参数保持，换新的会话编号；第 2、3 个会话在同目录使用 `output.<序号>.prompt.md` 与 `output.<序号>.jsonl`，启动的 `log, session, pid` 指向最近尝试。`attempts.json` 继续以数组保存每次尝试的公开字段 `{attempt, session, pid, log, started_at, ended_at, exit_code, runner, model, effort}`，首项仍留生效设置供接续，最后一项可含未完成的收尾记录，结束后加 `new_verdicts`（非负整数），计划续跑的尝试加 `retry_at`。有待续跑时启动保持 running；`restart` 或守护进程异常退出后按最后一项的 `retry_at` 恢复等待，逾时则发起一次。确认旧会话退出且它进程组的残留已结束后，才开始新会话。收到 `launch stop --launch N` 时取消等待的续跑；如已有会话则向进程组发 SIGTERM。缺少 `--launch` 时返回 `invalid-arguments`、退出码 2，问题指向该参数。
 - **续跑提示**写明上个会话结束时间、退出码（未知时注明）、日志，以及每个 prepared 运行的编号、目录、已登记的结论、本机暂记的场景与阻点、尚未裁决的场景及开始但未完成的操作。再次准备得到同一个运行（`resumed: true`）。已登记结论的场景保留原执行者与证据。接续会话按入口的隔离说明与产品备注核对并还原未完成场景留下的数据，再执行尚未裁决的场景；也可以重新开始并裁决已暂记的场景。交接前将尚未裁决的完整行及末尾残行留档并从活动结果文件移走，保留已经成功裁决的行和暂记记录。不能完成还原时记录阻点并停止本会话。
 - **收尾**：没有进展、该启动的所有关联运行都已裁决完却仍有未提交、续跑用满或发起失败时，采用现行结束分类（正常退出为 `exited`，非零或发起失败为 `failed`）。有关联 prepared 运行则按放弃处理：释放身份、恢复服务，保留已登记结论和准备时的探测登记；暂记裁决及其证据保留在运行目录，见“提交规则”。本机 `local_work.result` 记 `abandoned_by: "sop-board"`、`launch`。为失败的启动或有未提交运行的正常退出按启动登记一条环境问题，署名 `sop-board`；`work` 取第一条关联运行编号，文字列出启动号、结束原因、各次退出码、全部相关运行与涉及场景、日志末尾一行（最多 300 字）；对本机暂记项逐条列场景键、裁决状态、类别（跳过时为空）与原因。没有运行时写明。遮蔽本机路径与凭据，完整日志经产出机器的 `launch status` 查看。已提交或由别人放弃的运行不参与收尾。先写退出信息与本机放弃，再登记待人处理；业务库失败不妨碍释放资源，失败原因写入看板日志与启动 problem，下次启动补做尚未完成的收尾。同一启动的收尾可重试，已成功的待人处理不重复登记。收尾进行中 `launch status` 带 `finishing: true`，`run wait` 等本次收尾尝试完成再返回。被 `launch stop` 停止的启动不自动放弃，运行仍由操作者决定如何收尾。
-- 会话输出由随会话存活的转写进程遮蔽后写进日志，不经守护进程：写入前流式遮蔽 §2 遮蔽清单里各变量的取值（来自转写进程与会话共用的环境变量）与已保存的共享库密码。读不出遮蔽清单时不保存会话输出，日志只有一行“遮蔽清单读取失败，未保存会话输出”。看板 `restart` 时会话继续运行，新守护进程按进程号与命令行认回，用零信号检查存活；取不到退出码时仍判定有无进展；不续跑时，产出了运行或沉淀记 `exited`，否则按 `no-work` 处理。`stop` 与 SIGTERM 照旧结束会话。
+- 会话输出由随会话存活的转写进程遮蔽后写进日志，不经守护进程：写入前流式遮蔽 §2 遮蔽清单里各变量的取值（来自转写进程与会话共用的环境变量），以及已保存的共享库密码、Notion 的密钥与令牌。读不出遮蔽清单时不保存会话输出，日志只有一行“遮蔽清单读取失败，未保存会话输出”。看板 `restart` 时会话继续运行，新守护进程按进程号与命令行认回，用零信号检查存活；取不到退出码时仍判定有无进展；不续跑时，产出了运行或沉淀记 `exited`，否则按 `no-work` 处理。`stop` 与 SIGTERM 照旧结束会话。
 - 会话准备运行时按提示词带 `--wait`，环境或身份被占着时排队（§5）。
 - `run launch` 在启动前与 `run prepare` 共用范围检查；范围不合格不产生启动记录。指定文件不合格时返回 `scenario-file-invalid`，附文件、字段及行号。`pending`/`all` 只从合格文件选场景，不因其他文件不合格拒绝；prepare 输出及 launch 输出的 `launch` 对象附 `invalid_files`（文件、字段、行号），brief.md 的“未纳入的不合格文件”要求执行会话转述。选出范围为空仍返回 `nothing-to-run`，problems 同时列出不合格文件。交给客户端的目录解析为真实路径。
 - `run wait` 每 2 秒轮询，结束时输出启动状态及其运行结果。各运行的 `result` 按现行字段从本机运行摘要整理：本机库不随业务记录库升级，升级前的运行摘要里留下的 `product_changed`、`allowed_open_fix` 不返回；升级前的运行摘要里没有 `environment` 时，取它关联的业务运行记录的环境（升级时记为 `本机`），工作台运行页同样如此。会话正常退出（`exited`）却没有产生运行或沉淀时，启动公开状态为 `no-work`（未产生运行），本机输出附 `log_tail`；wait 返回 `launch-no-work`、退出码 1。失败的启动保持 `failed`，本机同样附 `log_tail`，wait 返回 `launch-failed`、退出码 1。`exited` 关联工作中存在 `prepared` 或 `abandoned` 时，输出 `unsubmitted` 列出工作编号、类型、状态，problem 写明未提交或已放弃，本机附日志末尾；wait 返回 `launch-unsubmitted`、退出码 1。`failed` 有这些工作时同样列明，错误码仍为 `launch-failed`。`run` 类型的启动按上面的“收尾”自动放弃 prepared 的运行，`unsubmitted` 中这些运行的状态为 `abandoned`，problem 写明“已由看板放弃”和待人处理编号（登记出错则给出原因）；已登记的裁决在各运行的 `result` 内照常返回。沉淀启动照旧不自动放弃或提交。其余已结束情况返回成功。
@@ -646,26 +648,37 @@ sops:
 
 ### 业务 SOP
 
-- `sop prepare --source <资料>...`（最多 32 份、每份 ≤20 MiB）把资料复制到 `<数据目录>/authoring/<编号>/sources/<n>/`，写 `sources.json`（每份的 `name`、`path`、`sha256`；声明了资料位置时另有出处，见下）、`inflight.json`（别处正在改的规则与场景，见 §1）、`doubts.json`（还没写回的口径存疑，结构同 `doubt list` 的每条，见 §1“线上口径与口径存疑”）与 `prompt.md`。
+- `sop prepare --source <资料>...`（文件或 Notion 页面的链接，最多 32 份、每份 ≤20 MiB）把资料复制到 `<数据目录>/authoring/<编号>/sources/<n>/`，写 `sources.json`（每份的 `name`、`path`、`sha256`；声明了资料位置时另有出处，见下）、`inflight.json`（别处正在改的规则与场景，见 §1）、`doubts.json`（还没写回的口径存疑，结构同 `doubt list` 的每条，见 §1“线上口径与口径存疑”）与 `prompt.md`。
 - 会话先逐份核对场景目录中已有的 SOP，找出业务交叉（见[标准](standard.md)第 5 节）；新规则改变已有规则口径的，经使用者确认后同时改正已有 SOP（同样 `sop submit`）。然后在场景目录写 SOP Markdown，二级标题须有：业务目标与范围、角色、业务规则（其下 `###`/`####` 的 `R<n>` 规则小节）、流程图、禁止的副作用、未覆盖范围。规则编号是口径的锚点：一份 SOP 里不重复，新规则接着往后排，已有编号不改、不复用，删掉的编号作废。规则只认「业务规则」一节里的 `R<n>` 小节：别的章节按规则编号起的小标题（如“R6 的依据”）与规则正文里同编号的小标题（如“R33 补充”）不算重复。SOP 里引用别的规则一律写成 `<SOP 文件>.md#R<n>`，一条规则写一个，不写区间与简称；引用紧跟在文字后面时用反引号括起或在前面加空格，否则前面的字会被算进文件名。
 - `sop submit --file <场景目录下的 .md>` 校验六个标题、规则编号不重复、规则引用是固定写法（散文写法如“《某文件》R3”“R4～R6”返回 `sop-invalid`，写明所在的规则与原文）、每个固定写法的引用指向场景目录里存在的 SOP 与它「业务规则」里的编号（不存在的返回 `sop-invalid`，写明哪条规则里的哪个引用；前面的字被算进文件名时给出本来的写法；编号不存在时列出那份 SOP 现有的规则）后更新文末的 `## 确认记录`，没有这一节时新建：确认人与时间换成这一次的；这次用到的资料换成这一版；之前登记的其余资料与别的行保留，不再是依据的由会话删掉那一行。带 `--settles <存疑编号>`（可重复）时，先核对这些口径存疑都已有人的决定（否则 409 `doubt-state-invalid`，SOP 不动），提交成功后把它们关闭，输出另带 `settled`（这次关闭的编号）。
 - 一次 `sop prepare` 后，新 SOP 与随之改正的已有 SOP 分别 `sop submit`，每份各自校验、更新确认记录，都记下这次工作 `sources.json` 里的资料。首次提交把工作标为 submitted，后续仍可继续提交；本机与业务记录库的同一条工作结果累计列出各文件的文件名、确认人和时间，业务记录库另按次记下登记时各条规则自己的话与引用原文的摘要（`registered`），之后据此判断哪些规则改过；文件退回较早登记的一版时，和那一次比。同一个人在同一分钟里再次登记同一份 SOP 时，确认人那一行的时刻写到秒，同一秒里再登记时写到微秒，分得清是哪一次。
 - 不带 `--work` 时取本检出最近一次 SOP 编写工作；带 `--work <编号>` 时使用指定工作。prepared 和 submitted 都可提交，abandoned 返回 `work-state-invalid`，从未准备过则返回 `work-not-found`。有新资料时重新 `sop prepare`，之后不带编号的提交归入新工作。
 
-**资料的出处与变化**（项目声明了资料位置 `sources` 时，§2）：业务 SOP 记下每份资料出自哪一版；规则里 `>` 开头的行是它引用的资料原文，看板拿原文和资料仓库的 git 提交比，之后资料或规则单方面改了，都指出是哪条规则、哪句话。只提示，不拦登记、准备与验收；看板只读资料仓库的 `origin/<分支>`，不切分支、不动工作区、不提交、不推送。不要求资料有固定格式，也不判断意思。
+**资料的出处与变化**（项目声明了资料位置 `sources`，或业务 SOP 用到了 Notion 页面时，§2）：业务 SOP 记下每份资料出自哪一版；规则里 `>` 开头的行是它引用的资料原文，看板拿原文和资料现在的一版比，之后资料或规则单方面改了，都指出是哪条规则、哪句话。只提示，不拦登记、准备与验收。不要求资料有固定格式，也不判断意思。资料有两种，同一条规则可以两种都引用：
 
-- **取得**：`sop prepare`、`run prepare` 与 `settle_doubts` 立刻 `git fetch` 一次（两次至少隔 15 秒），`status` 与业务 SOP 页距上一次超过 5 分钟才取；超时 30 秒，不询问凭据。记录在 `<数据目录>/sources-fetch.json`。取不到时按上一次取得的那一版比较，读不到资料位置时不比较，两种都在提示里写明；原因只在本机给出。
-- **`sop prepare` 取哪一版**：给的文件属于资料仓库（哪个副本、哪个工作树都行，按 origin 认）并在资料目录下时，取资料分支上最新的一版，本机副本旧了、没有这份文件都不影响。不在资料位置里的、改了还没推送的，用本机的内容，算只在本机。输出与 `sources.json` 的每份资料另有 `state`、`origin`、`where`：`state` 为 `placed`（在资料位置里，`origin` 为 `{repo, branch, path, commit}`）、`local`（只在本机）或 `plain`（读不到资料位置，没有核对出处），后两种 `origin` 为 null；`where` 写明取自哪里或为什么只在本机。`name` 是在资料目录里的路径，规则与确认记录用它称呼这份资料。准备时的资料位置记在工作目录的 `place.json`，`prompt.md` 多一节「资料位置」。
+- **资料位置里的文件**（Git）：整个项目一处，版本就是 git 提交。看板只读资料仓库的 `origin/<分支>`，不切分支、不动工作区、不提交、不推送。
+- **Notion 页面**：跟着这份业务 SOP 走，编写时给出链接，写进它的确认记录，所以两个分支各用各的文档。和文件不同的地方见下面“Notion 页面”一条，其余规则两种一样。
+
+- **取得**（Git）：`sop prepare`、`run prepare` 与 `settle_doubts` 立刻 `git fetch` 一次（两次至少隔 15 秒），`status` 与业务 SOP 页距上一次超过 5 分钟才取；超时 30 秒，不询问凭据。记录在 `<数据目录>/sources-fetch.json`。取不到时按上一次取得的那一版比较，读不到资料位置时不比较，两种都在提示里写明；原因只在本机给出。
+- **`sop prepare` 取哪一版**（Git）：给的文件属于资料仓库（哪个副本、哪个工作树都行，按 origin 认）并在资料目录下时，取资料分支上最新的一版，本机副本旧了、没有这份文件都不影响。不在资料位置里的、改了还没推送的，用本机的内容，算只在本机。输出与 `sources.json` 的每份资料另有 `state`、`origin`、`where`：`state` 为 `placed`（在资料位置里，`origin` 为 `{repo, branch, path, commit}`）、`local`（只在本机）或 `plain`（读不到资料位置，没有核对出处），后两种 `origin` 为 null；`where` 写明取自哪里或为什么只在本机。`name` 是在资料目录里的路径，规则与确认记录用它称呼这份资料。准备时的资料位置记在工作目录的 `place.json`，`prompt.md` 多一节「资料位置」。准备时取的一版只用来核对这份 SOP 在这次工作里的第一次登记；之后再登记，和别的登记过的资料一样按现在的一版核对。
+- **Notion 页面**：
+  - 取哪几页：给出的页面，和它们的 PRD 字段（`notion.prd`，关联、网址、文字里的链接都行）链接的页面。`unread` 列出链接着、却没有读到的（写明原因）和不是 Notion 页面的链接，`linked` 列出这几页正文里还链接着的别的页面，读不读由使用者定。给出的页面一次也没有取到过时返回 `source-invalid`。
+  - 名字写成 `《标题》`；登记之后标题改了仍用登记的名字，重名的加 `-2`。`origin` 为 `{repo: "Notion 页面", branch: "", path: <页面编号>, commit: <版本>, url, at}`，版本是清理后文字的 sha256 前 16 位。确认记录写 `- 资料：《标题》（Notion 页面 <链接>，<时间> 取得，sha256 <版本>）`。
+  - 比的是清理后的文字：表格写成一行一行，`@` 某人、某页写成名字，图片、附件只留说明，颜色与折叠等样式去掉。所以只加粗、换图片不算改。
+  - 取得：`sop prepare` 立刻取；`run prepare`、`sop submit`、`settle_doubts` 与命令行的 `status` 距上一次满 15 秒就取，业务 SOP 页满 5 分钟才取。取到的新一版存进业务记录库的 `notion_pages`，用共享库时同一产品的各台机器共用：没有连接 Notion 的机器，按别的机器最近取到的一版比。上一次取没取到记在 `<数据目录>/notion-fetch.json`。
+  - 取不到（没有共享给这个连接或这个账号打不开、在回收站里、授权或个人令牌失效、连不上）时按最近取到的一版比，写明是哪个时间取得的；一次都没有取到过的写明没有比较。页面有几处没有读到时也写明：引用的话以前读得更全的一版里有、现在找不到，又没有相近的句子时，不说成没了，也不记成“没有核对资料”；新定的规则找不到引用的话时，写明可能在没读到的地方。原因只在本机给出。
+  - 上线后不再比：规则随上线带上线、之后没有再改（§1“上线记录与迭代范围”），它引用的 Notion 文字就不再比；一个页面用到它的规则都是这样时，页面也不再去取。规则一改，下次登记就和最新的一版比。上线过、现在的原文又和这几处之一相同的算没有再改：最近一次上线、本分支最近一次上线、线上分支现在的一版；只和更早的某一次相同，是改过又改回来，照样比。业务 SOP 页写明哪几条从哪次上线起不再比。没有上线记录的项目一直比。资料位置里的文件不受上线影响。
+  - `source diff <页面> <旧版> [<新版>]`：两版清理后文字的差异，提示里“查看差异”给的就是它。`source edit <页面> --old <原文> --new <换成的原文>`：`--old` 要和 Notion 给出的原样一字不差、恰好出现一次，对不上返回 `source-edit-invalid`，`passages` 给出相关几处的原样。写之前的原文存在 `<数据目录>/notion-edits/`；写完重新读一次，输出 `{name, url, saved, checked, version, diff}`；写的时候连接断了也重新读，没有写进去或看不出来时返回 `notion-failed` 并写明。只有这条命令会改 Notion，会话先把要改的那句给使用者看过、同意了才运行。
 - **确认记录**：在资料位置里的写 `- 资料：<名字>（<仓库名> 的 <分支> 分支 <仓内路径>，提交 <提交>，sha256 <摘要>）`，只在本机的写 `- 资料：<名字>（只在本机，sha256 <摘要>）`，没有核对出处的只写名字与摘要（已有同一份资料的出处时留着出处那一行）。不写远端地址与本机路径。没处理完的规则另写成 `- 资料变了，规则还没跟上：R1、R3（<名字>，从提交 <提交> 起）` 与 `- 资料还没写上：R1、R2`；没有核对过的旧规则写成 `- 没有核对资料：R4（没有引用资料里的原文，或引用的找不到）`。
 - **怎样算找到**：一行 `>` 是一处引用，省略的地方写“……”，各段按先后都要在同一份资料里。空格、排版记号、引号样式与全角半角不同不算；数字、标点与大小写不同算；划掉的文字与注释当作没有。资料是 UTF-8 文本就行（Markdown、HTML、代码，不超过 4 MiB），Word 与图片找不了。规则写明了出自哪份资料（写它的名字、仓内路径，或不重名的文件名）而那份里有的，只算那一份；写明了而这次没有给出的，直接读资料位置里现在的一版，找到就记进确认记录。
 - **资料还没写上**：和上次登记比，新定或改过的规则（只改来源那一行、引用别的规则的写法或排版不算）没有引用原文、有一处在资料里找不到（以前写过又改掉的不算，见下一条），或自己的话改了而引用没换。写进确认记录，留到补上为止；登记的输出和各处的提示都写明缺什么：找不到的那一句和资料位置里最接近的一句，或没有跟着换、还引用着的那一句。原文后来写进了资料的，提示再登记一次。`settle_doubts` 写回的规则也这样核对（§14）。没有改到的旧规则，没有引用资料原文、或引用的找不到的，不列进来，写进确认记录的“没有核对资料”，登记的输出也列出编号：以后资料改了，看不出它们受没受影响。其余的规则，引用的原文每次都到资料现在的一版里找，找不到了而确认记录没有写缘由的（合并分支时确认记录没有合全，或改了还没登记），也列在这里。
 - **资料变了**：规则引用的那句话在登记时的一版里有，在现在的一版里改了或没了。只抄了半句的看它所在的整句，后面接了别的字也算改了；表格按格比，带上这一行的名字；只换排版或先后不算。提示写明规则与改动前后两句，没有相近的句子时写明没有了；文件已经不在、原文在别的资料里还有的不算。引用的原文登记时的一版里没有、现在也找不到的，往回看这份资料最近 20 版：以前写过、后来改掉或删掉的也算资料变了，从最后还有它的那个提交比起；合并分支时确认记录没有合全、规则引用了资料以前的说法时会这样。规则和引用没有跟着换就重新登记的，提示仍在，仍从原来那个提交比起。
 - **资料另有改动**：登记过的资料里新增或删去的句子，没有规则引用。新增与删去各最多写出 8 处；代码文件与网页里的脚本、样式只列写给人看的文字（有中日韩文字，或连着三个以上的单词），注释、取值和代码本身不列。新的一句已经有规则引用时，它换掉的那一句不另列。以新的一版登记时，输出里最后列一次，之后不再列出。没有规则引用的文件已经不在时也写在这里，不再是依据的由会话删去确认记录里那一行。`run prepare` 与 brief 不列这一类。
-- **登记过的内容**按确认记录里的确认人与时刻在业务记录库里找。两个分支各自登记过、合并后有两行确认人的，每条规则和它最近改成的那一版比；合并时两边的确认记录都留下，下次登记时合成一份。对不上时（登记早于这项记录，或在别的库里登记）以线上分支那一版为底；都没有时写明这次没有核对哪些规则改了口径，从这次登记起开始比较，引用的原文照样去找。读不到资料位置、或这台机器没有声明时照常登记，改过的规则留到下一次能核对时再核对。登记时的那个提交读不到（资料仓库改写过历史），或资料不是能逐句比较的文本时，提示写明有新的一版、看不出改了哪几句，并列出写明用到它的规则。
-- **去掉提示**：规则和引用跟上之后重新登记。不用改的用 `--source-ok <规则编号>`（可重复）带 `--note <理由>`：资料本来就写着、口径来自别的规则、资料的改动不影响这条规则，或资料找不了文字。确认记录写 `- 资料不用改：R2（<理由>；<登记人>，<时间>）`，资料变了的写 `- 资料变了，规则不用改：R1（…）`；这条规则再改、或引用的原文又变了时作废。两个选项缺一个返回 `invalid-arguments`（退出码 2）；规则编号不在这份 SOP 里，或项目没有声明资料位置，返回 `sop-invalid`。
-- **`sop submit` 输出的 `source_check`**：`{checked, note, traced, changed, behind, others, unquoted, text}`，没有声明时为 null；没能核对时只有 `checked`（false）、`note`（原因）与 `text`。`traced` 是引用的原文都找到了的规则 `[{rule, title, sources: [{name, commit}]}]`，没有取到最新一版时 `text` 只说上次取到的那一版里有；`changed` 是资料变了、还没跟上的 `[{rule, title, name, since, gone, sentences: [{before, after}]}]`；`behind` 是资料还没写上的 `[{rule, title, why, missing: [{quote, closest, source}]}]`；`others` 是登记过的资料换成新的一版时，其中没有规则引用的改动 `[{name, registered, current, added, removed, more}]`；`unquoted` 是没有改到、以后看不出受没受影响的规则编号。规则写的和引用的是不是一个意思，由会话照 `text` 逐条看。
-- **`source_prompts`**：`status --json`、`sop prepare` 与 `run prepare` 都带，没有声明时为 null。`{place: {repo, branch, path, commit, fetched_at, local}, note, reason, changed, others, elsewhere, behind: [{sop, rules: [{rule, why, missing}]}], local_only: [{sop, names}], tracked, text}`：`note` 写没有取到最新一版或没有比较，`reason` 是原因，只在本机给出；`changed` 是 `[{sop, name, path, registered, current, gone, waiting, blind, rules: [{rule, sentences: [{before, after}]}], diff}]`，`waiting` 为 true 是重新登记过、规则还没跟上，`blind` 是看不出改了哪几句的原因；`others` 是资料另有改动 `[{sop, name, path, registered, current, gone, added, removed, more, diff}]`，`more` 是没有写出的处数；`diff` 是查看差异的命令，只在本机给出；`behind` 的 `why` 与 `missing` 同 `source_check`，没有比较时为空；`elsewhere` 是登记时的出处不在现在的资料位置里、没有比较的资料；`tracked` 是记着出处的业务 SOP；`text` 是逐行的提示，缩进的行是上一行的补充，`status` 的文字输出照它写，“只在本机”合成一行。`status` 与 `sop prepare` 列出全部业务 SOP；`run prepare` 与 brief 只留本轮场景的 `refs` 指到的那几份业务 SOP，每份的规则都列，不列资料另有改动和只在本机的，没有可说的为 null。brief 里的要转述进报告，不写原因与查看差异的命令。
-- 看不出来的：规则写的和引用的不是一个意思，或资料别处写着相反的结论；规则改了却没有重新登记；规则被删掉而资料里还写着。声明之前登记的业务 SOP 没有出处，不提示，下次以资料位置里的资料登记时补上。
+- **登记过的内容**按确认记录里的确认人与时刻在业务记录库里找。两个分支各自登记过、合并后有两行确认人的，每条规则和它最近改成的那一版比；合并时两边的确认记录都留下，下次登记时合成一份。对不上时（登记早于这项记录，或在别的库里登记）以线上分支那一版为底；都没有时写明这次没有核对哪些规则改了口径，从这次登记起开始比较，引用的原文照样去找。读不到资料位置、或这台机器没有声明时照常登记，改过的规则留到下一次能核对时再核对，登记过的资料也留着原来那一版。登记时的那个提交读不到（资料仓库改写过历史），或资料不是能逐句比较的文本时，提示写明有新的一版、看不出改了哪几句，并列出写明用到它的规则，这些规则不再另列成资料还没写上。
+- **去掉提示**：规则和引用跟上之后重新登记。不用改的用 `--source-ok <规则编号>`（可重复）带 `--note <理由>`：资料本来就写着、口径来自别的规则、资料的改动不影响这条规则，或资料找不了文字。确认记录写 `- 资料不用改：R2（<理由>；<登记人>，<时间>）`，资料变了的写 `- 资料变了，规则不用改：R1（…）`；这条规则再改、或引用的原文又变了时作废。两个选项缺一个返回 `invalid-arguments`（退出码 2）；规则编号不在这份 SOP 里，或项目没有声明资料位置、这份 SOP 也没有用到 Notion 页面，返回 `sop-invalid`。
+- **`sop submit` 输出的 `source_check`**：`{checked, note, traced, spread, changed, behind, others, unquoted, text}`，没有声明资料位置、也没有用到 Notion 页面时为 null；没能核对时只有 `checked`（false）、`note`（原因）与 `text`。`traced` 是引用的原文都找到了的规则 `[{rule, title, sources: [{name, commit, where, latest}]}]`，`latest` 为 false 是没有取到最新一版，`text` 只说上次取到的那一版里有；`spread` 是引用的话在那份资料里不止一处的 `[{rule, quote, name, count}]`（几处一字不差也算），只改了其中一处时看不出来，要把前后的字多抄一点；`changed` 是资料变了、还没跟上的 `[{rule, title, name, since, since_said, gone, sentences: [{before, after}]}]`；`behind` 是资料还没写上的 `[{rule, title, why, missing: [{quote, closest, source}]}]`；`others` 是登记过的资料换成新的一版时，其中没有规则引用的改动 `[{name, registered, current, registered_said, current_said, added, removed, more}]`；`…_said` 是这一版给人看的写法（`提交 <提交>` 或 `<时间> 取得的一版`）；`unquoted` 是没有改到、以后看不出受没受影响的规则编号。规则写的和引用的是不是一个意思，由会话照 `text` 逐条看。
+- **`source_prompts`**：`status --json`、`sop prepare` 与 `run prepare` 都带；没有声明资料位置、没有连接 Notion，也没有业务 SOP 用到 Notion 页面时为 null。`{place: {repo, branch, path, commit, fetched_at, local}, notion: {way, connected, expired, workspace, by, waiting, error}, note, reason, unread: [{sop, name, note, reason}], shipped: [{sop, rules, release}], changed, others, elsewhere, behind: [{sop, rules: [{rule, why, missing}]}], local_only: [{sop, names}], tracked, text}`：`place` 与 `notion` 没有声明时为 null；`note` 写资料位置没有取到最新一版或没有比较，`reason` 是原因，只在本机给出；`unread` 是没有取到、没有读全的 Notion 页面，`shipped` 是随上线不再和 Notion 比的规则，按从哪次上线起分开列；`changed` 是 `[{sop, name, path, registered, current, registered_said, current_said, gone, waiting, blind, rules: [{rule, sentences: [{before, after}]}], diff}]`，`waiting` 为 true 是重新登记过、规则还没跟上，`blind` 是看不出改了哪几句的原因；`others` 是资料另有改动 `[{sop, name, path, registered, current, registered_said, current_said, gone, added, removed, more, diff}]`，`more` 是没有写出的处数；`diff` 是查看差异的命令，只在本机给出；`behind` 的 `why` 与 `missing` 同 `source_check`，没有比较时为空；`elsewhere` 是登记时的出处不在现在的资料位置里、没有比较的资料；`tracked` 是记着出处的业务 SOP；`text` 是逐行的提示，缩进的行是上一行的补充，`status` 的文字输出照它写，“只在本机”合成一行。`status` 与 `sop prepare` 列出全部业务 SOP；`run prepare` 与 brief 只留本轮场景的 `refs` 指到的那几份业务 SOP，每份的规则都列，不列资料另有改动和只在本机的，没有可说的为 null。brief 里的要转述进报告，不写原因与查看差异的命令。
+- 看不出来的：规则写的和引用的不是一个意思，或资料别处写着相反的结论；规则改了却没有重新登记；规则被删掉而资料里还写着。引用的话在 Notion 页面里同一行还有一处一样的。声明之前登记的业务 SOP 没有出处，不提示，下次以资料位置里的资料登记时补上。
 
 ### 草稿
 
@@ -902,6 +915,9 @@ fixtures:
 | `launch-no-work` | 启动的会话退出但没有产生运行或沉淀；附启动日志末尾 |
 | `scenario-file-invalid` | 场景文件不合格（带行号） |
 | `cases-invalid` / `sop-invalid` / `upload-invalid` / `upload-too-large` | 上传或提交内容不合格 |
+| `source-invalid` / `source-not-found` | 给出的资料读不了，或不是 Notion 页面的链接 / 这个 Notion 页面或这一版没有取到过 |
+| `source-edit-invalid` | `source edit --old` 在页面里找不到，或不止一处；照 `passages` 里的原样重抄 |
+| `notion-failed` | `source edit` 没有读到或写进 Notion，problems 写明原因与怎么办 |
 | `nothing-to-merge` / `inbox-invalid` / `inbox-state-invalid` | 合并范围不对 |
 | `work-not-found` / `work-state-invalid` | 没有进行中的 merge/author 工作；`distill submit\|abandon` 时当前检出没有进行中的沉淀，或 `--work` 不是当前检出进行中的沉淀 |
 | `draft-not-found` / `draft-not-approved` / `draft-annotations-open` / `draft-format` | 草稿确认条件不满足：不是草稿 / 有场景未在当前内容上同意 / 有未处理的批注（同意单条场景时也用它拒绝） / 文件头格式不符 |
@@ -943,6 +959,7 @@ fixtures:
 | `dispositions` | 主键 `(product, scenario, branch)`（格式 12 起不含文件名），`product` 引用 `products.id`。各列均为非空文字；其余字段为 `kind`（仅 human/shelved）、`reason`、`by`、`at`（带时区的 ISO 8601 时间）。替换更新同一行，撤销删除该行 |
 | `releases`、`release_scenes`、`release_rules` | 上线记录（格式 12）。`releases`：自增编号、`product`、统一序号 `seq`、`name`（产品内唯一）、`branch`、`note`、`human_accepted`、登记的 `machine` 与 `checkout`、`by`、`at`。`release_scenes`：主键 `(release, scenario)`，`fingerprint`、`file`、`node`、`title`、`content`（JSON：标题、四要素与其余内容字段）、`state`（上线时的状态）、`result`（状态所取的那条记录，可空）、`disposition`（上线分支上的处置，JSON，可空）。`release_rules`：主键 `(release, sop, rule)`，`title`、`digest`（原文的 sha256）、`text`（原文） |
 | `doubts` | 口径存疑（格式 13）：自增编号、`product`、`rule`（规则引用，可空）、`title`、`text`、`digest`（提出时线上原文的摘要，可空）、`raised_by`、`raised_via`（board/mcp/cli）、`machine`、`raised_at`、`decision`、`decided_by`、`decided_at`、`earlier`（被改写掉的各版决定，JSON `[{decision, by, at}]`，没有时为空）、`closed_by`、`closed_at`、`closed_note`；见 §1“线上口径与口径存疑” |
+| `notion_pages` | 业务 SOP 用到的 Notion 页面取到过的各版（格式 14）：自增编号、`product`、`page`（页面编号）、`version`、`title`、`text`（清理后的文字）、`missing`（没有读到的有几处）、`edited_at`（Notion 写的最后编辑时间）、`fetched_at`（第一次取到这一版）、`seen_at`（最近一次取到时还是这一版）；改走又改回来的另存一行。见 §9“业务 SOP” |
 | `inflight` | 各检出进行中的改动（格式 12）：主键 `(product, machine, checkout, kind, target)`，`kind` 取 rule/scenario，`target` 为规则引用或场景编号，另有 `branch`、`digest`（场景指纹或规则原文摘要）、`base`（线上分支上那一版的摘要，线上没有为空）、`title`、`content`、`refs`（JSON 数组）、`file`、`by`、`at`；见 §1“别处在改” |
 
 `work.result.adjudications` 按场景键索引，只存已经登记的裁决。每项含 §5 的 `adjudication`、`source`（`probe|verdict|submit`）、登记时分配的 `seq`、原始行的 `row_sha256`（解析 JSON 后按键排序、紧凑 UTF-8 序列化取摘要，探测为 null）与 `independence`；未执行记录另带 `by`。开始时刻、耗时、进行中的场景、暂记裁决和活动时刻只留本机目录。登记时串行读取运行和卡住计数，避免丢更新。绑定或切换业务记录库的现有配置锁须覆盖仍为 prepared 的运行。
@@ -1031,6 +1048,8 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 
 格式 12 → 13 创建空的 `doubts` 表，再将 `meta.format` 更新为 13；没有别的改动，没有升级前提。
 
+格式 13 → 14 创建空的 `notion_pages` 表，再将 `meta.format` 更新为 14；没有别的改动，没有升级前提。
+
 格式 11 → 12 的升级前提：一个产品里场景编号不重复（重复的两份文件升级后都不合格，先在产品仓库里改掉其中一个编号）；每台机器上按旧场景键准备、没提交也没放弃的运行与沉淀先放弃（`work-in-progress`），已登记的结论保留。
 
 **本机步骤**（每次运行升级命令都执行，幂等；业务库已是当前格式时也执行，所以共用一个共享库的每台机器装上新版后各运行一次）：整理这台机器上本项目的本机状态。
@@ -1063,7 +1082,7 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 
 | 行（`#` 后的名字） | 配置 | 在页面上 |
 | --- | --- | --- |
-| 产品资料 `sources`、线上分支 `online`、业务规则和场景 `scenes` | `sources`、`scenarios.online_branch`、`scenarios.repo` 与 `path` | 改。分支与目录从本机仓库里挑，也可以自己填；产品资料写明读到了什么 |
+| 产品资料 `sources`、线上分支 `online`、业务规则和场景 `scenes` | `sources` 与 `notion`、`scenarios.online_branch`、`scenarios.repo` 与 `path` | 改。分支与目录从本机仓库里挑，也可以自己填；产品资料写明读到了什么。产品资料另有“写在 Notion 里的”一块：选用个人令牌还是登录，填令牌并检查，或填连接的 ID 与密钥、在浏览器里登录；断开 |
 | 代码仓库 `repos` | `repos`、`identities`、`snapshot_exclude` | 加、移除、按现在的 origin 重新登记、改快照排除 |
 | 验收环境 `environments` | `environments` | `本机` 的启停声明只看；别的环境可加、改、删 |
 | 谁来执行 `runner` | `agents.run`、`agents.distill` | 改。没有单独写的沿用 `agents.default`。`agents` 的其他字段原样保留，直接改 config.yaml |
@@ -1075,7 +1094,7 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 
 页首写明配置有没有问题：有问题时逐条列出，能在页面改的给“去改”，都给一句可以复制给会话的话；没有问题而产品资料、线上分支还空着时提示可以填。仓库、业务规则和场景、共享记录库被占用时，点开写明被什么占着。
 
-全部路径仅允许实际回环连接，内网返回 403 `local-only`。写入使用 JSON，沿用同源校验（403 `cross-origin`）。不返回密码及凭据取值。
+全部路径仅允许实际回环连接，内网返回 403 `local-only`。写入使用 JSON，沿用同源校验（403 `cross-origin`）。不返回密码、密钥、令牌及凭据取值。
 每节 content 使用 config.yaml 原字段名：repositories 为 repos、scenarios、sources、snapshot_exclude（identities 由服务登记）；verification 为 entries；environment 为 environments、可选 scenario_timeout；fixtures 为 fixtures（含数据配方与测试数据现状命令 `state`；现状命令的入口与场景文件清空即不限）；agents 为 agents。verification 的 entries 对象原样含 probe 与 probe_timeout，字段问题沿用 entries 路径。保存只改请求里的这一节，其他节原样保留。本机环境在运行时，只有改动 `本机` 的声明才被占用挡住（`settings-locked`）；改别的环境的地址、凭据来源或业务说明、增删别的环境照常保存，已准备的运行仍用准备时的绑定（§2）。repositories 在有已准备未提交的工作、运行中的启动或环境时不能改仓库、场景目录与快照排除（`settings-locked`）；只改线上分支（`scenarios.online_branch`）或资料位置（`sources`）的保存不受这些占用限制，它们只决定线上口径读哪个分支、业务 SOP 的资料和哪里比。资料仓库的副本用不了时，这一节列出 `sources.repo` 的问题，也不能这样保存；资料的分支或线上分支读不到时照样保存，在 `sources.branch`、`scenarios.online_branch` 写明原因（换了资料位置或线上分支，保存时马上取一次）；资料的分支里没有所填目录写在 `sources.path`。所有检出都没有场景目录时写在 `scenarios.path`，带 `confirm: true`：新产品还没写第一份业务 SOP 时本来如此，页面写成“要确认”，不算要改。省略字段表示删除该字段。
 
 | 方法与路径 | 请求 | 成功响应 |
@@ -1086,16 +1105,20 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 | POST `/api/settings/sections/{section}` | digest、content（上述五节之一） | 与读取相同的新状态 |
 | POST `/api/settings/repositories/reregister` | digest、alias | 按当前 origin 登记身份，返回新状态 |
 | POST `/api/settings/local` | operator、machine（均为非空单行文字，最长 64 字） | 新状态 |
+| POST `/api/settings/notion` | digest、way（`token` 或 `oauth`）、connection（可选 prd；登录另有 client_id、可选 redirect_uri）、可选 secret（个人令牌或连接的密钥）、可选 login | 存下来，返回新状态、login 与 unfinished。个人令牌先拿去问 Notion 是谁的，Notion 不认时返回 422、不存。way 为 oauth 且请求的 login 为真时，login 是要在浏览器里打开的登录地址。unfinished 是已经存下、但没能检查令牌或没能开始登录的原因（如连不上 Notion、回调端口被占着）。没有时两个都为 null。secret 省略时保留原来的；换一种时，原来那种的内容和授权去掉 |
+| GET `/api/settings/notion` | 无 | ok、way、connected、expired、workspace、by、waiting、error；页面等人登录时每隔一两秒看一次。个人令牌存下时没能检查的，connected 为 true、workspace 为 null |
+| POST `/api/settings/notion/disconnect` | digest | 新状态，去掉连接，还没完成的登录作废；登录得到的令牌还有别的项目在用时留着。个人令牌在 Notion 那边仍然有效，要由使用者去删 |
 | POST `/api/settings/shared/test` | connection、可选 password、clear_password | ok、version（空库 null）、expected_version、empty、products、local_results、unregistered_aliases、notes |
 | POST `/api/settings/shared/connect` | digest、connection、可选 password、clear_password、action（join/new/keep）、product_id（join 必填）、name（new 可选） | 新状态 |
 | POST `/api/settings/shared/disconnect` | digest | 新状态，回到本机业务库 |
 
 connection 为 host、port、dbname、user 对象。password 省略表示保留当前保存的密码；页面的新密码框留空时省略 password，填入内容时使用新值。显式传空字符串返回 422 settings-invalid，field 为 password。只有 clear_password 为 true 时清除已保存密码、改用密码文件（同时提供非空 password 则使用新值）。两者都没有保存值时由 libpq 使用密码文件。测试连接只读，不保存。
+登录 Notion 时看板在 redirect_uri 的端口上临时监听本机回环地址，等浏览器带着授权回来，10 分钟没有等到就停；state 对不上的请求不理会。端口被占着时写明。同一个连接在这台机器上只要登录一次，令牌到期时自动续；续不上时状态的 expired 为 true，要重新登录。个人令牌不能续，Notion 不再认它时 expired 为 true，要换一个。
 repositories.content.repos 可为别名到路径的对象，也可为 `{path, alias?}` 列表；缺省别名按 init 规则生成。服务读取 origin，已登记仓库不能改名。重新登记身份也受仓库占用限制。
 
-sections 每节含 content、problems（field、problem）、occupants（占用者列表）。local 的 content 含 operator、operator_source、machine、ego（`cli`、`version`，没有 ego-browser 命令时为 null）、local_address、lan_addresses、data、machine_name_sync_pending（业务库中的机器名尚未同步）。shared 的 content 只含无密码连接，另含 password_saved 和 product。
+sections 每节含 content、problems（field、problem）、occupants（占用者列表）。local 的 content 含 operator、operator_source、machine、ego（`cli`、`version`，没有 ego-browser 命令时为 null）、local_address、lan_addresses、data、machine_name_sync_pending（业务库中的机器名尚未同步）。shared 的 content 只含无密码连接，另含 password_saved 和 product。notion 的 content 不含密钥与个人令牌，另含 secret_saved、defaults（redirect_uri 与 prd 的缺省值）和登录情况（同 GET `/api/settings/notion`）。
 references 为入口名到 `{count, scenarios}` 的对象（列前五条场景，遍历本机所有检出、按场景键去重）。credentials 每条为 `{name, present, source}`，同名变量按声明来源分别列出，仅表示启动看板的环境里是否有非空值。source 含 kind、field；入口声明的 kind 为 entry，另含 entry；身份声明的 kind 为 identity，另含 entry、identity（account_env）；前置数据声明的 kind 为 fixtures，另含 recipes（使用这组凭据的配方名称列表，凭据统一声明在 fixtures.credential_env）。不返回取值。
-other_problems 为无法归入七节的 `{field, problem}` 列表，包括顶层格式外字段和只有产品绑定却没有连接的问题。notices 列出 config.yaml.prev 与残留临时文件的说明及人工修法；上一份副本本身是正常产物，不计为配置不合格。
+other_problems 为无法归入八节的 `{field, problem}` 列表，包括顶层格式外字段和只有产品绑定却没有连接的问题。notices 列出 config.yaml.prev 与残留临时文件的说明及人工修法；上一份副本本身是正常产物，不计为配置不合格。
 occupants 含 kind、branch（占用者所在检出的分支，按显示写法；不在分支上或检出已移除为“（无分支）”，设置页不写检出名）；kind 为 environment、work、launch、browser。工作与启动另含 id、work_kind；环境含 state；浏览器含 identity，只在身份被运行或真人持有时出现（任务空间在运行之间一直保留，不算占用），仅禁止删除这个身份。prepared 的运行、沉淀、合并、编写与草稿，以及运行中的启动，均占用仓库与共享库。
 products 的字段与 CLI init 的清单相同：id、name、created_by、created_at、scenarios_with_results、latest_write、local_overlap、hint。设置接口的 created_at、latest_write 使用与看板其他页面相同的本机时间格式 YYYY-MM-DD HH:mm:ss ±HH:mm（latest_write 没有记录时为 null），CLI init 的原始时间格式不变。页面将 ID 等于已绑定产品 ID 的条目标为“现在用的”，不提供加入按钮；其他产品仍可加入以切换产品。
 
@@ -1118,7 +1141,7 @@ config.yaml 解析失败时，设置读取与保存返回 settings-invalid，保
 
 保存、接入、换产品、断开不提供崩溃恢复或跨文件、跨库原子性。status/check 指出有连接却未绑定、有绑定却没有连接、目标库无绑定产品等情况并给出设置接口、init --join/--new 或直接编辑配置的修法；不自动恢复副本或清理临时文件。普通步骤异常仍恢复原文件。命令行 init 只在数据库提交成功后写产品绑定。
 
-本机响应与命令输出不包含 password 配置项，不对全文做密码取值替换。只有当前保存在 config.yaml 的密码参与内网文本、报告、文本证据及会话材料的遮蔽；测试连接与未保存的接入候选值不登记，替换或清除后移除旧值。静态资源、verbatim 对等响应、Range 片段及图片、视频等二进制内容保持原字节。密码须为非空文字，不设长度或单行限制，不裁剪空白。
+本机响应与命令输出不包含 password 与 Notion 的 client_secret、token 配置项，也不包含登录得到的令牌，不对全文做密码取值替换。只有当前保存在 config.yaml 的密码与密钥、notion-oauth.json 里的令牌参与内网文本、报告、文本证据及会话材料的遮蔽；测试连接与未保存的接入候选值不登记，密码与密钥替换或清除后移除旧值；登录 Notion 得到的令牌会自己换新，换下来的在看板重启之前仍然遮蔽。静态资源、verbatim 对等响应、Range 片段及图片、视频等二进制内容保持原字节。密码须为非空文字，不设长度或单行限制，不裁剪空白。
 
 ## 14. MCP 入口
 

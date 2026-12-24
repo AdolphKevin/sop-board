@@ -116,6 +116,7 @@ small.field-problems { display: block; } .settings-now b { font-weight: 600; col
 .field-problems, .settings-page small.field-problems, .settings-drawer small.field-problems { color: var(--fail); font-size: 13px; overflow-wrap: anywhere; }
 .field-problems:empty { display: none; }
 button.link.danger { color: var(--fail); }
+.settings-sources { display: grid; gap: 18px; }
 .settings-found { font-size: 13px; color: var(--muted); padding: 9px 12px; border-radius: var(--radius-sm); background: var(--sunken); overflow-wrap: anywhere; }
 .settings-found p { margin: 2px 0 0; }
 .settings-found.good { background: var(--pass-bg); } .settings-found.good b { color: var(--pass); font-weight: 600; }
@@ -145,7 +146,7 @@ button.link.danger { color: var(--fail); }
 .settings-chips button.active { background: var(--text); border-color: var(--text); color: #fff; }
 .settings-add { display: flex; gap: 8px; align-items: start; } .settings-add > :not(button) { flex: 1; min-width: 0; } .settings-add button { flex: none; }
 .settings-block { display: grid; gap: 10px; } .settings-block + .settings-block { padding-top: 18px; border-top: 1px solid var(--line); }
-.settings-block p { margin: 0; }
+.settings-block p { margin: 0; } .settings-form .segmented + p { margin-top: 8px; font-size: 13px; }
 .settings-products h3 { font-size: 14px; margin-bottom: 8px; } .settings-products > div { display: grid; gap: 10px; } .settings-products p { margin: 0; }
 .settings-drawer { width: min(760px, 94vw); max-width: none; height: 100vh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; background: var(--panel); color: var(--text); box-shadow: -12px 0 32px rgba(16, 24, 40, .14); }
 .settings-drawer::backdrop { background: rgba(16, 24, 40, .28); }

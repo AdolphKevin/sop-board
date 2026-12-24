@@ -827,7 +827,7 @@ def sop_api(app, request):
                 part.update(source_note='；'.join(dict.fromkeys(about[rule[1]])))
         # 只写了哪几份只在本机的，没有要处理的，左树不标。
         documents.append(dict(name=path.name, sections=parts, source_prompts=mine['text'] if mine else [], source_alert=bool(
-            mine and any(mine[field] for field in ('changed', 'behind', 'others', 'elsewhere', 'note')))))
+            mine and any(mine[field] for field in ('changed', 'behind', 'others', 'elsewhere', 'note', 'unread')))))
     return json_response(dict(ok=True, checkout=context.checkout.name,
                               checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()], documents=documents))
 

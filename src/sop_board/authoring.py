@@ -264,32 +264,46 @@ def merge_submit(context, work_id=None):
 # ---- 业务 SOP ----
 
 def sop_prepare(context, values):
-    """准备一次 SOP 编写：values 是资料文件。声明了资料位置时，资料取资料分支上最新的一版（见 sources）。"""
-    found, place = sources.collect(context.project, values)
+    """准备一次 SOP 编写：values 是资料文件与 Notion 页面的链接。声明了资料位置时，里面的文件取资料分支上最新的一版（见 sources）。"""
+    found, place, left, further = sources.collect(context, values)
     work_id, directory, operator = create_work(context, 'author', scope=[item['name'] for item in found])
     listing = []
     for index, item in enumerate(found, 1):
-        target = directory / 'sources' / str(index) / sources.basename(item['name'])
+        target = directory / 'sources' / str(index) / (sources.basename(item['name']) + ('.md' if sources.on_notion(item) else ''))
         target.parent.mkdir(parents=True)
         target.write_bytes(item.pop('raw'))
         listing.append(dict(item, path=str(target)) if place else dict(name=item['name'], path=str(target), sha256=item['sha256']))
     (directory / 'sources.json').write_text(dumps(listing), encoding='utf-8')
-    if place:
-        (directory / 'place.json').write_text(dumps(place.mark()), encoding='utf-8')
+    if place and place.git:
+        (directory / 'place.json').write_text(dumps(place.git.mark()), encoding='utf-8')
     from . import doubts, inflight
     (directory / 'inflight.json').write_text(dumps(inflight.material(context)), encoding='utf-8')
     # 还没写回的口径存疑：已决定的按决定改 SOP，待决定的先问使用者。
     (directory / 'doubts.json').write_text(dumps(doubts.material(context)), encoding='utf-8')
-    # 「资料位置」一节只在项目声明了它时带上。
     prompts = files('sop_board').joinpath('prompts')
-    section = place and Template(prompts.joinpath('author-sop-sources.md').read_text(encoding='utf-8')).substitute(
-        label=place.label, clone=place.repo, branch=place.branch)
+    section = sources_section(context.project, prompts, place and place.git)
     prompt = Template(prompts.joinpath('author-sop.md').read_text(encoding='utf-8')).substitute(
         work=work_id, directory=directory, target=context.checkout.scenarios_dir(context.project), headings='、'.join(SOP_HEADINGS),
         place=f'\n{section}' if section else '')
     (directory / 'prompt.md').write_text(prompt, encoding='utf-8')
     return dict(ok=True, work=work_id, directory=str(directory), prompt=str(directory / 'prompt.md'), sources=listing,
-                source_prompts=sources.prompts(context, place=place))
+                unread=left, linked=further, source_prompts=sources.prompts(context, place=place, force=True))
+
+
+def sources_section(project, prompts, git):
+    """prompt.md 的「资料位置」一节：声明了资料位置（Git）或连接了 Notion 时才有，只写用得上的那几种。"""
+    parts = []
+    if git:
+        parts.append(('author-sop-sources-git.md', dict(label=git.label, clone=git.repo, branch=git.branch)))
+    if project.notion:
+        parts.append(('author-sop-sources-notion.md', dict(prd=project.notion['prd'])))
+    if not parts:
+        return None
+    where, writing = zip(*(Template(prompts.joinpath(name).read_text(encoding='utf-8')).substitute(values).split('\n\n===\n\n')
+                           for name, values in parts))
+    both = '两边都写了的，两边的原文各引用一行：哪一边单独改了都指得出来。' if len(parts) > 1 else ''
+    return Template(prompts.joinpath('author-sop-sources.md').read_text(encoding='utf-8')).substitute(
+        places='\n'.join(where), writing='\n'.join(part.rstrip('\n') for part in writing), both=both)
 
 
 def sop_check(text, name, directory):
@@ -343,7 +357,7 @@ def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), not
     before = [one for item in earlier if item['file'] == path.name for one in item.get('registered', ())]
     confirmed_at = now()
     record, registered, check = sources.register(context, path.name, text, record, Path(work['dir']), by=by, at=confirmed_at,
-                                                 source_ok=source_ok, note=note)
+                                                 again=bool(before), source_ok=source_ok, note=note)
     from . import works
     from .checkouts import branch_of
     submitted.append(dict(file=path.name, confirmed_by=by, confirmed_at=confirmed_at, registered=[*before, registered]))
@@ -366,7 +380,7 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
     新增的编号接着往后排、放在「业务规则」一节末尾。文件取本机检出场景目录里的这份 SOP（几个检出都有时用 branch 指定）。
     校验与 sop submit 相同，存疑没有人的决定、挂在别的 SOP 上或改完不合格时，文件不动、存疑不关。
     合格时在文末的确认记录里加一行：确认人是做决定的人，写明按哪几条存疑的决定、由谁写回，原来的确认行与资料保留在后面。
-    声明了资料位置时一并核对改过的规则引用的资料原文（见 sources.written_back）。"""
+    一并核对改过的规则引用的资料原文（见 sources.written_back）。"""
     from . import checkouts, doubts, sop_rules
     by = signer_name(by)
     ids = list(dict.fromkeys(doubt_ids or []))
@@ -394,7 +408,6 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
     checkout = found[0]
     directory = checkout.scenarios_dir(context.project)
     path = directory / name
-    place = sources.Place(context.project, force=True) if context.project.sources else None
     head, record = sources.split(path.read_text(encoding='utf-8'))
     shape = sop_rules.layout(head)
     if shape is None:
@@ -465,7 +478,7 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
     numbers_text = '、'.join(f'#{number}' for number in ids)
     stamp = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')
     record = record or sources.Record()
-    lacking = sources.written_back(target, name, head, text, record, place)
+    place, lacking = sources.written_back(target, name, head, text, record)
     record.signers.insert(0, f"- 确认人：{'、'.join(deciders)}（口径存疑 {numbers_text} 的决定，{by} 经 MCP 写回，{stamp}）")
     staged = path.with_name(path.name + '.writing')
     staged.write_text(text.rstrip() + '\n\n' + record.render(), encoding='utf-8')
@@ -479,7 +492,7 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
         pass
     return dict(ok=True, file=name, checkout=checkout.name, branch=branches[checkout.name], rules=written,
                 settled=closed['closed'], unchanged=closed['unchanged'],
-                sources_behind=record.behind if place else [], sources_lacking=lacking, sources_note=place.note(local=False) if place else None)
+                sources_behind=record.behind if place else [], sources_lacking=lacking, sources_note=place.note() if place else None)
 
 
 def sop_files(context):

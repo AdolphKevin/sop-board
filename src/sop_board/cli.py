@@ -74,7 +74,7 @@ def common(parser):
     parser.add_argument('--data', help='项目数据目录所在的根目录（缺省 ~/.sop-board）')
     parser.add_argument('--checkout', '-c', help='检出名称（缺省按当前目录识别，main 为登记路径）')
     if not any(action.dest == 'json' for action in parser._actions):
-        parser.add_argument('--json', action='store_true', help='输出 JSON（除 status 外的命令总是输出 JSON）')
+        parser.add_argument('--json', action='store_true', help='输出 JSON（除 status 与 source diff 外的命令总是输出 JSON）')
     return parser
 
 
@@ -289,7 +289,7 @@ def cmd_status(args):
                                  for k, v in sorted(derived['items'].items()) if v['guard']},
                       guard_index=derived['guard_index'],
                       invalid_files={name: info['problems'] for name, info in found['files'].items() if info['problems']},
-                      source_prompts=sources.prompts(context))
+                      source_prompts=sources.prompts(context, fresh=True))
         from . import ledger
         with context.store.records() as db:
             from . import notes as product_notes
@@ -1088,6 +1088,21 @@ def cmd_sop(args):
     return 0
 
 
+def cmd_source(args):
+    from . import notion_pages
+    context = load(args)
+    if args.action == 'diff':
+        found = notion_pages.show_difference(context, args.page, args.old, args.new)
+        if args.json:
+            emit(found)
+        else:
+            print(f"{found['name']}（{found['url']}）：{found['before']} → {found['after']}")
+            print('\n'.join(found['diff']) or '两版写的一样')
+    else:
+        emit(notion_pages.edit(context, args.page, args.old, args.new))
+    return 0
+
+
 def cmd_draft(args):
     from . import authoring
     if args.scenarios and args.action != 'approve':
@@ -1490,7 +1505,7 @@ def parser():
 
     p = common(sub.add_parser('sop'))
     p.add_argument('action', choices=('prepare', 'submit'))
-    p.add_argument('--source', action='append', help='prepare：资料文件（可重复）')
+    p.add_argument('--source', action='append', help='prepare：资料文件，或 Notion 页面的链接（可重复）；给需求页就行，它的 PRD 字段链接的方案一起读')
     p.add_argument('--file', help='submit：场景目录下的 SOP Markdown')
     p.add_argument('--work', type=int)
     p.add_argument('--as', dest='as_name', metavar='姓名', help='别人确认时写他的姓名')
@@ -1500,6 +1515,16 @@ def parser():
                    help='submit：这条规则和资料对不上但不用改（资料本来就写着、口径来自别的规则，或资料改了而规则不受影响）；要带 --note（可重复）')
     p.add_argument('--note', help='submit：不用改的理由，写进确认记录')
     p.set_defaults(handler=cmd_sop)
+
+    source = actions('source', cmd_source)
+    p = action(source, 'diff', '一个 Notion 页面取到过的两版之间改了什么（提示里的“查看差异”就是这条命令）')
+    p.add_argument('page', help='页面的链接或编号')
+    p.add_argument('old', help='原来那一版的编号')
+    p.add_argument('new', nargs='?', default=None, help='新的一版的编号；缺省是最近取到的一版')
+    p = action(source, 'edit', '把 Notion 页面里的一段原文换成使用者同意的那一段，别的不动；先给使用者看过原文、得到同意再用')
+    p.add_argument('page', help='页面的链接或编号')
+    p.add_argument('--old', required=True, help='要换掉的原文：照 Notion 给出的原样，在这一页里恰好出现一次')
+    p.add_argument('--new', required=True, help='换成的原文，就是使用者同意的那一段')
 
     rule = actions('rule', cmd_rule)
 

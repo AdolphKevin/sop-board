@@ -10,7 +10,7 @@ import tempfile
 
 import yaml
 
-from . import config, gitops, online, products, peers, scenarios, browsers, sources
+from . import config, gitops, notion, online, products, peers, scenarios, browsers, sources
 from .entries import identities
 from .errors import APIError, reject
 from .redaction import names, ENV_NAME
@@ -21,7 +21,7 @@ from .time_format import local_time
 SECTIONS = {
     'repositories': ('repos', 'identities', 'scenarios', 'sources', 'snapshot_exclude'),
     'verification': ('entries',), 'environment': ('environments', 'scenario_timeout'),
-    'fixtures': ('fixtures',), 'agents': ('agents',),
+    'fixtures': ('fixtures',), 'agents': ('agents',), 'notion': ('notion',),
     'shared': ('shared_database',), 'local': (),
 }
 
@@ -166,6 +166,10 @@ def read(app):
     else:
         saved = False
     sections['shared'].update(password_saved=saved, product=app.project.binding())
+    connection = sections['notion']['content'].get('notion', {})
+    hidden = [connection.pop(name, None) for name in ('client_secret', 'token')] if isinstance(connection, dict) else []
+    sections['notion'].update(secret_saved=any(item is not None for item in hidden),
+                              **notion.standing(app.project), defaults=dict(redirect_uri=notion.REDIRECT, prd=notion.PRD))
     sections['local']['content'] = dict(operator=config.operator(),
         operator_source='operator' if config.operator_path().is_file() else 'git config user.name',
         machine=app.store.machine['name'], ego=browsers.ego_info(),
@@ -215,7 +219,7 @@ def write(app, old, candidate, marker=None):
         raise
     with project._publish:
         project.__dict__.update(values)
-        project.update_saved_password()
+        project.update_saved_secrets()
     app.config_stamp = project.config_path.stat().st_mtime_ns
 
 
@@ -434,6 +438,79 @@ def reregister(app, request):
         validate(app, before, candidate, 'repositories')
         write(app, raw, candidate)
         return json_response(read(app))
+
+
+@route('POST', '/api/settings/notion', 'local')
+def save_notion(app, request):
+    """存下怎么连 Notion，两种选一种，换一种时原来那种的内容去掉。密钥与令牌用 secret 给，省略时保留原来的。
+    way 为 token：secret 是使用者的个人令牌，存之前先问 Notion 是谁的，Notion 不认就不存。
+    way 为 oauth：secret 是连接的密钥；login 为真时接着开始登录，回答里的 login 是要在浏览器里打开的地址。
+    已经存下、但没能连上 Notion 或没能开始登录时，unfinished 写原因。"""
+    way, wanted, secret = request.json_field('way'), request.json_field('connection'), request.json_field('secret')
+    name = {'token': 'token', 'oauth': 'client_secret'}.get(way) if isinstance(way, str) else None
+    if not name or not isinstance(wanted, dict) or wanted.keys() & {'token', 'client_secret'}:
+        reject(422, 'settings-invalid', 'notion', 'way 须为 token 或 oauth，connection 须为对象；令牌与密钥用单独的 secret 字段')
+    owner = address = failed = None
+    if way == 'token':
+        secret = secret or (app.project.notion or {}).get('token')
+        if not isinstance(secret, str) or not secret:
+            reject(422, 'settings-invalid', 'notion.token', '填你在 Notion 里建的个人令牌')
+        try:
+            owner = notion.whose(secret)        # 不占着锁等网络
+        except notion.NotionError as error:
+            if not error.passing:
+                reject(422, 'settings-invalid', 'notion.token', 'Notion 不认这个令牌：没有复制完整，或已经到期、被删' if error.status == 401 else str(error))
+            failed = str(error)
+    with app.store.lock:
+        raw, before = current(app, request)
+        app.reload()
+        kept, used = before.get('notion') if isinstance(before.get('notion'), dict) else {}, notion.Notion(app.project)
+        secret = secret or kept.get(name)
+        candidate = dict(before, notion={**{key: value for key, value in wanted.items() if value}, **({name: secret} if secret else {})})
+        validate(app, before, candidate, 'notion')
+        write(app, raw, candidate)
+        forget(app, used)
+        if owner is not None:
+            notion.Notion(app.project).connected(owner)
+    if way == 'oauth' and request.json_field('login'):
+        try:
+            address = notion.begin(app.project)
+        except notion.NotionError as error:
+            failed = str(error)
+    return json_response(dict(read(app), login=address, unfinished=failed))
+
+
+def forget(app, used):
+    """配置里已经不用的那个连接 used：作废还没完成的登录，删掉它的记录。这台电脑上别的项目还在用时留着。"""
+    if not used.settings or app.project.notion and notion.key(app.project.notion) == notion.key(used.settings):
+        return
+    notion.cancel()
+    for path in app.project.data.parent.glob('*/config.yaml'):
+        try:
+            if notion.key(config.strict_yaml(path.read_text(encoding='utf-8'))['notion']) == notion.key(used.settings):
+                return
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+            continue
+    with used.lock():
+        used.keep(None)
+
+
+@route('GET', '/api/settings/notion', 'local')
+def notion_standing(app, request):
+    """登录进行得怎么样了，设置页等浏览器回来时每隔一两秒看一次。"""
+    return json_response(dict(ok=True, **notion.standing(app.project)))
+
+
+@route('POST', '/api/settings/notion/disconnect', 'local')
+def disconnect_notion(app, request):
+    """去掉这个项目的 Notion 连接。"""
+    with app.store.lock:
+        raw, before = current(app, request)
+        app.reload()
+        used = notion.Notion(app.project)
+        write(app, raw, {key: value for key, value in before.items() if key != 'notion'})
+        forget(app, used)
+    return json_response(read(app))
 
 
 @route('POST', '/api/settings/local', 'local')

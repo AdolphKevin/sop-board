@@ -75,6 +75,9 @@ git -C "$O" config remote.origin.pushurl "$R/demo-shop/docs.git"
 
 - 资料位置在本机设置页「产品资料」选仓库 `docs`（`$T/docs`）、分支 `main`、目录 `prd`。
 - 看板按节奏取最新的资料（reference.md §9“资料的出处与变化”）。`sop prepare` 与 `run prepare` 距上一次取得满 15 秒再运行。`status` 与页面最多 5 分钟后才看得到别人的改动：初始状态要求资料已经变了的（RUL-08-P04、RUL-08-N01），先等 `sop-board status` 列出“资料变了”，再开会话或开始操作。
+- Notion 测试库（RUL-08-P03、P05、N01）：由使用者在自己的工作区建一个只给验收用的库，照 rules.yaml 文件头放两条需求和两份方案，`PRD` 字段链到方案；再在 Notion 开发者门户建一个 OAuth 连接（内容权限 Read、Update、Insert content，重定向地址 `http://localhost:47290/notion/callback`）。连接的密钥填在设置页，登录与选中测试库由使用者在浏览器里完成。另一种接法是个人令牌：由使用者在 https://www.notion.so/developers/tokens 建，自己填在设置页；它看得到使用者能看的全部页面，“取消共享”那一步要改成让这个账号打不开那一页。
+- 别人改 Notion 时直接在页面上改；看板距上一次取得满 15 秒才去取，命令行的 `status` 也是。登录得到的令牌在 `$SOP_BOARD_HOME/notion-oauth.json`，验收用自己的 `SOP_BOARD_HOME`，不动使用者平时用的那一份。
+- 没有真实 Notion 时，环境变量 `SOP_BOARD_NOTION_API=http://127.0.0.1:<端口>` 可以把看板指向本机的模拟服务，只用于自检，不能当作验收证据。
 - RUL-08-P02 的存疑在登记之后造：`sop-board doubt raise --rule 'partial-refund.md#R2' --title … --text …`，再用 `sop-board doubt decide <编号> --as 林审 --text <决定>` 记下决定。
 
 ### 两个环境与演示测试环境

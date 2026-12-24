@@ -17,7 +17,7 @@ from .entries import argv_ok, validate_entries
 
 FORMAT = 'sop-board-project-6'
 HOME = Path(os.environ.get('SOP_BOARD_HOME', str(Path.home() / '.sop-board'))).expanduser()
-TOP_FIELDS = {'repos', 'identities', 'scenarios', 'sources', 'entries', 'environments', 'snapshot_exclude', 'fixtures', 'agents',
+TOP_FIELDS = {'repos', 'identities', 'scenarios', 'sources', 'notion', 'entries', 'environments', 'snapshot_exclude', 'fixtures', 'agents',
               'shared_database', 'scenario_timeout'}
 LOCAL = '本机'   # 声明 adapter、由看板按检出拉起的环境，名称固定
 ENVIRONMENT_FIELDS = {'about', 'adapter', 'addresses', 'credentials'}
@@ -184,6 +184,43 @@ def validate_sources(value, data, problem):
     except (OSError, ValueError) as error:
         place['problem'] = str(error)
     return place
+
+
+def validate_notion(value, problem):
+    """怎么连 Notion：业务 SOP 引用 Notion 需求文档时用。两种选一种，返回 {token, prd} 或 {client_id, client_secret, redirect_uri, prd}；
+    写法不对时返回 None。登录得到的令牌不在这里，见 notion。"""
+    from .notion import PRD, REDIRECT
+    if not isinstance(value, dict):
+        problem('notion', '须为含 token 的对象，或含 client_id、client_secret 的对象；不用 Notion 时删掉这一节')
+        return None
+    fine = True
+
+    def wrong(field, message):
+        nonlocal fine
+        fine = False
+        problem('notion.' + field, message)
+    personal, login = 'token' in value, {'client_id', 'client_secret', 'redirect_uri'}
+    for field in value.keys() - ({'token', 'prd'} if personal else {*login, 'prd'}):
+        wrong(field, '个人令牌和登录只能选一种：用个人令牌时删掉这一项' if field in login else '格式外字段')
+    for field, name in (('token', '你的个人令牌'),) if personal else (('client_id', '这个连接的 ID'), ('client_secret', '这个连接的密钥')):
+        item = value.get(field)
+        if not isinstance(item, str) or not re.fullmatch(r'[\x21-\x7e]{1,500}', item):
+            wrong(field, f'填 Notion 里{name}：不含空白的一串字符')
+    address = value.get('redirect_uri', REDIRECT)
+    try:
+        parts = urlsplit(address) if isinstance(address, str) else None
+        local = parts and parts.scheme == 'http' and parts.hostname in ('localhost', '127.0.0.1', '::1') and parts.port and not parts.query and not parts.fragment
+    except ValueError:
+        local = False
+    if not local:
+        wrong('redirect_uri', f'须为这台电脑上带端口的地址，和 Notion 里登记的一字不差（缺省 {REDIRECT}）')
+    prd = value.get('prd', PRD)
+    if not isinstance(prd, str) or not prd.strip() or len(prd) > 100 or '\n' in prd:
+        wrong('prd', '须为需求页里链接方案文档的字段名，一行文字')
+    if not fine:
+        return None
+    return dict(token=value['token'], prd=prd.strip()) if personal else dict(
+        client_id=value['client_id'], client_secret=value['client_secret'], redirect_uri=address, prd=prd.strip())
 
 
 def validate_agents(value, problem):
@@ -535,7 +572,7 @@ class Project:
         self._publish = threading.Lock()
         if database_only:
             self.__dict__.update(self.read(database_only=True))
-            self.update_saved_password()
+            self.update_saved_secrets()
         else:
             self.reload()
 
@@ -566,11 +603,13 @@ class Project:
         values = self.read()
         with self._publish:
             self.__dict__.update(values)
-            self.update_saved_password()
+            self.update_saved_secrets()
 
-    def update_saved_password(self):
-        from .redaction import saved_password
-        saved_password(self.config_path, self._saved_password)
+    def update_saved_secrets(self):
+        from .notion import grants_path
+        from .redaction import saved_secrets, token_file
+        saved_secrets(self.config_path, self._saved_secrets)
+        token_file(grants_path(self))
 
     def recovery_notices(self):
         """只提示遗留文件，不自动恢复或删除；上一份副本本身是正常保存产物。"""
@@ -591,8 +630,8 @@ class Project:
         repos, identities, entries, adapter, environments = {}, {}, {}, {}, {}
         snapshot_exclude, fixtures, agents = {}, None, {}
         shared, shared_invalid = None, False
-        saved_password_value = None
-        scenario_repo, scenario_path, online_branch, sources = None, None, None, None
+        secrets = []
+        scenario_repo, scenario_path, online_branch, sources, notion = None, None, None, None, None
         scenario_timeout = 900
         problems = []
         repo_config_stamps = {}
@@ -600,18 +639,19 @@ class Project:
         def values():
             return dict(repos=repos, identities=identities, entries=entries, adapter=adapter, environments=environments,
                         snapshot_exclude=snapshot_exclude,
-                        fixtures=fixtures, agents=agents, shared=shared, shared_invalid=shared_invalid, _saved_password=saved_password_value,
-                        scenario_repo=scenario_repo, scenario_path=scenario_path, online_branch=online_branch, sources=sources,
+                        fixtures=fixtures, agents=agents, shared=shared, shared_invalid=shared_invalid, _saved_secrets=secrets,
+                        scenario_repo=scenario_repo, scenario_path=scenario_path, online_branch=online_branch, sources=sources, notion=notion,
                         scenario_timeout=scenario_timeout, problems=problems, repo_config_stamps=repo_config_stamps)
 
         def problem(field, message):
             problems.append(dict(field=field, problem=message))
         try:
             config = strict_yaml(self.config_path.read_text(encoding='utf-8')) if candidate is None else candidate
-            if isinstance(config, dict) and isinstance(config.get('shared_database'), dict) and 'password' in config['shared_database']:
-                saved_password_value = config['shared_database']['password']
-                if candidate is None and not database_only:
-                    self.config_path.chmod(0o600)
+            for section, field in (('shared_database', 'password'), ('notion', 'client_secret'), ('notion', 'token')):
+                if isinstance(config, dict) and isinstance(config.get(section), dict) and field in config[section]:
+                    secrets.append(config[section][field])
+            if secrets and candidate is None and not database_only:
+                self.config_path.chmod(0o600)
             if not isinstance(config, dict):
                 raise ValueError('配置应为对象')
         except FileNotFoundError:
@@ -694,6 +734,8 @@ class Project:
             sources = validate_sources(config['sources'], self.data, problem)
             if sources:
                 repo_config_stamps[sources['declared']] = repo_config_stamp(sources['declared'])
+        if 'notion' in config:
+            notion = validate_notion(config['notion'], problem)
         snapshot_exclude = relative_paths(config.get('snapshot_exclude', {}), 'snapshot_exclude', repos, problem)
         raw_entries = config.get('entries', {})
         problems.extend(validate_entries(raw_entries))

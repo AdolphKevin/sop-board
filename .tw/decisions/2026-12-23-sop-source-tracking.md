@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/config.py", "self
 source: ["使用者说明（2026-12-23）：原型、Flow Board、文档平台是面对不同人群的独立产品，统一成一个入口总有一方要妥协；常驻 Agent 只在特定频道里活跃，产品和研发用自己的 agent 改原型或 Flow Board 时不会通知它，靠它同步已经名存实亡；Flow Board 本身是通用产品，改造要从这点考虑", "使用者确认（2026-12-23）：按“只改资料这个概念、两个方向都比对、只提示不拦”的方向实现，本条与 docs/sop/rules.yaml 的 RUL-08 一并确认"]
 status: "accepted"
 tags: ["资料", "出处", "资料位置", "sources", "sop prepare", "sop submit", "确认记录", "口径同步", "口径清单", "原型", "PRD", "上游", "资料变了", "资料还没写上", "只在本机", "重新登记", "写回", "常驻 Agent", "Notion", "settle_doubts"]
-related: ["decisions/2026-12-23-sop-rules-quote-sources.md", "decisions/2026-12-09-clarify-before-development-and-assign-with-rules.md", "decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md", "decisions/2026-12-16-standing-agent-settles-doubts.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "rules/sop-multiple-submissions.md", "rules/online-rules-from-online-branch.md", "rules/shared-records-without-local-paths.md"]
+related: ["decisions/2026-12-23-sop-rules-quote-sources.md", "decisions/2026-12-24-notion-documents-as-sources.md", "decisions/2026-12-09-clarify-before-development-and-assign-with-rules.md", "decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md", "decisions/2026-12-16-standing-agent-settles-doubts.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "rules/sop-multiple-submissions.md", "rules/online-rules-from-online-branch.md", "rules/shared-records-without-local-paths.md"]
 ---
 # 业务 SOP 的资料记下出处，资料或规则单方面改了都提示；定下的口径先写进资料，再改规则
 
@@ -49,7 +49,7 @@ related: ["decisions/2026-12-23-sop-rules-quote-sources.md", "decisions/2026-12-
 ## 后果
 
 - 规则改了却没有重新登记的，看不出来。
-- 没有进仓库的资料（如文档平台）算只在本机，不比较。资料随功能分支走的项目不必声明。
+- Notion 里的需求文档也能比（decisions/2026-12-24-notion-documents-as-sources.md）；别的没有进仓库的资料算只在本机，不比较。资料随功能分支走的项目不必声明。
 - 声明之前登记的业务 SOP 没有出处，不提示，下次登记时补上。
 - “文档落后于口径”的清单由看板列出、改规则的会话处理，不再由口径确认人清理（decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md）。
 - 实现时一并改 `docs/reference.md`、`docs/standard.md`、`docs/sop-guide.md`、随包提示词与技能、rules/sop-multiple-submissions.md，并给演示项目加资料仓库。

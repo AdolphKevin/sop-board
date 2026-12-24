@@ -38,15 +38,30 @@ def statuses(entries):
             for entry, value in entries.items() for name in names({entry: value})]
 
 
-_saved_passwords = {}
+_saved_secrets, _token_files = {}, {}
 
 
-def saved_password(path, value):
-    """只由已发布的磁盘配置更新；候选校验与测试连接没有副作用。"""
-    if isinstance(value, str) and value:
-        _saved_passwords[str(path)] = value
-    else:
-        _saved_passwords.pop(str(path), None)
+def saved_secrets(path, values):
+    """config.yaml 里存的密码与密钥。只由已发布的磁盘配置更新；候选校验与测试连接没有副作用。"""
+    _saved_secrets[str(path)] = [value for value in values if isinstance(value, str) and value]
+
+
+def token_file(path):
+    """登记存 Notion 令牌的文件：令牌会自己换新，别的进程也会换，用到时看文件变没变。"""
+    _token_files.setdefault(path, (None, frozenset()))
+
+
+def saved():
+    """存在本机文件里的全部密码、密钥与令牌；换下来的令牌也仍然遮蔽。"""
+    for path, (stamp, values) in list(_token_files.items()):
+        try:
+            now = path.stat().st_mtime_ns
+        except OSError:
+            now = None
+        if now != stamp:
+            from .notion import secrets_in
+            _token_files[path] = now, values | frozenset(secrets_in(path))
+    return [value for values in (*_saved_secrets.values(), *(values for _, values in _token_files.values())) for value in values]
 
 
 class AgentEnvironment(dict):
@@ -68,7 +83,7 @@ def shell_options(environment):
 
 def patterns(secrets):
     variants = set()
-    for value in (*secrets, *tuple(_saved_passwords.values())):
+    for value in (*secrets, *saved()):
         if value:
             escaped = {value}
             for _ in range(2):
@@ -213,7 +228,7 @@ def response_bytes(raw, content_type, credential_names, *, local, local_roots=()
         if local:
             return value
         return hide_local_paths(hide_names(value, credential_names), local_roots)
-    if content_type == 'application/zip' and (credential_names or _saved_passwords or not local):
+    if content_type == 'application/zip' and (credential_names or not local or saved()):
         output = BytesIO()
         with ZipFile(BytesIO(raw)) as source, ZipFile(output, 'w', ZIP_DEFLATED) as target:
             for entry in source.infolist():
@@ -334,7 +349,7 @@ class RedactedProcess:
 
 def launch(argv, directory, environment, work_directory):
     secrets = tuple(getattr(environment, 'secrets', ()))
-    if secrets or _saved_passwords:
+    if secrets or saved():
         # -o 会让子进程直接写未经脱敏的最终答复；改从 stdout 的最终消息落盘。
         position = argv.index('-o')
         argv = argv[:position] + argv[position + 2:]

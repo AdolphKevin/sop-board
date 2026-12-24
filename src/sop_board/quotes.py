@@ -2,7 +2,7 @@
 
 规则里 > 开头的行是它引用的原文，一行一处，省略的地方写“……”。资料可以是 Markdown、HTML 或代码，不要求固定格式：
 去掉标签与划掉的文字，按行与句末标点切成句子（表格的每一格、代码里的每个字符串各自切），再拿去掉空格与排版记号的字来找、来比。
-只抄了半句的，比较时看它所在的整句：原来的话还在、后面加了限制，也是改了。代码里没有规则引用的改动，只看写给人看的文字。
+只抄了半句的，比较时看它所在的整句：原来的话还在、后面加了限制，也是改了。“……”两边原来在同一行的，只和那一行比。代码里没有规则引用的改动，只看写给人看的文字。
 """
 from bisect import bisect_left, bisect_right
 import difflib
@@ -162,6 +162,9 @@ class Text:
         self.words = ''.join(sentence.words for sentence in self.sentences)
         self.ends = list(accumulate(len(sentence.words) for sentence in self.sentences))
         self.keys = {sentence.key for sentence in self.sentences}
+        self.lines = {}
+        for sentence in self.sentences:
+            self.lines.setdefault(sentence.line, []).append(sentence)
 
     def has(self, quote):
         """引用的几段是不是都在，先后也一致。"""
@@ -173,22 +176,64 @@ class Text:
             position = found + len(piece)
         return True
 
-    def around(self, piece):
-        """这段原文出现的每一处，各给出所在的整句。"""
-        result, position = [], self.words.find(piece)
-        while position >= 0:
-            result.append(self.sentences[bisect_right(self.ends, position):bisect_left(self.ends, position + len(piece)) + 1])
-            position = self.words.find(piece, position + 1)
+    def chains(self, parts):
+        """这几段按先后都在的各处，每处给出各段的位置。前一段有几处、后一段只有一处时，只算离得最近的。"""
+        result, start = [], self.words.find(parts[0])
+        while start >= 0:
+            found, position = [start], start + len(parts[0])
+            for piece in parts[1:]:
+                found.append(self.words.find(piece, position))
+                if found[-1] < 0:
+                    return result
+                position = found[-1] + len(piece)
+            if result and result[-1][-1] == found[-1]:
+                result.pop()
+            result.append(found)
+            start = self.words.find(parts[0], start + 1)
         return result
+
+    def around(self, position, piece):
+        """这一处的这段原文所在的整句。"""
+        return self.sentences[bisect_right(self.ends, position):bisect_left(self.ends, position + len(piece)) + 1]
+
+    def together(self, parts):
+        """这几段先后都在同一行（一段话、表格的一行）里的各处，各给出这几段所在的整句。"""
+        result = []
+        for number in dict.fromkeys(self.around(position, parts[0])[0].line for position, in self.chains(parts[:1])):
+            line = self.lines[number]
+            words, ends = ''.join(sentence.words for sentence in line), list(accumulate(len(sentence.words) for sentence in line))
+            position, inside = 0, []
+            for piece in parts:
+                start = words.find(piece, position)
+                if start < 0:
+                    break
+                position = start + len(piece)
+                inside += [sentence for sentence in line[bisect_right(ends, start):bisect_left(ends, position) + 1] if sentence not in inside]
+            else:
+                result.append(inside)
+        return result
+
+    def spots(self, quote):
+        """引用的原文出现在哪里：[[一处所在的整句]…]，每一项是要各自看还在不在的一段。“……”两边原来就在同一行的合成一项，
+        只看那一行；不在同一行的，只看按先后连得起来的几处。其中一段在别处另外还有，不算还在。"""
+        parts = pieces(quote)
+        if len(parts) > 1 and (rows := self.together(parts)):
+            return [rows]
+        found = self.chains(parts)
+        return [[self.around(places[index], piece) for places in found] for index, piece in enumerate(parts)]
 
     def lost(self, quote, later):
         """引用的原文在这一版里所在的那几句，后一版（later）里已经没有的；还在时为空。同一段出现几处的，有一处还在就算在。"""
         result = []
-        for piece in pieces(quote):
-            gone = [[sentence for sentence in spot if sentence.key not in later.keys] for spot in self.around(piece)]
+        for spots in self.spots(quote):
+            gone = [[sentence for sentence in spot if sentence.key not in later.keys] for spot in spots]
             if gone and all(gone):
                 result += [sentence for sentence in gone[0] if sentence not in result]
         return result
+
+    def spread(self, quote):
+        """引用的原文在这一版里有几处：不止一处时，只改了其中一处看不出来。"""
+        return max(map(len, self.spots(quote)), default=0)
 
 
 def read(raw, name=''):
@@ -254,8 +299,8 @@ class Change:
 
         wanted = {sentence: [] for sentence in self.added}
         for piece in {piece for quote in quotes for piece in pieces(quote)}:
-            for spot in self.after.around(piece):
-                for sentence in spot:
+            for position, in self.after.chains([piece]):
+                for sentence in self.after.around(position, piece):
                     if sentence in wanted:
                         wanted[sentence].append(piece)
 

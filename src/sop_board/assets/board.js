@@ -199,7 +199,10 @@
     for (const problem of error.problems || []) {
       const spot = [...form.querySelectorAll('[data-path]')].filter(node => problem.field === node.dataset.path || problem.field?.startsWith(node.dataset.path + '.'))
         .sort((a, b) => b.dataset.path.length - a.dataset.path.length)[0];
-      if (spot) spot.querySelector('.field-problems').append(problem.problem); else rest.push(problem);
+      if (!spot) { rest.push(problem); continue; }
+      spot.querySelector('.field-problems').append(problem.problem);
+      const fold = spot.closest('.settings-fold');
+      if (fold) fold.open = true;       // 问题写在收起来的格子里时看不见
     }
     const database = {'database-authentication': '用户名或密码不对。', 'database-unreachable': '连不上这个地址。'}[error.code];
     if (database) return message.replaceChildren(el('p', {class: 'field-problems'}, database), el('small', {}, rest.map(problem => problem.problem).join('；')));
@@ -212,7 +215,85 @@
   const lookAt = asked => api('/api/settings/repositories/look?' + new URLSearchParams(Object.entries(asked).filter(([, value]) => value)));
   const nearby = async () => (await api('/api/settings/repositories/nearby')).repositories.map(item => [item.path, `${item.name}（${homePath(item.path)}）`]);
 
-  function sourcesForm(close) {
+  // 产品资料分两种：放在 Git 仓库里的，和写在 Notion 里的；各存各的。
+  const sourcesForm = close => el('div', {class: 'settings-sources'},
+    el('section', {class: 'settings-block'}, el('h3', {}, '放在 Git 仓库里的'), gitSources(close)),
+    el('section', {class: 'settings-block'}, el('h3', {}, '写在 Notion 里的'), notionForm()));
+
+  // Notion 只在这里接一次，两种接法选一种；哪条需求用哪几份文档，写业务 SOP 时把链接给会话。
+  const notionWays = {
+    token: ['用我的个人令牌', '你在 Notion 里能看的页面，它都能读，不用逐页共享。每个人填自己的。'],
+    oauth: ['用团队的连接登录', '只能读登录时选中的页面。你对一个页面有完整权限才选得了它，只能看的选不了。']};
+  function notionForm() {
+    const host = el('div', {class: 'settings-block'}), away = (address, text) => el('a', {href: address, target: '_blank', rel: 'noopener'}, text);
+    let way = settings.data.sections.notion.way || 'token';
+    const draw = (said, tone = '') => {
+      const section = settings.data.sections.notion, now = section.content.notion, defaults = section.defaults, mine = way === 'token', using = now && (section.way || way) === way;
+      const at = key => 'notion.' + key, id = textInput(using ? now.client_id : '', {autocomplete: 'off'}), prd = textInput(now?.prd, {placeholder: defaults.prd}), back = textInput(using ? now.redirect_uri : '', {placeholder: defaults.redirect_uri});
+      const secret = el('input', {type: 'password', autocomplete: 'new-password', placeholder: !using || !section.secret_saved ? '' : mine && section.expired ? '填新的令牌' : '已保存，不改就空着'});
+      const state = el('div', {class: 'settings-found ' + (said ? tone : section.connected && section.workspace ? 'good' : section.expired ? 'bad' : ''), role: 'status'}, said || (section.connected && section.workspace
+        ? [el('b', {}, `已连接工作区 ${section.workspace}`), section.by ? `，${section.way === 'token' ? '用的是' : '授权人'} ${section.by}${section.way === 'token' ? ' 的个人令牌' : ''}` : '', el('p', {}, '写业务 SOP 时把需求链接给 AI，它的 PRD 字段链接的方案会一起读。')]
+        : section.expired ? section.way === 'token' ? '个人令牌失效了：到期、被删，或工作区不再允许使用。到 Notion 新建一个，填在下面。' : `工作区 ${section.workspace} 的授权已经失效，重新登录一次。`
+        : section.connected ? '个人令牌已保存，还没问过 Notion 能不能用。点“保存并检查”。'
+        : section.error || (now ? '还没有登录。' : '还没有连接。团队用 Notion 写需求时填，只要连接一次。')));
+      const save = async login => {
+        // 登录页要在点下去的这一刻打开，等接口回来再开会被浏览器拦下。
+        const tab = login ? window.open('about:blank', '_blank') : null, typed = secret.value.trim();
+        const got = await settingsSend(form, '/api/settings/notion', {way, login, ...(typed ? {secret: typed} : {}),
+          connection: mine ? {prd: prd.value.trim()} : {client_id: id.value.trim(), prd: prd.value.trim(), redirect_uri: back.value.trim()}});
+        if (!got) return tab?.close();
+        if (!got.login) {
+          tab?.close();
+          return got.unfinished ? draw([el('b', {}, mine ? '已保存，但没能检查' : '没有连上'), el('p', {}, got.unfinished)], 'bad') : draw();
+        }
+        if (tab) { tab.opener = null; tab.location = got.login; }
+        draw([el('b', {}, '等你在 Notion 登录'), el('p', {}, '选中需求库，再选中方案所在的页面：方案常常不在需求库里，要另外找到它选上。然后点允许。没有弹出登录页的话，', away(got.login, '打开 Notion 登录页'), '。')]);
+        wait();
+      };
+      const steps = items => el('ol', {class: 'muted'}, items.map(item => el('li', {}, item)));
+      const field = settingsField('需求页里放方案链接的字段叫什么', prd, `给 AI 一条需求，它会顺着这个字段找到方案一起读。不填就找叫 ${defaults.prd} 的字段，你们的叫别的名字才填`, at('prd'));
+      const kept = '存在这台电脑的配置文件里，保存后页面不再显示';
+      const source = settingsFold('令牌从哪来', steps([['打开 ', away('https://www.notion.so/developers/tokens', 'Notion 的个人令牌页'), '，点 New token'],
+        '工作区选需求所在的那个，权限勾 Notion API，有效期最长 1 年', '建好马上复制，粘贴到上面。它只显示这一次']),
+        el('p', {class: 'muted'}, '不让你新建时，找工作区管理员开，或改用团队的连接登录。'),
+        el('p', {class: 'muted'}, '这个令牌能做你的账号能做的事，包括改页面。Flow Board 平时只读，你在对话里同意了原文，AI 才会改。不用了就到 Notion 的令牌页删掉它。'));
+      source.open = !using || section.expired;
+      const form = el('form', {class: 'settings-form', onsubmit: event => { event.preventDefault(); save(!mine); }}, state,
+        el('div', {}, el('div', {class: 'segmented', role: 'radiogroup', 'aria-label': '怎么连接 Notion'}, Object.entries(notionWays).map(([key, [name]]) => el('button', {type: 'button', role: 'radio',
+          'aria-checked': String(key === way), class: key === way ? 'active' : '', onclick: () => { if (key !== way) { way = key; draw(); } }}, name))),
+          el('p', {class: 'muted'}, notionWays[way][1], now && !using ? ` 现在用的是另一种，换过来之后原来的${mine ? '连接和授权' : '令牌'}会从这台电脑上去掉。` : '')),
+        ...(mine ? [el('div', {class: 'settings-grid'}, settingsField('个人令牌', secret, kept, at('token'))), source, settingsFold('一般不用填的选项', el('div', {class: 'settings-grid'}, field))]
+          : [el('div', {class: 'settings-grid'}, settingsField('连接的 ID', id, null, at('client_id')), settingsField('连接的密钥', secret, kept, at('client_secret'))),
+            settingsFold('ID 和密钥从哪来', el('p', {class: 'muted'}, '团队里已经有这样的连接时，找建它的人要这两样。没有就在 Notion 开发者门户建一个，普通成员就能建：'),
+              steps(['登录方式选 OAuth，能装在需求所在的工作区', '内容权限开 Read、Update 和 Insert content', `重定向地址填 ${defaults.redirect_uri}`])),
+            settingsFold('两个一般不用填的选项', el('div', {class: 'settings-grid'}, field,
+              settingsField('登录完跳回哪个地址', back, '不填就用灰字这个。连接在 Notion 里登记的重定向地址和它不一样才填，要一字不差', at('redirect_uri'))))]),
+        el('div', {class: 'settings-message', role: 'status'}),
+        el('div', {class: 'form-actions'}, el('button', {type: 'submit', class: using && section.connected ? null : 'primary'}, mine ? '保存并检查' : using && (section.connected || section.expired) ? '重新登录' : '连接 Notion'),
+          using && !mine ? el('button', {type: 'button', onclick: () => save(false)}, '只保存') : null,
+          using ? el('button', {type: 'button', class: 'link danger', onclick: async () => {
+            const left = mine ? '令牌在 Notion 那边还有效，不用了要到 Notion 的令牌页删掉。' : '';
+            if (confirm('断开 Notion？引用了 Notion 文档的规则，之后只和已经取到的那一版比。' + left) && await settingsSend(form, '/api/settings/notion/disconnect', {})) draw();
+          }}, '断开') : null));
+      host.replaceChildren(form);
+    };
+    const wait = async () => {
+      while (host.isConnected) {
+        await new Promise(done => setTimeout(done, 1500));
+        let got;
+        try { got = await api('/api/settings/notion'); } catch { continue; }
+        if (got.waiting) continue;
+        try { await settingsLoad(); } catch { continue; }
+        settingsRefresh();
+        return got.error ? draw([el('b', {}, '没有连上'), el('p', {}, got.error)], 'bad') : draw();
+      }
+    };
+    draw();
+    if (settings.data.sections.notion.waiting) wait();
+    return host;
+  }
+
+  function gitSources(close) {
     const now = {repo: '', branch: '', path: '', ...settingsPart('repositories').sources}, picks = {};
     const boxes = {repo: el('div', {class: 'field'}, '正在找这台电脑上的仓库…'), branch: el('div', {class: 'field'}), path: el('div', {class: 'field'})};
     const found = el('div', {class: 'settings-found', role: 'status'});
@@ -551,8 +632,14 @@
   // now 返回现在的内容，空值表示没有，页面写 missing；form 在这一行里改，view 打开右侧面板（edit 表示面板里能改），copy 是点一下就复制的内容；quiet 的空着也正常，不醒目提示。
 
   const settingsItems = {
-    sources: {title: '产品资料', why: '产品的需求、原型放在哪。填了之后，产品改了哪句、影响哪条规则，看板会指出来。', missing: '还没填', offer: true, form: sourcesForm,
-      now: () => { const at = settingsPart('repositories').sources; return at && [el('b', {}, lastName(at.repo || '')), ` 的 ${at.branch} 分支，${at.path ? at.path + ' 目录' : '整个仓库'}`]; }},
+    sources: {title: '产品资料', why: '产品的需求、原型放在哪，Git 仓库和 Notion 都行。填了之后，产品改了哪句、影响哪条规则，看板会指出来。', missing: '还没填', offer: true, form: sourcesForm,
+      now: () => {
+        const at = settingsPart('repositories').sources, {content, way, connected, expired, workspace} = settings.data.sections.notion;
+        const all = [at && [el('b', {}, lastName(at.repo || '')), ` 的 ${at.branch} 分支，${at.path ? at.path + ' 目录' : '整个仓库'}`],
+          content.notion && (connected ? workspace ? ['Notion 工作区 ', el('b', {}, workspace)] : 'Notion（个人令牌还没检查过）'
+            : el('span', {class: 'settings-missing'}, expired ? `Notion 的${way === 'token' ? '个人令牌' : '授权'}已失效` : 'Notion 还没有登录'))].filter(Boolean);
+        return all.length && all.flatMap((part, i) => [i ? '；' : '', part].flat());
+      }},
     scenes: {title: '业务规则和场景', why: '业务 SOP 和验收场景存在哪个仓库、哪个目录。', missing: '还没填', form: scenesForm,
       now: () => { const at = settingsPart('repositories').scenarios; return at?.repo && [el('b', {}, at.repo), ` 的 ${at.path} 目录`]; }},
     online: {title: '线上分支', why: '已上线的规则以哪个分支为准，“线上口径”页看的就是它。', missing: '还没填', offer: true, form: onlineForm,
@@ -592,7 +679,7 @@
   function settingsItemOf(field = '') {
     if (/^entries\.[^.]+\.identities/.test(field)) return 'accounts';
     if (field.startsWith('scenarios.online_branch')) return 'online';
-    return {sources: 'sources', scenarios: 'scenes', repos: 'repos', identities: 'repos', snapshot_exclude: 'repos', environments: 'environments', adapter: 'environments', scenario_timeout: 'stall',
+    return {sources: 'sources', notion: 'sources', scenarios: 'scenes', repos: 'repos', identities: 'repos', snapshot_exclude: 'repos', environments: 'environments', adapter: 'environments', scenario_timeout: 'stall',
       entries: 'entries', fixtures: 'fixtures', agents: 'runner', shared_database: 'shared', project: 'shared', operator: 'operator', machine: 'machine'}[field.split(/[.[]/)[0]];
   }
   const settingsTitle = field => { const key = settingsItemOf(field); return key ? settingsItems[key].title + '：' : field ? field + '：' : ''; };
@@ -2024,7 +2111,7 @@
   function sourcesBlock(doc) {
     if (!doc.source_prompts?.length) return null;
     return el('section', {class: 'block source'}, el('h3', {}, '资料'),
-      doc.source_prompts.map(line => el('p', {class: line.startsWith(' ') ? 'more small' + (line.includes(' git -C ') ? ' mono' : '') : ''}, line.trim())));
+      doc.source_prompts.map(line => el('p', {class: line.startsWith(' ') ? 'more small' + (/ git -C | source diff /.test(line) ? ' mono' : '') : ''}, line.trim())));
   }
 
   function renderDocFilters() {

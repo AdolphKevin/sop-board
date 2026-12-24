@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/sources.py", "self:src/sop_board/quotes.py", "self:s
 source: ["使用者（2026-12-23）：“靠 Agent 在登记时逐条对？能不能加入 git 进行管理？不然每次都逐条核对，看起来又低效又不准确”", "使用者确认（2026-12-23）：加上这项核对；本条与 docs/sop/rules.yaml 版本 5 的 RUL-08 一并确认，不为它另加场景", "使用者同意（2026-12-23）：第一次对齐时，资料已经写着的，规则直接引用资料的原话；没写的才进口径清单"]
 status: "accepted"
 tags: ["资料", "引用原文", "原文摘录", "逐字核对", "按句比较", "资料变了", "资料还没写上", "资料另有改动", "口径清单", "第一次对齐", "sop submit", "source-ok", "确认记录", "原型", "git"]
-related: ["decisions/2026-12-23-sop-source-tracking.md", "decisions/2026-12-16-standing-agent-settles-doubts.md", "decisions/2026-12-15-scenarios-discriminate-right-from-wrong.md", "rules/sop-multiple-submissions.md"]
+related: ["decisions/2026-12-23-sop-source-tracking.md", "decisions/2026-12-24-notion-documents-as-sources.md", "decisions/2026-12-16-standing-agent-settles-doubts.md", "decisions/2026-12-15-scenarios-discriminate-right-from-wrong.md", "rules/sop-multiple-submissions.md"]
 ---
 # 规则引用的资料原文由看板在 git 里逐字找，资料改了按句指出受影响的规则；第一次对齐时，资料写着的直接引用，没写的进口径清单
 
@@ -23,7 +23,7 @@ decisions/2026-12-23-sop-source-tracking.md 起初只比较资料的整份文件
 
 ## 决定
 
-规则里 `>` 开头的行是它引用的资料原文，省略处写“……”。看板拿它和资料仓库的 git 提交比，不要求资料有固定格式，也不判断意思。
+规则里 `>` 开头的行是它引用的资料原文，省略处写“……”。看板拿它和资料仓库的 git 提交比（Notion 页面和取到过的各版比，见 decisions/2026-12-24-notion-documents-as-sources.md），不要求资料有固定格式，也不判断意思。
 
 1. **登记时逐字找**：新定或改过的规则，引用的每一处都要在资料位置现在的一版里找到。空格、排版记号、引号样式、全角半角不同不算，数字与标点不同算，划掉的文字当作没有。没有引用原文、有一处找不到、规则改了而引用的原文没换，都列为“资料还没写上”，写明哪条规则、哪句话，并给出资料里最接近的一句。找不到、资料以前却写过的，是资料改掉了它，算下一条的“资料变了”：说成没写上，会让人把旧话又写回资料。
 2. **资料变了按句比**：比较登记时与现在两版里引用的那句话，只抄了半句的看它所在的整句。

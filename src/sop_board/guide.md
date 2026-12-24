@@ -1,6 +1,6 @@
 # 为项目搭建 Flow Board
 
-这份指引随 Flow Board（命令 `sop-board`）发行，Codex 与 Claude Code 共用，在开发者自己打开的会话里完成搭建。业务验收标准以 [docs/standard.md](https://github.com/AdolphKevin/sop-board/blob/main/docs/standard.md) 为准；测试账号的凭据只经环境变量传递。共享库密码由使用者在本机设置页保存，或由本机密码文件提供；会话不读取、不输出 config.yaml 的 `shared_database.password`。
+这份指引随 Flow Board（命令 `sop-board`）发行，Codex 与 Claude Code 共用，在开发者自己打开的会话里完成搭建。业务验收标准以 [docs/standard.md](https://github.com/AdolphKevin/sop-board/blob/main/docs/standard.md) 为准；测试账号的凭据只经环境变量传递。共享库密码由使用者在本机设置页保存，或由本机密码文件提供；会话不读取、不输出 config.yaml 的 `shared_database.password`、`notion.token`、`notion.client_secret` 与 `notion-oauth.json`。
 
 ## 1. 安装与登记
 
@@ -193,6 +193,13 @@ sources: {repo: /absolute/docs, branch: main, path: prd}   # repo 是资料仓�
 ```
 
 之后登记的业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对。引用的那句话在资料里改了，或规则改了口径而资料里没有写时，`status`、`sop prepare`、`run prepare` 与看板的业务 SOP 页都会指出是哪条规则、哪句话。处理办法，以及已有的业务 SOP 怎样和资料对齐一次，见随包技能的 references/author-sop.md。资料要是文本（Markdown、HTML、代码都行），Word 和图片核对不了。看板只读取资料仓库，不改它。每台机器各填自己的副本。资料和代码放在同一个功能分支上一起改的，不用填。
+
+团队把需求和方案写在 Notion 里的，请使用者在本机设置页“产品资料”连接一次，两种方式选一种，怎么拿到要填的内容页面上都写着：
+
+- **个人令牌**：使用者在 Notion 里给自己建一个，填进来。他能看的页面都读得到，需求或方案由别人写、自己只能看时选这种。工作区不让普通成员建时，由管理员开。
+- **登录**：填团队 Notion 连接的 ID 与密钥，在浏览器里登录并选中需求和方案所在的页面。要对这些页面有完整权限才选得了。
+
+令牌、密钥与登录都由使用者自己填。连接只管能读到，用哪几份文档，在写业务 SOP 时给出需求链接：每个迭代各用各的，上线之后不再比较。Git 仓库和 Notion 可以都接。
 
 ## 交给开发者的产品仓库约定
 
