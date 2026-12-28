@@ -223,7 +223,7 @@ def scene_lines(view, key):
     return lines
 
 
-def material(view, selected, directory, *, sections=False, sops=None, extra=()):
+def material(view, selected, directory, *, sections=False, sops=None, extra=(), unspecified=None):
     sops = sops or list(dict.fromkeys(ref.split('#')[0] for ref in selected))
     lines = []
     for sop in sops:
@@ -251,6 +251,8 @@ def material(view, selected, directory, *, sections=False, sops=None, extra=()):
                 gap = note['gap']
                 lines.append(f"## 没采纳的缺口\n{gap['wrong']}\n原句：{gap['clause']}\n"
                              f"原因：{gap['why']}\n建议：{gap['fix']}\n未采纳理由：{note['note']}")
+        if items := (unspecified or {}).get(ref):
+            lines.append('## 上次列出的没写明的地方\n' + '\n'.join('- ' + item for item in items))
         path = folder / f"{index:02d}-{sop.removesuffix('.md')}-{number}.md"
         path.write_text(clean('\n\n'.join(lines)) + '\n', encoding='utf-8')
     return [key for key in view.pending() if key in keys]
@@ -272,6 +274,53 @@ def normalized(text):
     return '\n'.join(quotes.norm(quotes.LEAD.sub('', line, count=1)) for line in text.splitlines())
 
 
+def cover(body, clauses):
+    """正文里被这些原句盖住的字。"""
+    covered = bytearray(len(body))
+    for words in clauses:
+        start = body.find(words)
+        while start >= 0:
+            covered[start:start + len(words)] = b'\1' * len(words)
+            start = body.find(words, start + 1)
+    return covered
+
+
+def sentences(text):
+    return [part.strip() for line in text.splitlines()
+            for part in ([line] if line.lstrip().startswith('|') else quotes.ENDS.split(line)) if quotes.worded(normalized(part))]
+
+
+def carried(view, ref, body):
+    """以前核对过、这次一字没改的句子：(沿用的逐句结果, 要核对的句子, 上次列出的没写明的地方)。
+    没核对过时要核对的句子为 None。验证过它的场景少了一条，这一句重新核对。"""
+    checks = view.earlier.get(ref)
+    if not checks:
+        return [], None, []
+    whole, kept, seen = normalized(body), {}, set()
+    for check in checks:        # 从新到旧，同一句以最近一次为准
+        for clause in check['clauses']:
+            for part in sentences(clause['clause']):
+                words = normalized(part)
+                if words not in seen and words in whole and all(key in view.scenes for key in clause['scenarios']):
+                    kept[words] = dict(clause, clause=part)
+                seen.add(words)
+    while True:
+        covered, changed, start = cover(whole, kept), [], 0
+        for part in sentences(body):
+            words = normalized(part)
+            at = whole.find(words, start)
+            start = max(start, at + len(words))
+            if at < 0 or any(not covered[i] and quotes.worded(whole[i]) for i in range(at, at + len(words))):
+                changed.append(part)
+        # 这几句由核对的会话重新给出逐句结果，旧的不再沿用；它们若还盖着别处，别处也重新核对。
+        again = [normalized(part) for part in changed]
+        drop = [words for words in kept if any(words in a or a in words for a in again)]
+        if not drop:
+            return list(kept.values()), changed, checks[0]['unspecified']
+        for words in drop:
+            del kept[words]
+
+
 def check_here(context, sops):
     session = independent_session(context)
     view = review.read(context, strict=True)
@@ -281,13 +330,21 @@ def check_here(context, sops):
         return check_guides(context, view, selected, session, launch)
     work, directory, _ = authoring.create_work(context, 'draft', session=session,
                                                 scope=['check', *selected], launch=int(launch) if launch.isdigit() else None)
-    pending = material(view, selected, directory)
     # 保存准备时的正文，核对期间 SOP 可能又改过。
     texts = {ref: view.by_ref[ref]['text'] for ref in selected}
     bodies = {ref: '\n'.join(quotes.own_lines(clean(text), include_code=False)[1:]) for ref, text in texts.items()}
-    scope = dict(rules={ref: quotes.mark(text)['body'] for ref, text in texts.items()}, pending=pending, bodies=bodies)
+    earlier = {ref: carried(view, ref, body) for ref, body in bodies.items()}
+    pending = material(view, selected, directory, unspecified={ref: item[2] for ref, item in earlier.items()})
+    scope = dict(rules={ref: quotes.mark(text)['body'] for ref, text in texts.items()}, pending=pending, bodies=bodies,
+                 carried={ref: item[0] for ref, item in earlier.items()})
     (directory / 'scope.json').write_text(dumps(scope), encoding='utf-8')
-    prompt = prompt_for('check', directory, work, rules='\n'.join(selected), pending='\n'.join(pending) or '（没有）')
+    lines = []
+    for ref, (_, changed, _) in earlier.items():
+        if changed is None:
+            lines.append(ref + '：整条')
+        else:
+            lines.extend([ref + ('：只核对这几句' if changed else '：句子只有删减，只看场景与规则有没有矛盾'), *('  - ' + quotes.LEAD.sub('', part, count=1) for part in changed)])
+    prompt = prompt_for('check', directory, work, rules='\n'.join(lines), pending='\n'.join(pending) or '（没有）')
     return dict(ok=True, **prompt, rules=selected, online_warning=view.warning)
 
 
@@ -295,7 +352,7 @@ def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def validate_findings(data, required, bodies, scenes):
+def validate_findings(data, required, bodies, scenes, kept):
     problems, seen = [], set()
 
     def issue(field, message):
@@ -321,8 +378,8 @@ def validate_findings(data, required, bodies, scenes):
             continue
         seen.add(ref)
         body = normalized(bodies[ref])
-        covered = bytearray(len(body))
-        gap_words = []
+        covered = cover(body, [normalized(c['clause']) for c in kept[ref]])
+        gap_words, clause_words = [], []
         for kind in ('gaps', 'clauses'):
             for where, entry in objects(item.get(kind), path + '.' + kind):
                 clause = entry.get('clause')
@@ -332,10 +389,7 @@ def validate_findings(data, required, bodies, scenes):
                 elif kind == 'gaps':
                     gap_words.append(words)
                 else:
-                    start = body.find(words)
-                    while start >= 0:
-                        covered[start:start + len(words)] = b'\1' * len(words)
-                        start = body.find(words, start + 1)
+                    clause_words.append(words)
                 if kind == 'gaps':
                     for field in ('wrong', 'why', 'fix'):
                         if not nonempty(entry.get(field)):
@@ -352,6 +406,7 @@ def validate_findings(data, required, bodies, scenes):
                         issue(where + '.note', '说明应为文字')
                     if not keys and not nonempty(entry.get('note')) and not any(words in g or g in words for g in gap_words):
                         issue(where, f'{ref} “{clause}”没有验证场景，请列出对应缺口或用 note 说明理由')
+        covered = bytes(a | b for a, b in zip(covered, cover(body, clause_words)))
         for missing in re.finditer(b'\0+', covered):
             fragment = body[missing.start():missing.end()].strip()
             if quotes.worded(fragment):
@@ -391,7 +446,10 @@ def findings(context, number):
     bodies = document.get('bodies')
     if not isinstance(bodies, dict) or bodies.keys() != scope.keys() or not all(isinstance(v, str) for v in bodies.values()):
         reject(422, 'work-invalid', 'scope', '缺少准备时的规则正文，请重新准备')
-    validate_findings(data, scope, bodies, view.scenes)
+    kept = document.get('carried')
+    if not isinstance(kept, dict) or kept.keys() != scope.keys():
+        reject(422, 'work-invalid', 'scope', '缺少以前的逐句核对结果，请重新准备')
+    validate_findings(data, scope, bodies, view.scenes, kept)
     stale = [ref for ref, digest in scope.items() if ref not in view.by_ref or quotes.mark(view.by_ref[ref]['text'])['body'] != digest]
     result = dict(checked=[ref for ref in scope if ref not in stale], stale=stale,
                   gaps=sum(len(item['gaps']) for item in data['rules']), titles=len(data['titles']),
@@ -402,7 +460,9 @@ def findings(context, number):
         at = now()
         for item in data['rules']:
             ref = item['rule']
-            details = dict(clauses=item['clauses'], gaps=item['gaps'], unspecified=[i['text'] for i in data['unspecified'] if i['rule'] == ref])
+            fresh = {normalized(c['clause']) for c in item['clauses']}
+            clauses = item['clauses'] + [c for c in kept[ref] if normalized(c['clause']) not in fresh]
+            details = dict(clauses=clauses, gaps=item['gaps'], unspecified=[i['text'] for i in data['unspecified'] if i['rule'] == ref])
             db.execute('INSERT INTO rule_checks(product,rule,digest,work,launch,session,machine,branch,checked_by,result,checked_at) '
                        'VALUES (?,?,?,?,?,?,?,?,?,?,?)', (store.product, ref, scope[ref], record, work['launch'], session,
                                                          store.machine['id'], branch, work['operator'], dumps(details), at))

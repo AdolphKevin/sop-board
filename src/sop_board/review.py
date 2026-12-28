@@ -165,11 +165,15 @@ class GuideIndex:
         return self.rule_bodies[ref]
 
     def load_results(self, db):
-        self.results = {}
+        self.results, self.earlier = {}, defaultdict(list)     # earlier：每条规则历次核对的结果，从新到旧
         for row in db.execute('SELECT rule,digest,result FROM rule_checks WHERE product=? ORDER BY id', (self.product,)):
             ref = row['rule']
-            if ref in self.by_ref and self.rule_body(ref) == row['digest']:
-                self.results[ref] = json.loads(row['result'])
+            if ref not in self.by_ref:
+                continue
+            result = json.loads(row['result'])
+            self.earlier[ref].insert(0, result)
+            if self.rule_body(ref) == row['digest']:
+                self.results[ref] = result
 
     def owner(self, key):
         links = refs(self.scenes[key])
