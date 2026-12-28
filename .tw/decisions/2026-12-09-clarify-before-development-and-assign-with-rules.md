@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/doubts.py", "self:src/sop_board/mcp.py", "self:src/s
 source: ["使用者决定（2026-12-09：口径问题要前置解决，不由开发端在开发过程中协调；澄清后的任务要指派到个人，形成完整的开发流程闭环；指派到个人指进这个人的待办，他的 agent 拿到 Jira 单可以直接开工；任务按需求交付人全权负责）", "使用者决定（2026-12-09，改写第 1 环的起点：由产品主动触发常驻 Agent、告知有新的需求；常驻 Agent 梳理 PRD、拉取最新的产品原型、分析需求与项目之间要澄清的事项交给产品，有必要时用 grilling 技能）"]
 status: "accepted"
 tags: ["团队协作", "需求澄清", "前置澄清", "闭环", "Jira", "指派", "交付Owner", "缺陷单", "分诊", "口径存疑", "口径冲突", "改动被撤回", "中心化 Agent", "Orca", "Notion", "PRD", "原型"]
-related: ["decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "rules/rule-doubts-decided-by-people.md", "rules/inflight-changes-across-checkouts.md"]
+related: ["decisions/2026-12-23-sop-source-tracking.md", "decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "rules/rule-doubts-decided-by-people.md", "rules/inflight-changes-across-checkouts.md"]
 ---
 # 口径在开发前澄清，任务带着口径指派到人，从需求到上线连成闭环
 
@@ -40,7 +40,7 @@ cw2 团队里每个人的 agent 都从一张 Jira 单开工，而单子里没有
 ## 备选
 
 - **Orca（stablyai/orca）**：让一个人在多个工作树里并行跑编码 agent 的桌面工具，和 paseo 一样是个人工具，不涉及口径和任务怎么到人。只读了文档，没有试用。
-- **中心只做口径与上游材料的同步**（记录规则来源、与上游比对、推送变更）：关键指标会话表明上游没有变，是写得含糊；同步解决不了没人确认的缺口，也不涉及任务到人。
+- **中心只做口径与上游材料的同步**（记录规则来源、与上游比对、推送变更）：关键指标会话表明上游没有变，是写得含糊；同步解决不了没人确认的缺口，也不涉及任务到人。2026-12-23 起改为采用其中的记录来源、与上游比对，因为对齐之后两边都还在变；推送变更仍不做，见 decisions/2026-12-23-sop-source-tracking.md。
 
 ## 后果
 

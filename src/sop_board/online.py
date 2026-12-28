@@ -35,7 +35,7 @@ CHANGES = {'added': '新增', 'meaning': '口径变更', 'wording': '只改了�
 SEPARATORS = re.compile(r'[\s,，、;；。.!！?？:：()（）\[\]「」《》"“”\'‘’]+')
 _lock = threading.Lock()
 _snapshots = {}          # (仓库, 场景目录, 提交) → Snapshot；一个进程里同一个提交只解析一次
-_fetching = {}           # 数据目录 → 正在进行的那次 fetch 结束时置位的事件
+_fetching = {}           # fetch 记录的位置 → 正在进行的那次 fetch 结束时置位的事件
 
 
 def require(project):
@@ -44,28 +44,25 @@ def require(project):
         reject(409, 'online-branch-required', 'scenarios', '还没有声明场景目录（config.yaml 的 scenarios）')
     if not project.online_branch:
         reject(409, 'online-branch-required', 'scenarios.online_branch',
-               '还没有声明线上分支：在本机看板“设置 → 仓库与场景目录”填写线上分支（线上代码所在的分支，如 main），'
+               '还没有声明线上分支：在本机看板“设置 → 线上分支”填写线上代码所在的分支（如 main），'
                '或在 config.yaml 的 scenarios 下写 online_branch')
     return Path(project.repos[project.scenario_repo]), project.scenario_path.as_posix(), project.online_branch
 
 
-# ---- 取得线上分支 ----
+# ---- 取得远端分支 ----
+# 线上分支与资料分支（sources）用同一套节奏：各自的 fetch 记录是数据目录里的一个文件。
 
-def stamp_path(project):
-    return project.data / 'online-fetch.json'
-
-
-def read_stamp(project, branch):
-    """上一次 fetch 的记录 {branch, tried, at, error}：tried 是上次尝试的时刻，at 是上次成功取得的时间；换了线上分支后从头算。"""
+def read_stamp(path, repo, branch):
+    """上一次 fetch 的记录 {repo, branch, tried, at, error}：tried 是上次尝试的时刻，at 是上次成功取得的时间；换了仓库或分支后从头算。"""
     try:
-        value = json.loads(stamp_path(project).read_text(encoding='utf-8'))
+        value = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return {}
-    return value if isinstance(value, dict) and value.get('branch') == branch else {}
+    return value if isinstance(value, dict) and (value.get('repo'), value.get('branch')) == (str(repo), branch) else {}
 
 
 def fetch(repo, branch):
-    """fetch 线上分支；失败时返回原因，成功返回 None。去掉会把 git 指到别处的 GIT_* 环境变量，SSH 的设置留着。"""
+    """fetch 远端的一个分支；失败时返回原因，成功返回 None。去掉会把 git 指到别处的 GIT_* 环境变量，SSH 的设置留着。"""
     env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_') or key in ('GIT_SSH', 'GIT_SSH_COMMAND')}
     env['GIT_TERMINAL_PROMPT'] = '0'
     try:
@@ -76,18 +73,26 @@ def fetch(repo, branch):
         return f'git fetch 超过 {FETCH_TIMEOUT} 秒没有完成'
     except OSError as failure:
         return str(failure)
-    return (os.fsdecode(done.stderr).strip().splitlines() or ['git fetch 失败'])[-1][:300] if done.returncode else None
+    return why(done.stderr) if done.returncode else None
 
 
-def refresh(project, *, force=False):
-    """按需 fetch 线上分支，返回 fetch 记录。失败不报错：记下原因，调用方用上一次取到的内容。
+def why(stderr):
+    """git 报错里写明原因的那一行：空行后面是套话，“Could not read from remote repository”只说读不了，原因在它前面。"""
+    said = os.fsdecode(stderr).strip().split('\n\n')[0].splitlines()
+    told = [line for line in said if 'Could not read from remote repository' not in line]
+    if any("couldn't find remote ref" in line for line in told):
+        return '远端没有这个分支'
+    return (told or said or ['git fetch 失败'])[-1].strip()[:300]
+
+
+def pull(repo, branch, path, *, force=False):
+    """按需 fetch 一个仓库的 origin/<分支>，返回 fetch 记录（存在 path）。失败不报错：记下原因，调用方用上一次取到的内容。
     force 是有人要求立刻重新读取（刚合并完想马上看到）：不等缺省间隔，只隔 FORCED_INTERVAL。
 
     fetch 期间不占着锁：别的请求照常读上一次取到的内容。要求立刻重新读取的、以及还从没取到过的，等正在进行的那次 fetch 结束。"""
-    repo, _, branch = require(project)
-    key = str(project.data)
+    key = str(path)
     with _lock:
-        stamp = read_stamp(project, branch)
+        stamp = read_stamp(path, repo, branch)
         running = _fetching.get(key)
         if running is None:
             if time.time() - stamp.get('tried', 0) < (FORCED_INTERVAL if force else FETCH_INTERVAL):
@@ -96,26 +101,41 @@ def refresh(project, *, force=False):
     if running is not None:
         if force or not stamp.get('at'):
             running.wait(FETCH_TIMEOUT + 5)
-            return read_stamp(project, branch)
+            return read_stamp(path, repo, branch)
         return stamp
 
     def keep(value):
+        value = dict(value, repo=str(repo), branch=branch)
         try:
-            temporary = stamp_path(project).with_suffix('.json.tmp')
+            temporary = path.with_suffix('.json.tmp')
             temporary.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
-            os.replace(temporary, stamp_path(project))
+            os.replace(temporary, path)
         except OSError:
             pass
         return value
     try:
         # 先记下这次尝试的时刻：同时运行的别的命令（各是一个进程）看到后不再重复 fetch。
-        keep(dict(branch=branch, tried=time.time(), error=stamp.get('error'), at=stamp.get('at')))
+        keep(dict(tried=time.time(), error=stamp.get('error'), at=stamp.get('at')))
         error = fetch(repo, branch)
-        return keep(dict(branch=branch, tried=time.time(), error=error,
+        return keep(dict(tried=time.time(), error=error,
                          at=stamp.get('at') if error else datetime.now(timezone.utc).isoformat()))
     finally:
         with _lock:
             _fetching.pop(key).set()
+
+
+def tip_of(repo, branch):
+    """本机这份仓库里 origin/<分支> 现在的提交；没有时返回 None。"""
+    try:
+        return gitops.text(repo, 'rev-parse', '--verify', '--quiet', f'refs/remotes/origin/{branch}^{{commit}}') or None
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+
+def refresh(project, *, force=False):
+    """按需 fetch 线上分支，返回 fetch 记录（见 pull）。"""
+    repo, _, branch = require(project)
+    return pull(repo, branch, project.data / 'online-fetch.json', force=force)
 
 
 def blob(repo, commit, path):
@@ -202,10 +222,7 @@ def tip(project, *, local=True):
     """(场景仓库, 场景目录, 线上分支现在的提交, fetch 记录)。读不到时的原因只在本机写明（git 的报错里有远端地址）。"""
     repo, directory, branch = require(project)
     stamp = refresh(project)
-    try:
-        commit = gitops.text(repo, 'rev-parse', '--verify', '--quiet', f'refs/remotes/origin/{branch}^{{commit}}')
-    except (subprocess.CalledProcessError, OSError):
-        commit = None
+    commit = tip_of(repo, branch)
     if not commit:
         reason = (stamp.get('error') or '核对线上分支的名称') if local else '请看板所在机器的使用者核对线上分支的名称与仓库的远端访问'
         reject(409, 'online-branch-not-found', 'scenarios.online_branch', f'场景仓库里没有 origin/{branch}：{reason}')
@@ -278,7 +295,7 @@ def baseline(project, root):
     （merge-base）的内容索引，用来分清“这个分支改了”与“这个分支只是还没合入线上分支后来的改动”，求不出时为 None。
     没有声明线上分支或读不到时底为 None，说明写是哪一种；读不到的原因另给，只在本机显示（git 的报错里可能有远端地址）。"""
     if not project.scenario_repo or not project.online_branch:
-        return None, '还没有声明线上分支，看板不登记各分支进行中的改动：在本机看板“设置 → 仓库与场景目录”填写线上分支', None
+        return None, '还没有声明线上分支，看板不登记各分支进行中的改动：在本机看板“设置 → 线上分支”填写', None
     try:
         repo, directory, commit, _ = tip(project)
     except APIError as error:

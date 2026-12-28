@@ -5,7 +5,7 @@ source: ["使用者决定（2026-12-16）：写回要自动化，优化 Flow Boa
 status: "accepted"
 tags: ["写回", "settle_doubts", "常驻 Agent", "MCP", "关闭存疑", "确认记录", "write_back", "交给开发"]
 symbols: ["authoring.write_back", "mcp.settle_doubts", "mcp.mismatches", "sop_rules.layout"]
-related: ["rules/rule-doubts-decided-by-people.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md"]
+related: ["rules/rule-doubts-decided-by-people.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "decisions/2026-12-09-standing-agent-confirmer-and-iteration-branch.md", "decisions/2026-12-23-sop-source-tracking.md"]
 ---
 # 常驻 Agent 在存疑都定下后经 MCP 把决定写回业务 SOP 并关闭存疑
 
@@ -14,7 +14,7 @@ related: ["rules/rule-doubts-decided-by-people.md", "decisions/2026-12-07-online
 - **工具**（`settle_doubts` → `authoring.write_back`）：参数是 SOP 文件名、存疑编号、改写或新增的规则整节 `[{rule, text}]`、写回人，可选分支。改写由调用方（常驻 Agent 的 Codex）完成，看板只做确定的事：找文件、替换整节、校验、记确认、关存疑。
 - **找文件**：本机看板登记的检出里，场景目录有这份 SOP 的那个；几个都有时要给分支，只在别的机器上时拒绝。cw2 的 `ChatWILL关键指标口径-20261204.md` 在本机 worktree `f-blur-1204-metrics` 里（未提交）。
 - **改写**（`sop_rules.layout` 定位「业务规则」一节和每条规则的行范围）：已有规则整节替换，标题级别不变，原来的来源摘录（`>` 开头的行）必须原样保留（试写时 Codex 把一句摘录的“与”改成了“、”）；新增的编号接着往后排，放在这一节末尾；text 只能含这一条规则。改完用 `sop_check` 校验，不合格时文件不动、存疑不关。
-- **确认记录**：去掉原来的「确认记录」再追加，第一行的确认人是做这些决定的人（取自存疑的 `decided_by`），写明存疑编号和“<写回人> 经 MCP 写回”，原来的确认行保留在后面。
+- **确认记录**：第一行加上确认人，即做这些决定的人（取自存疑的 `decided_by`），写明存疑编号和“<写回人> 经 MCP 写回”；原来的确认行与资料保留在后面。声明了资料位置的，一并记下资料还没写上的规则（decisions/2026-12-23-sop-source-tracking.md）。
 - **关闭与登记**：写入后关闭存疑（`doubts.close`，说明写随哪几条规则写回），再扫描这个检出，把改动登记为进行中的改动，`get_rule` 马上看得到写回后的一版。不提交 git，随分支由开发者提交。
 - **参数核对**：`mcp.mismatches` 支持数组（条数、每一项）和对象（字段、必填），工具声明的 `maxLength` 也核对。
 

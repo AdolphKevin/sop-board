@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 HEADING = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.+?)\s*$')
 FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})([^`]*)$')
 LIST = re.compile(r'^\s*([-+*]|\d+[.)])\s+(.+)$')
+QUOTE = re.compile(r'^\s*>\s?(.*)$')      # 引用的资料原文，一行一处（见 quotes）
 
 
 def link_end(raw, start):
@@ -147,6 +148,13 @@ def render(raw, path, used=None):
             output.append(f'<h{level} id="{escape(anchor)}">{rendered}</h{level}>')
             index += 1
             continue
+        if QUOTE.match(line):
+            quoted = []
+            while index < len(lines) and (found := QUOTE.match(lines[index])):
+                quoted.append(inline(found[1])[0])
+                index += 1
+            output.append('<blockquote>' + '<br>\n'.join(quoted) + '</blockquote>')
+            continue
         if table_start(lines, index):
             headers = cells(line)
             index += 2
@@ -172,7 +180,7 @@ def render(raw, path, used=None):
         paragraph = [line]
         index += 1
         while index < len(lines) and lines[index].strip() and not (HEADING.match(lines[index]) or
-                FENCE.match(lines[index]) or LIST.match(lines[index]) or table_start(lines, index)):
+                FENCE.match(lines[index]) or LIST.match(lines[index]) or QUOTE.match(lines[index]) or table_start(lines, index)):
             paragraph.append(lines[index])
             index += 1
         output.append('<p>' + '<br>\n'.join(inline(part)[0] for part in paragraph) + '</p>')

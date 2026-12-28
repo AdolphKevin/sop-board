@@ -6,6 +6,15 @@
 
 - Python 3.10+、uv、Git、`lsof`、支持 POSIX 进程组的本机环境；Web 场景要 ego 浏览器（ego lite，`ego-browser` 在 PATH 上）。
 - 被测版本用 `uv tool install <本仓检出>` 安装，或在检出目录用 `uv run sop-board …`。
+- 不动本机正在用的版本时，把被测版本装到临时目录 `$V`，并把 `$V/bin` 放在 PATH 首位。会话读的是客户端里装的技能，所以 `agent` 入口还要把被测版本的技能链接进演示 app，并让会话只读项目设置：
+
+  ```sh
+  UV_TOOL_DIR=$V/tools UV_TOOL_BIN_DIR=$V/bin uv tool install <本仓检出>
+  mkdir -p $T/app/.claude/skills && echo '.claude/' >> $T/app/.git/info/exclude
+  ln -s $V/tools/sop-board/lib/python3.*/site-packages/sop_board/skills/sop-board $T/app/.claude/skills/sop-board
+  cd $T/app && claude --setting-sources project
+  ```
+- 看板与命令都带上 `SOP_BOARD_HOME=<本轮的数据根目录>`：操作者姓名存在 `SOP_BOARD_HOME/operator`，不随 `--data` 走，不设时在演示看板改署名会改掉本机真实项目的署名。
 - 每轮使用新的临时数据目录（`--data`）、新的演示仓库和空闲端口；留证后停止 `sop-board serve` 及其环境，用 `browser close` 结束本轮建的任务空间，再删除临时目录。
 - 看板守护进程可以在用户终端或 agent 会话中启动。身份浏览器是 ego 里的任务空间，ego 窗口总是有界面；演示项目的身份资料 `sop-demo-merchant`、`sop-demo-merchant2` 须先由人在 ego 窗口里建立。
 
@@ -51,8 +60,25 @@ python3 -m http.server 28890 --bind 127.0.0.1 --directory "$R"
 
 - 第二条是生成器打印的命令，在单独的终端前台运行。用 Ctrl-C 停止，即可模拟远端取不到。再运行同一命令恢复。
 - 每个仓库在 `$R/demo-shop/<名>.git` 有一个裸仓库。origin 从 `http://127.0.0.1:28890/demo-shop/<名>.git` 拉取，推送走对应的本机裸仓库路径，登记的仓库身份是 `127.0.0.1/demo-shop/<名>`。首次生成已推送 main，之后每次推送会刷新 HTTP 拉取所需的信息。
-- 在本机看板设置页「仓库与场景目录」填写线上分支 `main`。场景里说的「合入线上分支」是在 `$T/app` 的 main 提交（来自其他分支的改动先合并），再运行 `git push origin main`。
+- 在本机看板设置页「线上分支」选 `main`。场景里说的「合入线上分支」是在 `$T/app` 的 main 提交（来自其他分支的改动先合并），再运行 `git push origin main`。
 - 这组选项用于新建。已按此方式生成的演示仓库，可用不带这组选项的 `--reuse` 另行登记。
+
+### 资料仓库
+
+验收资料的出处与变化（RUL-08）时，上面的生成命令再加 `--with-docs`。它另生成资料仓库 `$T/docs`（不登记进项目），`prd/` 下有演示 PRD、`decisions.md` 与 `other.md`，由同一个 HTTP 服务提供 origin。部分退款材料由测试者复制进场景目录；别人改资料用另一个副本 `$O`：
+
+```sh
+cp examples/demo-shop/materials/partial-refund.md examples/demo-shop/materials/partial.yaml "$T/app/docs/sop/"
+git clone http://127.0.0.1:28890/demo-shop/docs.git "$O"
+git -C "$O" config remote.origin.pushurl "$R/demo-shop/docs.git"
+```
+
+- 资料位置在本机设置页「产品资料」选仓库 `docs`（`$T/docs`）、分支 `main`、目录 `prd`。
+- 看板按节奏取最新的资料（reference.md §9“资料的出处与变化”）。`sop prepare` 与 `run prepare` 距上一次取得满 15 秒再运行。`status` 与页面最多 5 分钟后才看得到别人的改动：初始状态要求资料已经变了的（RUL-08-P04、RUL-08-N01），先等 `sop-board status` 列出“资料变了”，再开会话或开始操作。
+- Notion 测试库（RUL-08-P03、P05、N01）：由使用者在自己的工作区建一个只给验收用的库，照 rules.yaml 文件头放两条需求和两份方案，`PRD` 字段链到方案；再在 Notion 开发者门户建一个 OAuth 连接（内容权限 Read、Update、Insert content，重定向地址 `http://localhost:47290/notion/callback`）。连接的密钥填在设置页，登录与选中测试库由使用者在浏览器里完成。另一种接法是个人令牌：由使用者在 https://www.notion.so/developers/tokens 建，自己填在设置页；它看得到使用者能看的全部页面，“取消共享”那一步要改成让这个账号打不开那一页。
+- 别人改 Notion 时直接在页面上改；看板距上一次取得满 15 秒才去取，命令行的 `status` 也是。登录得到的令牌在 `$SOP_BOARD_HOME/notion-oauth.json`，验收用自己的 `SOP_BOARD_HOME`，不动使用者平时用的那一份。
+- 没有真实 Notion 时，环境变量 `SOP_BOARD_NOTION_API=http://127.0.0.1:<端口>` 可以把看板指向本机的模拟服务，只用于自检，不能当作验收证据。
+- RUL-08-P02 的存疑在登记之后造：`sop-board doubt raise --rule 'partial-refund.md#R2' --title … --text …`，再用 `sop-board doubt decide <编号> --as 林审 --text <决定>` 记下决定。
 
 ### 两个环境与演示测试环境
 
@@ -166,7 +192,7 @@ SOP_BOARD_HOME=$HB sop-board serve shop-b --port <端口B> --lan
 
 用双环境演示项目启动 `serve demo --data "$D" --lan`，启动环境设好 DEMO_SEED_TOKEN、DEMO_MERCHANT_PASSWORD。浏览器操作用看板的身份浏览器（ego 任务空间），经 `sop-board browser do` 进行。
 
-在本机设置页“环境”一节增加 test 环境的入口地址并保存，保存前后保留截图及不含凭据取值的请求、响应；核对只改了这一节，工作台与 `status` 列出两个环境，`run prepare --env test` 可选。前置数据一节的配方可用环境随之出现 test。
+在本机设置页“验收环境”添加 test 环境的入口地址并保存，保存前后保留截图及不含凭据取值的请求、响应；核对 config.yaml 里只多了这个环境，工作台与 `status` 列出两个环境，`run prepare --env test` 可选。
 
 内网权限用 --lan 实际打印的非回环地址：浏览器截图顶栏没有设置，页面直访与 GET/POST 设置接口均为 403 local-only，不带配置；另存跨源本机 POST 的 cross-origin 响应和配置摘要不变的证据。程序从临时文件读共享库密码与凭据取值，逐个搜索页面源码、设置响应、status 与 serve 输出、内网工作台 HTML 与 /api/board，只输出命中文件与计数。
 

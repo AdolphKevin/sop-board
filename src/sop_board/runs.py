@@ -21,7 +21,7 @@ import sys
 
 import yaml
 
-from . import config, daemon, dispositions, fixture_state, gitops, guards, ledger, probes, progress, scenarios, status, works
+from . import config, daemon, dispositions, fixture_state, gitops, guards, ledger, probes, progress, scenarios, sources, status, works
 from .defect_links import normalize as normalize_defect
 from .entries import identities as entry_identities
 from .errors import APIError, reject
@@ -160,7 +160,8 @@ def recorded_item(key, state, result_id, note, cause, suspect_defect, finding, r
 
 
 def write_brief(directory, work_id, scope, entries, browser_problems, fixtures, environment=None,
-                invalid_files=(), selected_dispositions=(), selected_holds=(), resolved=(), skipped=(), limit_seconds=progress.LIMIT):
+                invalid_files=(), selected_dispositions=(), selected_holds=(), resolved=(), skipped=(), limit_seconds=progress.LIMIT,
+                source_prompts=None):
     environment = environment or {}
     counts = {}
     for item in scope:
@@ -189,6 +190,9 @@ def write_brief(directory, work_id, scope, entries, browser_problems, fixtures, 
     if skipped:
         lines += ['', '## 入口探测排除的场景', '']
         lines += [f"- {item['scenario']}：{item['finding']}。已登记为未执行。" for item in skipped]
+    if source_prompts:
+        lines += ['', '## 业务规则的资料', '', '本轮场景引用的业务 SOP 和它的资料没有对上，或没有比较。照场景执行，不改 SOP 与资料；在报告里转述以下几条：', '']
+        lines += [f'- {line}' if not line.startswith(' ') else line for line in sources.lines(source_prompts, local=False)]
     missing = {name: var for name, var in (environment.get('missing_address_env') or {}).items() if name in entries}
     if missing:
         lines += ['', '## 入口地址缺失', '']
@@ -392,6 +396,8 @@ def prepare(context, requested, *, session=None, launch=None, identities=None, w
     operator = config.require_operator()
     found, derived, scope = validate_scope(context, requested, environment=chosen_env['name'], session=executor, launch=launch)
     scenes = found['scenarios']
+    # 业务 SOP 的资料提示：取一次最新的资料再比。占用环境与身份之前做，远端慢时不耽误别人。
+    all_prompts = sources.prompts(context, force=True)
     # 产品快照只交给守护进程比较本机环境：与环境启动时不同就重启。不记在运行上；别的环境不比较。
     digest = (gitops.product_digest(checkout.paths, project.exclusions(guards.test_exclusions(context)))
               if chosen_env['local'] else None)
@@ -436,6 +442,8 @@ def prepare(context, requested, *, session=None, launch=None, identities=None, w
         keys = {item['scenario'] for item in scope}
         # 探测后留下的入口，加上点名另外取得的身份所属的入口（它们不参加探测）。
         entries = {name: entries[name] for name in sorted({scenes[key]['verify'] for key in keys} | set(extra.values()))}
+        source_prompts = sources.narrow(all_prompts, {Path(ref.partition('#')[0].strip()).name
+                                                      for key in keys for ref in scenes[key].get('refs') or []})
         selected_dispositions = dispositions.listed(derived['items'], keys)
         held = selected_holds(derived, keys)
         resolved = [(key, cause, item) for key in sorted(keys)
@@ -451,7 +459,7 @@ def prepare(context, requested, *, session=None, launch=None, identities=None, w
             fixture_state.append(directory, 'prepare', chosen_env['name'], state)
         materialize(context, directory, work_id, scope, scenes, entries, environment, browsers, browser_problems,
                     invalid_files(found), selected_dispositions=selected_dispositions, held=held, resolved=resolved,
-                    skipped=skipped, launch=launch, state=state)
+                    skipped=skipped, launch=launch, state=state, source_prompts=source_prompts)
         prepared_at = now()
         by_entry = {report['entry']: report['at'] for report in reports}
         data = progress.initial(project.scenario_timeout, prepared_at, [
@@ -470,7 +478,7 @@ def prepare(context, requested, *, session=None, launch=None, identities=None, w
                                        addresses={} if chosen_env['local'] else dict(environment.get('address_env', {})),
                                        credentials={} if chosen_env['local'] else dict(environment.get('credentials', {}))),
                       services=public_services(environment.get('services', [])), not_running=environment.get('not_running', []),
-                      missing_address_env=environment.get('missing_address_env', {}))
+                      missing_address_env=environment.get('missing_address_env', {}), source_prompts=source_prompts)
         (directory / 'prepare.json').write_text(json.dumps(output, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         result = dict(sessions=[executor], environment=chosen_env['name'])
         with store.lock:
@@ -556,7 +564,8 @@ def launch_note(context, launch):
 
 
 def materialize(context, directory, work_id, scope, scenes, entries, environment, browsers, browser_problems,
-                invalid_files=(), *, selected_dispositions=(), held=(), resolved=(), skipped=(), launch=None, state=()):
+                invalid_files=(), *, selected_dispositions=(), held=(), resolved=(), skipped=(), launch=None, state=(),
+                source_prompts=None):
     project, checkout = context.project, context.checkout
     reasons = {item['scenario']: item['reason'] for item in scope}
     selected = [dict(scenes[key], key=key, reason=reasons[key]) for key in reasons]
@@ -595,7 +604,7 @@ def materialize(context, directory, work_id, scope, scenes, entries, environment
     (directory / 'run.env').write_text(''.join(f"{name}={shlex.quote(str(value))}\n" for name, value in sorted(env_lines.items())),
                                        encoding='utf-8')
     write_brief(directory, work_id, scope, entries, browser_problems, project.fixtures, environment, invalid_files,
-                selected_dispositions, held, resolved, skipped, project.scenario_timeout)
+                selected_dispositions, held, resolved, skipped, project.scenario_timeout, source_prompts)
     from . import definitions, notes
     try:
         # 本机的产品级定义随准备发布到共享副本，供新成员加入时预填；失败不影响这次准备。

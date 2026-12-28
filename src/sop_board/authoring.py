@@ -10,19 +10,17 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import shutil
 from string import Template
 
 import yaml
 
-from . import config, scenarios, status
+from . import config, scenarios, sources, status
 from .errors import APIError, reject
 from .sop_markdown import FENCE, HEADING, inline, render
 from .store import dumps, now
 from .time_format import local_time
 
 SOP_HEADINGS = ('业务目标与范围', '角色', '业务规则', '流程图', '禁止的副作用', '未覆盖范围')
-CONFIRMATION = '## 确认记录'
 
 
 # ---- 收件箱 ----
@@ -265,34 +263,47 @@ def merge_submit(context, work_id=None):
 
 # ---- 业务 SOP ----
 
-def sop_prepare(context, sources):
-    if not sources:
-        reject(422, 'source-required', 'source', '至少给出一份资料')
-    if len(sources) > 32:
-        reject(422, 'source-invalid', 'source', '资料最多 32 份')
-    paths = []
-    for value in sources:
-        path = Path(value).expanduser().resolve()
-        if not path.is_file() or path.stat().st_size > 20 * 1024 * 1024:
-            reject(422, 'source-invalid', 'source', f'资料不存在或超过 20 MiB：{value}')
-        paths.append(path)
-    work_id, directory, operator = create_work(context, 'author', scope=[str(p) for p in paths])
+def sop_prepare(context, values):
+    """准备一次 SOP 编写：values 是资料文件与 Notion 页面的链接。声明了资料位置时，里面的文件取资料分支上最新的一版（见 sources）。"""
+    found, place, left, further = sources.collect(context, values)
+    work_id, directory, operator = create_work(context, 'author', scope=[item['name'] for item in found])
     listing = []
-    for index, path in enumerate(paths, 1):
-        target = directory / 'sources' / f'S{index}' / path.name
+    for index, item in enumerate(found, 1):
+        target = directory / 'sources' / str(index) / (sources.basename(item['name']) + ('.md' if sources.on_notion(item) else ''))
         target.parent.mkdir(parents=True)
-        shutil.copyfile(path, target)
-        listing.append(dict(id=f'S{index}', name=path.name, path=str(target), sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+        target.write_bytes(item.pop('raw'))
+        listing.append(dict(item, path=str(target)) if place else dict(name=item['name'], path=str(target), sha256=item['sha256']))
     (directory / 'sources.json').write_text(dumps(listing), encoding='utf-8')
+    if place and place.git:
+        (directory / 'place.json').write_text(dumps(place.git.mark()), encoding='utf-8')
     from . import doubts, inflight
     (directory / 'inflight.json').write_text(dumps(inflight.material(context)), encoding='utf-8')
     # 还没写回的口径存疑：已决定的按决定改 SOP，待决定的先问使用者。
     (directory / 'doubts.json').write_text(dumps(doubts.material(context)), encoding='utf-8')
-    target_dir = context.checkout.scenarios_dir(context.project)
-    prompt = Template(files('sop_board').joinpath('prompts', 'author-sop.md').read_text(encoding='utf-8')).substitute(
-        work=work_id, directory=directory, target=target_dir, headings='、'.join(SOP_HEADINGS))
+    prompts = files('sop_board').joinpath('prompts')
+    section = sources_section(context.project, prompts, place and place.git)
+    prompt = Template(prompts.joinpath('author-sop.md').read_text(encoding='utf-8')).substitute(
+        work=work_id, directory=directory, target=context.checkout.scenarios_dir(context.project), headings='、'.join(SOP_HEADINGS),
+        place=f'\n{section}' if section else '')
     (directory / 'prompt.md').write_text(prompt, encoding='utf-8')
-    return dict(ok=True, work=work_id, directory=str(directory), prompt=str(directory / 'prompt.md'), sources=listing)
+    return dict(ok=True, work=work_id, directory=str(directory), prompt=str(directory / 'prompt.md'), sources=listing,
+                unread=left, linked=further, source_prompts=sources.prompts(context, place=place, force=True))
+
+
+def sources_section(project, prompts, git):
+    """prompt.md 的「资料位置」一节：声明了资料位置（Git）或连接了 Notion 时才有，只写用得上的那几种。"""
+    parts = []
+    if git:
+        parts.append(('author-sop-sources-git.md', dict(label=git.label, clone=git.repo, branch=git.branch)))
+    if project.notion:
+        parts.append(('author-sop-sources-notion.md', dict(prd=project.notion['prd'])))
+    if not parts:
+        return None
+    where, writing = zip(*(Template(prompts.joinpath(name).read_text(encoding='utf-8')).substitute(values).split('\n\n===\n\n')
+                           for name, values in parts))
+    both = '两边都写了的，两边的原文各引用一行：哪一边单独改了都指得出来。' if len(parts) > 1 else ''
+    return Template(prompts.joinpath('author-sop-sources.md').read_text(encoding='utf-8')).substitute(
+        places='\n'.join(where), writing='\n'.join(part.rstrip('\n') for part in writing), both=both)
 
 
 def sop_check(text, name, directory):
@@ -321,14 +332,14 @@ def sop_check(text, name, directory):
             problems.append(where + f"{item['file']} 的业务规则里没有 {item['number']}")
     for sop, items in listed.items():
         problems.append(f'{sop} 现有的规则：' + ('、'.join(title[:30] for _, title in items) if items else '没有（「业务规则」一节里没有 R<n> 小节）'))
-    if CONFIRMATION in text:
-        problems.append('正文已有确认记录；确认信息由命令追加')
     return problems
 
 
-def sop_submit(context, file, *, by, work_id=None, settles=()):
+def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), note=None):
     """一次编写工作可分别提交多份 SOP（新 SOP 与随之改正的已有 SOP），结果累计为 files 清单。
-    settles 是这份 SOP 写回了决定的口径存疑编号：提交前核对它们都已有人的决定，提交成功后关闭。"""
+    文末的确认记录由这里更新：确认人、时间与这次用到的资料，其余资料保留（见 sources.register）。
+    settles 是这份 SOP 写回了决定的口径存疑编号：提交前核对它们都已有人的决定，提交成功后关闭。
+    source_ok 是和资料对不上、但写明不用改的规则编号，note 是理由。"""
     work = load_work(context, 'author', work_id)
     if settles:
         from . import doubts
@@ -337,24 +348,25 @@ def sop_submit(context, file, *, by, work_id=None, settles=()):
     target_dir = context.checkout.scenarios_dir(context.project).resolve()
     if not path.is_file() or not path.is_relative_to(target_dir) or path.suffix != '.md':
         reject(422, 'sop-invalid', 'file', f'SOP 须是场景目录 {target_dir} 下的 .md 文件')
-    text = path.read_text(encoding='utf-8')
+    text, record = sources.split(path.read_text(encoding='utf-8'))
     problems = sop_check(text, path.name, target_dir)
     if problems:
         reject(422, 'sop-invalid', 'content', '；'.join(problems))
     earlier = json.loads(work['result']).get('files', []) if work['result'] else []
     submitted = [item for item in earlier if item['file'] != path.name]
-    listing = json.loads((Path(work['dir']) / 'sources.json').read_text(encoding='utf-8'))
+    before = [one for item in earlier if item['file'] == path.name for one in item.get('registered', ())]
     confirmed_at = now()
-    stamp = datetime.fromisoformat(confirmed_at).astimezone().strftime('%Y-%m-%d %H:%M')
-    record = [CONFIRMATION, '', f'- 确认人：{by}（{stamp}，sop-board sop submit）'] + \
-             [f"- 资料 {s['id']}：{s['name']}（sha256 {s['sha256'][:16]}）" for s in listing]
-    path.write_text(text.rstrip() + '\n\n' + '\n'.join(record) + '\n', encoding='utf-8')
+    record, registered, check = sources.register(context, path.name, text, record, Path(work['dir']), by=by, at=confirmed_at,
+                                                 again=bool(before), source_ok=source_ok, note=note)
     from . import works
     from .checkouts import branch_of
-    submitted.append(dict(file=path.name, confirmed_by=by, confirmed_at=confirmed_at))
+    submitted.append(dict(file=path.name, confirmed_by=by, confirmed_at=confirmed_at, registered=[*before, registered]))
     works.finish(context.store, work, checkout=context.checkout.name, branch=branch_of(context.project, context.checkout),
                  result=dict(files=submitted))
-    result = dict(ok=True, work=work['id'], file=str(path), confirmed_by=by, files=submitted)
+    path.write_text(text.rstrip() + '\n\n' + record.render(), encoding='utf-8')
+    result = dict(ok=True, work=work['id'], file=str(path), confirmed_by=by,
+                  files=[{field: item[field] for field in ('file', 'confirmed_by', 'confirmed_at')} for item in submitted],
+                  source_check=check)
     if settles:
         from . import doubts
         result['settled'] = doubts.close(context.store, settles, by=by, note=f'随 {path.name} 写回（sop submit）')['closed']
@@ -367,7 +379,8 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
     rules 是改写后或新增的规则整节 [{rule, text}]：text 以这条规则的标题开头，到下一条规则之前为止；已有的规则整节替换，
     新增的编号接着往后排、放在「业务规则」一节末尾。文件取本机检出场景目录里的这份 SOP（几个检出都有时用 branch 指定）。
     校验与 sop submit 相同，存疑没有人的决定、挂在别的 SOP 上或改完不合格时，文件不动、存疑不关。
-    合格时去掉原来的确认记录再追加一条：确认人是做决定的人，写明按哪几条存疑的决定、由谁写回，原来的确认行保留在后面。"""
+    合格时在文末的确认记录里加一行：确认人是做决定的人，写明按哪几条存疑的决定、由谁写回，原来的确认行与资料保留在后面。
+    一并核对改过的规则引用的资料原文（见 sources.written_back）。"""
     from . import checkouts, doubts, sop_rules
     by = signer_name(by)
     ids = list(dict.fromkeys(doubt_ids or []))
@@ -395,9 +408,7 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
     checkout = found[0]
     directory = checkout.scenarios_dir(context.project)
     path = directory / name
-    raw = path.read_text(encoding='utf-8')
-    head, marker, tail = raw.partition('\n' + CONFIRMATION)
-    earlier = [line for line in tail.split('\n') if line.startswith('- ')] if marker else []
+    head, record = sources.split(path.read_text(encoding='utf-8'))
     shape = sop_rules.layout(head)
     if shape is None:
         reject(422, 'sop-invalid', 'file', f'{name} 没有「业务规则」一节')
@@ -461,23 +472,27 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
     problems = sop_check(text, name, directory)
     if problems:
         reject(422, 'sop-invalid', 'rules', '；'.join(problems))
+    from .cli import Context, scene_board
+    target = Context(context.project, context.store, checkout)
     deciders = list(dict.fromkeys(row['decided_by'] for row in rows))
     numbers_text = '、'.join(f'#{number}' for number in ids)
     stamp = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')
-    record = [CONFIRMATION, '', f"- 确认人：{'、'.join(deciders)}（口径存疑 {numbers_text} 的决定，{by} 经 MCP 写回，{stamp}）", *earlier]
+    record = record or sources.Record()
+    place, lacking = sources.written_back(target, name, head, text, record)
+    record.signers.insert(0, f"- 确认人：{'、'.join(deciders)}（口径存疑 {numbers_text} 的决定，{by} 经 MCP 写回，{stamp}）")
     staged = path.with_name(path.name + '.writing')
-    staged.write_text(text.rstrip() + '\n\n' + '\n'.join(record) + '\n', encoding='utf-8')
+    staged.write_text(text.rstrip() + '\n\n' + record.render(), encoding='utf-8')
     staged.replace(path)
     written = [*sorted(replaced, key=lambda rule: int(rule[1:])), *(rule for rule, _ in sorted(added, key=lambda pair: int(pair[0][1:])))]
     closed = doubts.close(context.store, ids, by=by, note=f"随 {name} 的 {'、'.join(written)} 写回（{by} 经 MCP）")
     try:
         # 改过的规则马上登记为这个检出进行中的改动，别处取口径时看到的就是写回后的一版。
-        from .cli import Context, scene_board
-        scene_board(Context(context.project, context.store, checkout))
+        scene_board(target)
     except Exception:   # noqa: BLE001 —— 写回与关闭已经完成；登记失败时下次扫描这个检出会补上
         pass
     return dict(ok=True, file=name, checkout=checkout.name, branch=branches[checkout.name], rules=written,
-                settled=closed['closed'], unchanged=closed['unchanged'])
+                settled=closed['closed'], unchanged=closed['unchanged'],
+                sources_behind=record.behind if place else [], sources_lacking=lacking, sources_note=place.note() if place else None)
 
 
 def sop_files(context):

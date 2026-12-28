@@ -1,0 +1,25 @@
+metadata:
+  requirement: "部分退款：买家可以申请不超过实付金额的部分退款"
+  version: 1
+  owner: "演示负责人"
+  status: confirmed
+  sources:
+    - {ref: "prd-partial-refund.md", version: "演示 v1", confirmed_by: "演示负责人"}
+sops:
+  - id: PARTIAL-R1
+    title: 部分退款的金额
+    actor: 买家
+    entry: 退款接口 POST /api/refunds
+    negative_exempt: 演示材料只放一条正向场景，用来核对资料提示
+    scenarios:
+      - id: PARTIAL-R1-P01
+        polarity: positive
+        title: 申请不超过实付金额的部分退款成功
+        actor: 买家
+        priority: P0
+        verify: api
+        initial_state: ["订单 E 实付 99.00 元，已签收 2 天，没有退款记录"]
+        steps: ["POST /api/refunds，order_id 为订单 E，amount 为 40", "GET /api/refunds?order_id=订单 E"]
+        expected: ["退款接口返回 201，金额为 40.00，状态为已退款", "查询只有一条订单 E 的退款，金额 40.00"]
+        forbidden_effects: ["退款金额超过 99.00 元"]
+        refs: ["partial-refund.md#R1"]

@@ -4,6 +4,8 @@
     python3 make_demo.py <目标目录> --data <数据根目录>     # 另外 init 为项目 demo，并装好数据目录模板
 
 线上口径演示项目可加 --origin-dir <远端目录> --origin-port <端口>，生成能经回环 HTTP 拉取的 origin。
+再加 --with-docs，另生成资料仓库 docs：prd/ 下有部分退款的演示 PRD、口径清单 decisions.md 与无关的 other.md。它不登记进项目，
+在设置页填成资料位置后使用。
 
 库存演示项目（--with-stock）另生成第三个仓库 stock（库存服务，商城下单依赖它），app 多出场景文件 stock、
 SOP stock.md 与守护索引，配置声明 shop、stock 两个服务（adapter.services）：
@@ -51,6 +53,8 @@ def git(repo, *args):
 
 def make_repo(name, target, with_stock=False):
     shutil.copytree(HERE / name, target, ignore=IGNORE)
+    if name == 'docs':
+        shutil.copy2(HERE / 'materials' / 'prd-partial-refund.md', target / 'prd')
     if name == 'app' and with_stock:
         # 库存演示项目：场景文件 stock、SOP stock.md、守护索引 regression.yaml，手册追加下单与库存一节。
         shutil.copytree(STOCK / 'app', target, ignore=IGNORE, dirs_exist_ok=True)
@@ -132,6 +136,7 @@ def main():
     parser.add_argument('--clone-of', help='双机项目的机器 B：从这个目录下已生成的仓库 clone，而不是新生成')
     parser.add_argument('--origin-dir', help='新建可经 HTTP 拉取的 origin：保存裸仓库的目录（须带 --origin-port）')
     parser.add_argument('--origin-port', type=int, help='提供 origin 的回环 HTTP 端口（须带 --origin-dir）')
+    parser.add_argument('--with-docs', action='store_true', help='另生成资料仓库 docs（PRD 与口径清单），不登记进项目（须带 --origin-dir）')
     parser.add_argument('--project', default='demo', help='登记的项目名（缺省 demo；双机项目的机器 B 用 shop-b）')
     parser.add_argument('--ports', type=int, help='环境“本机” adapter.ports 的基础端口（缺省 28080；同一台机器上两个项目的环境要同时运行时错开）')
     parser.add_argument('--local-only', action='store_true', help='只声明环境“本机”，不声明演示测试环境 test')
@@ -144,15 +149,18 @@ def main():
             parser.error('--origin-dir 与 --origin-port 只用于新建，不能与 --clone-of 或 --reuse 同用')
         if not 1 <= args.origin_port <= 65535:
             parser.error('--origin-port 须为 1 到 65535 之间的端口')
+    elif args.with_docs:
+        parser.error('--with-docs 须带 --origin-dir 与 --origin-port')
     if args.shop_only and not (args.with_stock and args.data):
         sys.exit('--shop-only 须与 --with-stock、--data 同用')
     if args.registered_only and (not args.data or args.shared_database):
         sys.exit('--registered-only 须带 --data，不能与 --shared-database 同用')
     target = Path(args.target).expanduser().resolve()
     names = ['app', 'lib'] + (['stock'] if args.with_stock else [])
+    generated = names + (['docs'] if args.with_docs else [])
     origin_dir = Path(args.origin_dir).expanduser().resolve() if args.origin_dir is not None else None
     if origin_dir is not None:
-        for name in names:
+        for name in generated:
             bare = origin_dir / 'demo-shop' / f'{name}.git'
             if bare.exists() or bare.is_symlink():
                 parser.error(f'演示远端已存在：{bare}')
@@ -166,15 +174,15 @@ def main():
         if target.exists() and any(target.iterdir()):
             sys.exit(f'目标目录不为空：{target}')
         target.mkdir(parents=True, exist_ok=True)
-        for name in names:
+        for name in generated:
             if args.clone_of:
                 clone_repo(name, Path(args.clone_of).expanduser().resolve() / name, target / name)
             else:
                 make_repo(name, target / name, args.with_stock)
                 if origin_dir is not None:
                     publish_origin(name, target / name, origin_dir, args.origin_port)
-    for name in names:
-        print(f'{name}：{target / name}', flush=True)
+    for name in generated:
+        print(f'{name}：{target / name}' + ('（资料仓库，不登记进项目）' if name == 'docs' else ''), flush=True)
     if args.data:
         registered = ['app', 'lib'] if args.shop_only else names
         command = shlex.split(args.sop_board) + ['init', args.project, *(str(target / name) for name in registered), '--data', args.data]
