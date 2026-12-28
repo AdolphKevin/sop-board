@@ -1,5 +1,7 @@
 // Flow Board 页面脚本。
 // - 顶栏署名：姓名在页面上填一次，存 localStorage，所有页面与场景共用，使用者主动修改才变。
+// - 分支：选中的分支写在地址的 checkout 里，通往本项目其他页面的链接都带上它；上次选的分支按项目记在 localStorage，
+//   打开没写分支的地址时用它。
 // - 工作台：左栏 文件→节点→场景 树（展开状态按项目记在 localStorage；点击场景只切换右栏，不重建树、不动滚动位置），
 //   场景只认编号：地址里的 # 后面是场景编号。有上线记录时左栏顶部出现“本迭代 / 全部”两段切换（缺省本迭代；从上线记录进入某次上线时多出“上线 #N ×”），选择放在地址的 scope 里；
 //   上线遗留（已上线、现在不是通过、上线之后没有新结果）单列为“已上线”，不计入各状态。
@@ -15,6 +17,7 @@
 (() => {
   const config = JSON.parse(document.getElementById('board-config').textContent);
   const NAME_KEY = 'sop-board-name';
+  const CHECKOUT_KEY = `sop-board-checkout:${config.project}`;
   const TREE_KEY = `sop-board-tree:${config.project}:${config.page}`;
   const SIDEBAR_KEY = 'sop-board-sidebar-hidden';
   const WIDTH_KEY = 'sop-board-sidebar-width';
@@ -864,7 +867,9 @@
     select.replaceChildren(...checkouts.map(c => el('option', {value: c.name, selected: c.name === current}, label(c))));
     select.onchange = () => goWith('checkout', select.value);
     const search = params(), requested = search.get('checkout');
+    if (labels.has(requested)) localStorage.setItem(CHECKOUT_KEY, requested);
     if (!requested || labels.has(requested) || !labels.has(current)) return false;
+    localStorage.removeItem(CHECKOUT_KEY);
     $('main').prepend(el('p', {class: 'notice view-notice', role: 'status'},
       `链接里的那个分支已不在本机看板上（可能已经移除），下面显示的是分支 ${labels.get(current)}。`));
     search.delete('checkout');
@@ -2348,10 +2353,8 @@
   }
 
   function reviewCount(count) {
-    const link = $('.tabs a[href$="/review"]') || $('.tabs a[href*="/review?"]');
-    if (!link) return;
-    link.textContent = count ? '审阅 ' + count : '审阅';
-    if (checkoutName()) link.search = new URLSearchParams({checkout: checkoutName()});
+    const link = $('.tabs a[href*="/review"]');
+    if (link) link.textContent = count ? '审阅 ' + count : '审阅';
   }
 
   async function startReview() {
@@ -2400,6 +2403,24 @@
       location.reload();
     } catch (error) { button.after(el('span', {class: 'hint'}, error.message)); }
   });
+  const remembered = localStorage.getItem(CHECKOUT_KEY);
+  if (!checkoutName() && remembered) {
+    const search = params();
+    search.set('checkout', remembered);
+    location.replace(location.pathname + '?' + search.toString() + location.hash);
+    return;
+  }
+  // 链接在按下时补上分支，页面里后来画出来的链接也管得到；链接自己写了分支的不动。
+  const carryCheckout = event => {
+    const link = event.target.closest?.('a[href]'), home = '/p/' + encodeURIComponent(config.project);
+    if (!link || !checkoutName() || link.origin !== location.origin
+      || !(link.pathname === home || link.pathname.startsWith(home + '/'))) return;
+    const search = new URLSearchParams(link.search);
+    if (search.has('checkout')) return;
+    search.set('checkout', checkoutName());
+    link.search = search.toString();
+  };
+  for (const type of ['pointerdown', 'click']) document.addEventListener(type, carryCheckout, true);
   if (!['review', 'workbench'].includes(config.page)) {
     api('/api/review/count?' + query()).then(data => reviewCount(data.count)).catch(() => {});
   }
