@@ -25,6 +25,7 @@ def apply_approvals(db, product, scenes, base):
 CHECKER = '独立核对'
 WRITER = '写说明的 AI'
 ACTIONS = {'checking-scenes': '核对场景', 'writing-guide': '写说明', 'checking-guide': '核对说明'}
+ANSWER, REPLACE = '处理审阅页的批注', '把放错位置或引用不到规则的场景改好'       # 使用者在对话里说的话
 LIMITS = {'checking-scenes': 2, 'writing-guide': 5, 'checking-guide': 5}
 FAILED = {'stopped': '被人停止了', 'failed': 'AI 会话出错退出', 'no-work': 'AI 没做完就结束了'}
 
@@ -412,7 +413,8 @@ def describe(view, sop, pending):
     scenes = {k: {f: view.scenes[k][f] for f in ('title', 'fingerprint', *scenarios.CONTENT_FIELDS)}
               for k in sorted(linked) if k in view.scenes}
     title = re.search(r'^#[ \t]+(.+)$', view.texts[sop], re.M)
-    return dict(sop=sop, title=title[1].strip() if title else sop.removesuffix('.md'), pending=pending,
+    last = max((view.approvals[k] for k in scenes if k in view.approvals), key=lambda a: a['approved_at'], default=None)
+    return dict(sop=sop, approved=dict(count=len(scenes), by=last['approved_by'], at=last['approved_at']) if last else None, title=title[1].strip() if title else sop.removesuffix('.md'), pending=pending,
                 guide={k: doc[k] for k in ('id', 'lead', 'points', 'questions', 'sections', 'units', 'errors')} if doc else None,
                 scenes=scenes, answered=answered, omitted=omitted)
 
@@ -482,9 +484,9 @@ def unanswered(view, sop, targets):
     """要由写场景的会话处理的批注：人在说明上写的，或场景与规则上的。"""
     human = sum(n['author'] != CHECKER for n in view.open_notes(sop + '#guide'))
     if human:
-        return dict(status_text=f'有 {human} 处批注还没处理。在写场景的对话里说「处理审阅页的批注」，改好会重新出现在这里', action='看说明')
+        return dict(status_text=f'有 {human} 处批注还没处理', amount=[human, '处批注'], say=ANSWER, action='看说明')
     if notes := sum(len(view.open_notes(t)) for t in targets):
-        return dict(status_text=f'场景有 {notes} 处意见，等写场景的对话处理')
+        return dict(status_text=f'场景有 {notes} 处核对意见，等写场景的对话处理', amount=[notes, '处核对意见'], say=ANSWER)
 
 
 def next_action(view, sop, keys, blockers, history=(), writes=(), busy=None, invalid=False):
@@ -511,7 +513,8 @@ def next_action(view, sop, keys, blockers, history=(), writes=(), busy=None, inv
     elif waiting:
         return state('session', **waiting)
     elif misplaced:
-        return state('session', f'{misplaced} 条场景放错了位置或引用不到规则，等写场景的对话处理')
+        return state('session', f'{misplaced} 条场景放错了位置或引用不到规则，等写场景的对话处理',
+                     amount=[misplaced, '条要归位'], say=REPLACE)
     elif view.needs_guide(sop, keys):
         step = 'writing-guide'
     else:
@@ -561,13 +564,14 @@ def show(context, sops=(), *, local=True):
     if invalid:
         count = len({p['file'] for p in invalid})
         old = all('请删掉这一行' in p['problem'] for p in invalid)
-        issue, fix = ('是旧格式', '整理旧格式的场景') if old else ('格式有误', '修正场景文件格式')
-        notices.append(f'这个分支有 {count} 个场景文件{issue}，看不到里面的待审内容。在对话里说「{fix}」，AI 会改好。')
+        notices.append(dict(title='旧格式的场景文件' if old else '格式有误的场景文件', text='改好之前，看不到里面的待审内容',
+                            amount=[count, '个文件'], say='整理旧格式的场景' if old else '修正场景文件格式'))
     missing = sum(view.owner(k) not in view.rules for k in pending) if warnings else 0
     if missing:
-        notices.append(f'{missing} 条场景放错了位置或引用不到规则，等写场景的对话处理')
+        notices.append(dict(title='不属于任何 SOP 的场景', text='放错了位置或引用不到规则，说明里写不到它们',
+                            amount=[missing, '条场景'], say=REPLACE))
     revision = sop_rules.digest(json.dumps([(s['sop'], s['status'], s['status_text'], s['running'],
-                                             s['pending'], s['guide'] and s['guide']['id']) for s in items] + notices))
+                                             s['pending'], s['guide'] and s['guide']['id']) for s in items] + [n['amount'] for n in notices]))
     return dict(ok=True, checkout=context.checkout.name, url=url_for(context, sops[0] if len(sops) == 1 else None) if local else None,
                 sops=sorted(items, key=lambda s: -len(s['pending'])), warnings=warnings,
                 blockers=blockers, summary=brief(reason for group in blockers.values() for reason in group),

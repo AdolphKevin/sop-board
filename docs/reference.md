@@ -928,7 +928,7 @@ fixtures:
 | `POST /api/note/confirm`、`/api/note/edit`、`/api/note/remove` | local | 备注页的确认、改写、删除：`{id}`，改写另带 `text`；行为与输出同 `note confirm\|edit\|remove`，署名取本机操作者。缺编号或改写没有文字为 422 `invalid-arguments`，编号不存在或已删除为 404 `note-not-found`；内网请求为 403 `local-only` |
 | `POST /api/disposition/set`、`/api/disposition/clear` | local | 本机设置（`{keys: [场景键…], kind, reason}`）、撤销（`{keys: [场景键…]}`）。用 `checkout` 查询参数选视图。署名取操作者，请求无 `by`。校验与成功响应同 CLI；键不存在或视图已失效为 404，待审禁止设置或当前代码未在分支上为 409，种类及原因不合格为 422；内网请求为 403 `local-only` |
 | `POST /api/inbox`、`/api/answer`、`/api/annotate` | lan | 上传、答复、批注。批注用 `{checkout, target, text, by}`，目标是规则引用、场景编号或 `文件名.md#guide`（另带说明编号 `guide` 和单元 `at`），正文最多 4000 字；须有姓名（顶栏署名填一次，浏览器 localStorage 记住，各页面共用；批注在本机不填时为操作者） |
-| `GET /p/<项目>/review[?checkout=]`、`GET /api/review[?checkout=]` | lan | 指定检出时留在该分支。默认只展示可同意的说明，多份时按标题切换。没有时列出每份的状态。有个人批注的说明通过 `sop` 打开，不显示同意栏。已同意的收在“看过的”。准备中每 10 秒查询变化，填写批注时不刷新 |
+| `GET /p/<项目>/review[?checkout=]`、`GET /api/review[?checkout=]` | lan | 指定检出时留在该分支。默认只展示可同意的说明，多份时按标题切换。没有时按轮到谁分开列：要使用者去对话里说的话（可一键复制）连同它推进的 SOP 与文件、没有自动做成的、AI 正在准备的、还没开始的，没有的那类不出现；别的分支有要看的，显示入口。有个人批注的说明通过 `sop` 打开，不显示同意栏。已同意的收在“看过的”，写明条数、同意人和时间。准备中每 10 秒查询变化，填写批注时不刷新 |
 | `GET /api/review/count[?checkout=]` | lan | 返回 `{count, others: [{checkout, branch, count}]}`，只计可同意的说明份数。其他检出只返回非零项，由页面异步读取 |
 | `POST /api/check` | local | `{checkout, sop}` 现在就准备或重试，按当前需要启动一次核对或写说明 |
 | `POST /api/approve` | lan | `{checkout, scenarios, fingerprints, guide, by}`，guide 为页面显示的说明编号。场景必须属于这份现行说明，指纹映射以编号为键，版本或内容不同请刷新 |

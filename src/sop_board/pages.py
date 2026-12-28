@@ -5,11 +5,13 @@
 """
 from html import escape
 import json
+import re
 from urllib.parse import quote, urlencode
 
 from .explain import UNVERIFIED
 from .review import CHECKER
 from .status import LABELS, ORDER, SCOPES, branch_label
+from .time_format import local_time
 
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E"
         "%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
@@ -125,7 +127,6 @@ def runs(project, *, local, operator=None):
 def report(project, checkout, markdown, keys, *, local, operator=None, file=None, active=None, branches=(), environments=(),
            scope=None, releases=(), branch=None, missing_view=False):
     """报告预览：把 Markdown 正文渲染成页面，场景编号链接回工作台的场景详情（证据在那里看）。"""
-    import re
     from urllib.parse import urlencode
     from .sop_markdown import render
     active = dict(active or {}, **({'scope': scope} if scope else {}))
@@ -651,7 +652,7 @@ def guide_note(note, *, about=False):
 
 def feedback(unit, fresh=False):
     # 整份说明都没核对过时，顶部已经写明，不再逐行标。
-    label = '' if fresh or unit.get('checked', True) else '<small class="g-warn">改过，还没核对</small>'
+    label = '' if fresh or unit.get('checked', True) else '<small class="g-warn">还没按现在的场景核对</small>'
     return label + ''.join(map(guide_note, unit.get('notes', [])))
 
 
@@ -737,33 +738,131 @@ def guide_notes(title, notes):
                + ''.join(guide_note(n, about=True) for n in notes) + '</div></section>')
 
 
+ICONS = {
+    'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    'say': '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 3.5V16H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5z"/>',
+    'alert': '<path d="M12 7v6M12 16.6v.4"/>',
+    'go': '<path d="M9.5 6l6 6-6 6"/>',
+}
+
+
+def icon(name):
+    return f'<svg class="r-icon" viewBox="0 0 24 24" aria-hidden="true">{ICONS[name]}</svg>'
+
+
+def phrase(say):
+    return (f'<div class="r-phrase"><span>{escape(say)}</span>'
+            f'<button type="button" class="primary" data-copy="{escape(say)}">复制</button></div>')
+
+
+def queue_row(title, text='', *, mark='', href='', end='', tag='div'):
+    """一行一件事。标题里括号内的说明另起一行，免得长标题挤掉后面的内容。"""
+    match = re.fullmatch(r'(.+?)（(.+)）', title)
+    name, more = match.groups() if match else (title, '')
+    body = ''.join(f'<small>{escape(x)}</small>' for x in (more, text) if x)
+    link = f' href="{href}"' if href else ''
+    return f'<{"a" if href else tag} class="r-row"{link}>{mark}<span class="r-name"><strong>{escape(name)}</strong>{body}</span>{end}</{"a" if href else tag}>'
+
+
+def amount(value):
+    return f'<span class="r-amount"><b>{value[0]}</b>{escape(value[1])}</span>'
+
+
+def by_board(waiting):
+    rest = [s for s in waiting if not s.get('say')]
+    working = [s for s in rest if s['running'] or s['automatic']]
+    stuck = [s for s in rest if s['status'] == 'stuck' and s not in working]
+    return (('没有自动做成', stuck), ('AI 正在准备', working),
+            ('还没开始', [s for s in rest if s not in working and s not in stuck]))
+
+
+def review_hero(data, waiting, *, local):
+    """没有说明要看时，标题写此刻最该知道的一件事，下面一句总先回答有没有要看的。"""
+    stuck, working, idle = (len(items) for _, items in by_board(waiting))
+    nothing = '这个分支没有要你看的'
+    if len(waiting) > stuck + working + idle or data['notices']:
+        kind, mark, title, text = '', icon('say'), '去对话里说一句，AI 就接着做', f'{nothing}，下面这些改好才轮到你。'
+    elif stuck:
+        kind, mark, title = ' bad', icon('alert'), f'有 {stuck} 份没有自动做成'
+        text = f'{nothing}。' + ('看一下原因，处理好再点重试。' if local else '要在写场景的那台电脑上重试。')
+    elif working:
+        kind, mark, title, text = '', '<i class="r-spin"></i>', f'AI 正在准备 {working} 份说明', f'{nothing}，准备好会自己出现在这里。'
+    elif idle:
+        kind, mark, title = '', icon('go'), f'有 {idle} 份还没开始准备'
+        text = f'{nothing}。' + ('点一下按钮，AI 就开始准备。' if local else '要在写场景的那台电脑上开始。')
+    else:
+        kind, mark, title, text = ' done', icon('check'), nothing, '有要看的时，「审阅」页签上会出现数字。'
+    return f'<header class="r-hero"><span class="r-mark{kind}">{mark}</span><div><h1>{title}</h1><p>{text}</p></div></header>'
+
+
+def queue(data, waiting, *, local, href):
+    """按轮到谁分：要使用者开口的在前，看板自己在做的在后。"""
+    spoken = {}
+    for s in waiting:
+        if s.get('say'):
+            seen = s['action'] == '看说明' and s['guide']
+            spoken.setdefault(s['say'], []).append(queue_row(s['title'], '点开看说明和批注' if seen else '',
+                                                             href=href(s) if seen else '', end=amount(s['amount']) + (icon('go') if seen else '')))
+    for n in data['notices']:
+        spoken.setdefault(n['say'], []).append(queue_row(n['title'], n['text'], end=amount(n['amount'])))
+    for say, rows in spoken.items():
+        yield f'<section class="g-card r-say"><h2>在写场景的那个对话里说</h2>{phrase(say)}{"".join(rows)}</section>'
+    for title, items in by_board(waiting):
+        if not items:
+            continue
+        mark = {'没有自动做成': f'<span class="r-dot bad">{icon("alert")}</span>',
+                'AI 正在准备': '<span class="r-dot"><i class="r-spin"></i></span>'}.get(title, '')
+        yield f'<section class="g-card r-list"><h2>{title}</h2>'
+        for s in items:
+            end = f'<button type="button" data-check="{escape(s["sop"])}">{s["action"]}</button>' if local and s['action'] else ''
+            yield queue_row(s['title'], s['status_text'], mark=mark, end=end)
+        yield '</section>'
+
+
+def seen_guides(done, href):
+    if done:
+        yield '<section class="g-card r-list"><h2>看过的</h2>'
+        for s in done:
+            a = s['approved']
+            text = f"{a['count']} 条 · {a['by']} {local_time(a['at'])[5:16]} 同意" if a else ''
+            yield queue_row(s['title'], text, href=href(s), end=icon('go'))
+        yield '</section>'
+
+
 def review(project, data, *, local, operator=None):
     ready = [s for s in data['sops'] if s['status'] == 'ready']
     done = [s for s in data['sops'] if s['status'] == 'approved']
-    waiting = [s for s in data['sops'] if s['status'] not in ('ready', 'approved')]
     busy = any(s['running'] or s['automatic'] for s in data['sops'])
     item = next((s for s in data['sops'] if s['sop'] == data['selected'] and s['guide']
                  and (s['status'] in ('ready', 'approved') or s['action'] == '看说明')), ready[0] if ready else None)
+    waiting = [s for s in data['sops'] if s['status'] not in ('ready', 'approved') and s is not item]
     # 正在看说明时不自动刷新，免得打断。
     config = dict(checkouts=data['checkouts'], checkout=data['checkout'], pending=len(ready), busy=busy and not item,
                   revision=data['revision'])
-    parts = ['<div class="review-page"><div id="review-message" role="status"></div>']
+    message = '<div id="review-message" role="status"></div>'
+    parts = ['<div class="review-page">']
 
-    def link(s, label):
-        href = escape(urlencode(dict(sop=s['sop'], checkout=data['checkout'])))
-        active = ' aria-current="page"' if item is s else ''
-        return f'<a href="?{href}"{active}>{escape(label)}</a>'
+    def href(s=None):
+        return '?' + escape(urlencode(dict(**({'sop': s['sop']} if s else {}), checkout=data['checkout'])))
 
-    if len(ready) > 1 or (ready and item not in ready):
-        parts.append('<nav class="g-tabs">' + ''.join(link(s, s['title']) for s in ready) + '</nav>')
+    rest = list(queue(data, waiting, local=local, href=href))
+    seen = list(seen_guides([s for s in done if s is not item], href))
+    warning = f'<p class="r-foot">{escape(data["online_warning"])}</p>' if data['online_warning'] else ''
     if not item:
-        parts.append('<h1>现在没有要你看的</h1>')
-        if busy:
-            parts.append('<p>准备好后会出现在这里，页面会自己刷新。</p>')
+        columns = ''.join(f'<div class="r-col">{"".join(x)}</div>' for x in (rest, seen) if x)
+        parts.append(f'<div class="{"r-grid" if rest and seen else "r-single"}">'
+                     f'{message}<div id="review-others"></div>{review_hero(data, waiting, local=local)}{columns}</div>')
+        parts.append(warning)
     else:
         doc = item['guide']
         pending = item['pending']
+        parts.append(message)
         config.update(sop=item['sop'], guide=doc['id'], scenes=item['scenes'], eligible=pending)
+        if item not in ready:
+            parts.append(f'<a class="r-back" href="{href()}">{icon("go")}返回审阅</a>')
+        elif len(ready) > 1:
+            parts.append('<nav class="g-tabs">' + ''.join(
+                f'<a href="{href(s)}"{" aria-current=page" if s is item else ""}>{escape(s["title"])}</a>' for s in ready) + '</nav>')
         parts.append('<div class="g-wrap"><nav class="g-toc"><a href="#answer">结论</a>')
         if doc['questions']:
             parts.append('<a href="#decide">要你定的</a>')
@@ -774,30 +873,19 @@ def review(project, data, *, local, operator=None):
         hint = (f'{len(pending)} 条新场景。看完没问题，点右下角「同意」；哪里不对，点那一节的「有疑问」。'
                 if item in ready else item['status_text'])
         parts.append(f'<div><h1>{escape(item["title"])}</h1><div class="muted">{escape(hint)}</div></div>')
+        if item.get('say'):
+            parts.append('<section class="g-card r-say"><h2>写完批注，在写场景的那个对话里说</h2>' + phrase(item['say'])
+                         + '<p>改好后，这份说明会重新出现在「审阅」里。</p></section>')
         parts.extend(guide_notes('你们提过的，已经处理', item['answered']))
         parts.extend(guide_sections(doc))
         parts.extend(guide_notes('核对的会话认为说明还漏了这些', item['omitted']))
+        if rest or seen:
+            parts.append(f'<details class="r-more"><summary>这个分支的其他 SOP</summary><div class="r-col">{"".join([*rest, *seen])}</div></details>')
+        parts.append('<div id="review-others"></div>' + warning)
         if item in ready:
             parts.append(f'<div class="g-bar"><div>{signer_line()}'
                          f'<button class="primary" data-approve>同意这 {len(pending)} 条</button></div></div>')
         parts.append('</div></div>')
-    parts.append('<div class="g-queue' + (' small muted' if item else '') + '">')
-    for s in waiting:
-        if s is item:
-            continue
-        action = ''
-        if s['action'] == '看说明' and s['guide']:
-            action = link(s, s['action'])
-        elif local and s['action'] and s['action'] != '看说明':
-            action = f'<button data-check="{escape(s["sop"])}">{s["action"]}</button>'
-        parts.append(f'<div class="g-line"><strong>{escape(s["title"])}</strong>'
-                     f'<span>{escape(s["status_text"])}</span>{action}</div>')
-    for notice in [*data['notices'], data['online_warning']]:
-        if notice:
-            parts.append(f'<p>{escape(notice)}</p>')
-    parts.append('<div id="review-others"></div></div>')
-    if done:
-        parts.append('<details><summary>看过的</summary>' + ''.join(f'<p>{link(s, s["title"])}</p>' for s in done) + '</details>')
     parts.append('</div>')
     return layout(project, '审阅', ''.join(parts), local=local, operator=operator, active='/review', page='review',
                   data=config, scripts=('vendor/mermaid/mermaid.min.js',) if item else ())

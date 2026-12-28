@@ -104,8 +104,11 @@
     clearTimeout(settings.timer);
     settings.timer = setTimeout(() => { box.textContent = ''; }, 4000);
   }
-  const copyText = (text, said = '已复制，粘贴给会话就行') => navigator.clipboard.writeText(text)
-    .then(() => settingsSay(said), () => window.prompt('没能自动复制，请手动复制：', text));
+  async function copyText(text, said = '已复制，粘贴给会话就行', say = settingsSay) {
+    // 用内网 http 地址打开时浏览器不提供剪贴板，改为让使用者手动复制。
+    try { await navigator.clipboard.writeText(text); } catch { return window.prompt('没能自动复制，请手动复制：', text); }
+    say(said);
+  }
   const SEND = '把这句话发给 Claude Code 或 Codex';
   const askSession = (sentence, lead = '要改就把这句话补完，发给 Claude Code 或 Codex') => el('div', {class: 'settings-ask'}, el('p', {}, el('span', {}, lead), `“${sentence}”`),
     el('button', {type: 'button', onclick: () => copyText(sentence)}, '复制这句话'));
@@ -2397,6 +2400,10 @@
       const fingerprints = Object.fromEntries(config.eligible.map(k => [k, config.scenes[k].fingerprint]));
       send(approve, '/api/approve', {scenarios: config.eligible, fingerprints, guide: config.guide});
     };
+    for (const copy of document.querySelectorAll('[data-copy]')) copy.onclick = () => copyText(copy.dataset.copy, '已复制', said => {
+      copy.textContent = said;
+      setTimeout(() => { copy.textContent = '复制'; }, 2000);
+    });
     for (const check of document.querySelectorAll('[data-check]')) check.onclick = () => send(check, '/api/check', {sop: check.dataset.check});
     const annotate = (button, at, text) => {
       // 写完一处疑问仍留在这份说明上，接着看、接着写。
@@ -2499,8 +2506,9 @@
     reviewCount(data.count);
     const others = $('#review-others');
     if (others) for (const item of data.others) {
-      others.append(el('a', {href: '?' + new URLSearchParams({checkout: item.checkout})},
-        `分支 ${branchName(item.branch)} 有 ${item.count} 份要你看`));
+      others.append(el('a', {class: 'r-cta', href: '?' + new URLSearchParams({checkout: item.checkout})},
+        el('b', {}, item.count), el('span', {}, el('strong', {}, `另一个分支有 ${item.count} 份要你看`), el('small', {}, branchName(item.branch))),
+        el('span', {class: 'r-go'}, '去看')));
     }
   }).catch(() => {});
   renderSigner();
