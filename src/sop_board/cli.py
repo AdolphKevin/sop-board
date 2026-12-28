@@ -95,7 +95,7 @@ def load(args, *, require=True):
     return Context(project, store, checkout)
 
 
-def scene_board(context, active=None, scope=None):
+def scene_board(context, active=None, scope=None, *, guide_tasks=False):
     """当前检出的场景与状态（从业务记录库推导）；active 是筛选条件（status.filters），筛选后只用符合条件的结论。
 
     scope 是查看范围（current、all、release:<上线编号>，见 status.scope_of）：给了本迭代或某次上线时，返回的场景与状态只含范围内的；
@@ -123,6 +123,7 @@ def scene_board(context, active=None, scope=None):
         book = status.Book(db, view, active)
         review.apply_approvals(db, context.store.product, found['scenarios'], base)
         checks = review.checks(db, context.store.product, rules, base)
+        tasks = review.status_tasks(db, context.store.product, found['scenarios'], rules, checks) if guide_tasks else {}
         registered, others = inflight.load(db, view)
     others = inflight.live(others, base)
     # 本检出进行中的改动随内容同步到业务记录库，别处据此知道谁在改哪条规则与场景；有不合格的文件时先不动已登记的。
@@ -137,6 +138,7 @@ def scene_board(context, active=None, scope=None):
         found = dict(found, scenarios=status.narrow(book, found['scenarios'], selected))
     derived = status.board(book, found['scenarios'], guards=guards.entries_for(index, found['scenarios']),
                            guard_index=problem)
+    derived.update(tasks)
     derived['to_check'] = [ref for ref, state in checks.items() if state == 'unchecked']
     derived['online_warning'] = reason
     for key, info in derived['items'].items():
@@ -272,11 +274,12 @@ def cmd_status(args):
     show_scenes = project.configured or context.checkout.scenarios_dir(project, readable=True) is not None
     if show_scenes:
         try:
-            found, derived = scene_board(context, active, args.scope)
+            found, derived = scene_board(context, active, args.scope, guide_tasks=True)
         except ValueError as error:
             return fail('invalid-arguments', [dict(field='scope', problem=str(error))], 2)
         store = context.store
         leftover = {k for k, v in derived['items'].items() if v['leftover'] and not v['disposition']}
+        result.update(guides_to_write=derived['guides_to_write'], guides_to_check=derived['guides_to_check'])
         result.update(product=dict(id=store.product, name=store.product_name(), shared=bool(store.shared)),
                       scope=derived['scope'], iteration=derived['iteration'], releases=derived['releases'],
                       inflight=derived['inflight'].summary(), doubts=doubts.counts_for(store), shipped_queue=sorted(leftover),
@@ -1110,6 +1113,10 @@ def cmd_draft(args):
     sops = getattr(args, 'sop', [])
     if args.action == 'prepare':
         result = drafts.prepare(context, sops, args.inbox)
+    elif args.action == 'guide':
+        result = drafts.guide(context, sops)
+    elif args.action == 'publish':
+        result = drafts.publish(context, args.work)
     elif args.action == 'submit':
         result = drafts.submit(context, args.work)
     elif args.action == 'check':
@@ -1132,27 +1139,23 @@ def cmd_draft(args):
         items = drafts.read_json(args.file, 'annotation-invalid') if args.file else [
             dict(id=args.number, adopted=not args.reject, note=args.note)]
         result = drafts.resolve(context.store, items)
+        result.update(drafts.progress(context))
     elif args.action == 'show':
-        result = review.show(context, sops, details=False)
+        result = review.show(context, sops)
         if not args.json:
-            print(f"待审 {len(result['pending'])} 条，待核对 {len(result['to_check'])} 条规则")
+            for warning in result['warnings']:
+                print(warning)
             for section in result['sops']:
-                print(f"\n{section['sop']} · 待审 {len(section['pending'])} 条")
-                for rule in section['rules']:
-                    label = {'online': '线上一致', 'open': '有批注没处理', 'checked': '已核对', 'unchecked': '待核对'}
-                    print(f"  {rule['title']} · {label[rule['check']]}")
-                    for row in rule['scenarios']:
-                        badge = '新' if row['status'] == 'draft' else '改过' if row['changed'] else '已同意'
-                        print(f"    {badge}  {row['title']}  {row['id']}")
-                    for note in rule['annotations']:
-                        label = {'adopted': '已采纳', 'rejected': '没采纳', 'open': '待处理'}[note['status']]
-                        print(f"    #{note['id']} {label} {note['text']}" + (f" · {note['note']}" if note['note'] else ''))
-                    for text in rule['unspecified']:
-                        print('    SOP 没写明，等你定：' + text)
-                    if rule['unavailable']:
-                        print(f"    {len(rule['unavailable'])} 句在入口上验证不了")
-            for scene in result['missing']:
-                print(f"  {scene['id']}  {scene['title']}")
+                print(f"\n{section['title']} · 待审 {len(section['pending'])} 条 · {section['stage']}")
+                doc = section['guide']
+                if doc:
+                    print(doc['lead'])
+                    for point in doc['points']:
+                        print('  - ' + point)
+                    for q in doc['questions']:
+                        print('  要你定的：' + q['title'] + ' ' + q['current'] + ' / '.join(q['options']))
+                    for part in doc['sections']:
+                        print('  ' + part['title'])
             if result['summary']:
                 print('暂不能同意：' + result['summary'])
             for message in [*result['invalid_files'], result['online_warning'], result['url']]:
@@ -1605,7 +1608,7 @@ def parser():
     p.add_argument('--as', dest='as_name', metavar='姓名')
 
     draft = actions('draft', cmd_draft)
-    for name, label in [('prepare', '准备编写材料'), ('check', '独立核对规则与场景'), ('annotations', '列出批注'),
+    for name, label in [('prepare', '准备编写材料'), ('guide', '准备编写说明'), ('check', '独立核对场景或说明'), ('annotations', '列出批注'),
                         ('show', '查看审阅页'), ('approve', '以操作者署名同意待审场景')]:
         p = action(draft, name, label)
         p.add_argument('--sop', action='append', default=[], help='SOP 文件名，可重复')
@@ -1619,7 +1622,7 @@ def parser():
             p.add_argument('--all', action='store_true', default=False, help='包含已处理的批注')
         elif name == 'approve':
             p.add_argument('scenarios', nargs='*', default=[], metavar='场景编号')
-    for name, label in [('submit', '提交场景'), ('findings', '登记核对结果')]:
+    for name, label in [('submit', '提交场景'), ('publish', '发布说明'), ('findings', '登记核对结果')]:
         action(draft, name, label).add_argument('--work', type=int, default=None)
     p = action(draft, 'resolve', '处理批注')
     p.add_argument('number', nargs='?', type=int, default=None)

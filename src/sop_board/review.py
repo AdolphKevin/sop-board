@@ -4,7 +4,7 @@ import json
 import re
 from urllib.parse import quote, urlencode
 
-from . import daemon, online, quotes, releases, scenarios, sop_rules
+from . import daemon, explain, online, quotes, scenarios, sop_rules
 from .errors import APIError, reject
 from .store import now
 
@@ -126,36 +126,14 @@ def checks(db, product, rules, base):
     return result
 
 
-class Review:
-    def __init__(self, context, *, strict=False, local=True):
-        self.product = context.store.product
-        self.directory = context.checkout.scenarios_dir(context.project)
-        if self.directory is None:
-            reject(409, 'scenario-dir-missing', 'scenarios', '当前分支还没有配置场景目录')
-        self.found = scenarios.scan(self.directory, set(context.project.entries))
-        if strict and (problems := scenarios.invalid_files(self.found)):
-            raise APIError(422, 'scenario-file-invalid', problems)
-        self.scenes = self.found['scenarios']
-        self.texts = {}
-        self.rules = sop_rules.scan(self.directory, texts=self.texts)
-        self.base, note, reason = online.baseline(context.project, context.checkout.paths[context.project.scenario_repo])
-        self.warning = (reason if local and reason else note) if context.project.online_branch else None
+class GuideIndex:
+    def __init__(self, product, scenes, rules):
+        self.product, self.scenes, self.rules = product, scenes, rules
         self.by_ref = {sop_rules.reference(sop, r['rule']): r for sop, items in self.rules.items() for r in items}
         self.under = defaultdict(list)
         for key, scene in self.scenes.items():
             for ref in refs(scene):
                 self.under[ref].append(key)
-
-    def load(self, db):
-        product = self.product
-        self.approvals = apply_approvals(db, product, self.scenes, self.base)
-        self.check = checks(db, product, self.rules, self.base)
-        self.notes = defaultdict(list)
-        for row in db.execute('SELECT * FROM annotations WHERE product=? ORDER BY id', (product,)):
-            kind = 'rule' if sop_rules.split_reference(row['target']) else 'scenario'
-            self.notes[row['target']].append(dict(row, kind=kind, gap=json.loads(row['gap']) if row['gap'] else None))
-        self.misplaced = placement(self.scenes)
-        return self
 
     def select(self, sops=(), states=()):
         return [ref for ref, state in self.check.items()
@@ -165,7 +143,130 @@ class Review:
         return [key for key, scene in self.scenes.items() if scene['status'] == 'draft'
                 and (not sops or sops_of(scene).intersection(sops))]
 
+    def load_guides(self, db):
+        self.rule_bodies = {}
+        self.checked_units = {r[0] for r in db.execute(
+            'SELECT DISTINCT digest FROM guide_checks WHERE product=?', (self.product,))}
+        self.guides = {}
+        for row in db.execute('SELECT id,sop,body,scenes FROM guides WHERE product=? ORDER BY id DESC', (self.product,)):
+            sop = row['sop']
+            if sop in self.guides or sop not in self.rules:
+                continue
+            saved = json.loads(row['scenes'])
+            if saved.keys().isdisjoint(self.scenes):
+                continue
+            errors = []
+            doc = explain.parse(self, sop, row['body'], errors)
+            self.guides[sop] = dict(doc, id=row['id'], saved=saved, body=row['body'], errors=errors)
+
+    def rule_body(self, ref):
+        if ref not in self.rule_bodies:
+            self.rule_bodies[ref] = quotes.mark(self.by_ref[ref]['text'])['body'] if ref in self.by_ref else None
+        return self.rule_bodies[ref]
+
+    def load_results(self, db):
+        self.results = {}
+        for row in db.execute('SELECT rule,digest,result FROM rule_checks WHERE product=? ORDER BY id', (self.product,)):
+            ref = row['rule']
+            if ref in self.by_ref and self.rule_body(ref) == row['digest']:
+                self.results[ref] = json.loads(row['result'])
+
+    def owner(self, key):
+        links = refs(self.scenes[key])
+        for ref in links:
+            sop = ref.split('#')[0]
+            if sop in self.guides and key in self.guides[sop]['saved']:
+                return sop
+        if links:
+            return next((r for r in links if self.check.get(r) != 'online'), links[0]).split('#')[0]
+
+    def groups(self):
+        groups = defaultdict(list)
+        for key in self.pending():
+            sop = self.owner(key)
+            if sop in self.rules:
+                groups[sop].append(key)
+        return groups
+
+    def unchecked(self, sop):
+        return [u for u in self.guides.get(sop, {}).get('units', {}).values() if not u['checked']]
+
+    def open_notes(self, target):
+        return [n for n in self.notes[target] if n['status'] == 'open']
+
+    def tasks(self, sops=()):
+        groups = self.groups()
+        selected = list(dict.fromkeys(sops or groups))
+        write, check = [], []
+        for sop in selected:
+            doc = self.guides.get(sop)
+            if (not doc or doc['errors'] or set(groups[sop]).difference(doc['saved'])
+                    or self.open_notes(sop + '#guide')):
+                write.append(sop)
+            if self.unchecked(sop):
+                check.append(sop)
+        return dict(guides_to_write=write, guides_to_check=check)
+
+
+def status_tasks(db, product, scenes, rules, checks):
+    view = GuideIndex(product, scenes, rules)
+    view.check = checks
+    view.notes = defaultdict(list)
+    for row in db.execute("SELECT target,status FROM annotations WHERE product=? AND status='open'", (product,)):
+        view.notes[row['target']].append(row)
+    view.load_guides(db)
+    return view.tasks()
+
+
+class Review(GuideIndex):
+    def __init__(self, context, *, strict=False, local=True):
+        self.directory = context.checkout.scenarios_dir(context.project)
+        if self.directory is None:
+            reject(409, 'scenario-dir-missing', 'scenarios', '当前分支还没有配置场景目录')
+        self.found = scenarios.scan(self.directory, set(context.project.entries))
+        if strict and (problems := scenarios.invalid_files(self.found)):
+            raise APIError(422, 'scenario-file-invalid', problems)
+        self.texts = {}
+        super().__init__(context.store.product, self.found['scenarios'], sop_rules.scan(self.directory, texts=self.texts))
+        self.base, note, reason = online.baseline(context.project, context.checkout.paths[context.project.scenario_repo])
+        self.warning = (reason if local and reason else note) if context.project.online_branch else None
+
+    def load(self, db):
+        product = self.product
+        self.approvals = apply_approvals(db, product, self.scenes, self.base)
+        self.check = checks(db, product, self.rules, self.base)
+        self.notes = defaultdict(list)
+        for row in db.execute('SELECT * FROM annotations WHERE product=? ORDER BY id', (product,)):
+            kind = 'guide' if row['target'].endswith('#guide') else 'rule' if sop_rules.split_reference(row['target']) else 'scenario'
+            self.notes[row['target']].append(dict(row, kind=kind, gap=json.loads(row['gap']) if row['gap'] else None))
+        self.misplaced = placement(self.scenes)
+        self.load_guides(db)
+        self.load_results(db)
+        return self
+
     def reasons(self, key):
+        reasons = self.scene_reasons(key)
+        if key not in self.scenes or self.scenes[key]['status'] != 'draft':
+            return reasons
+        sop = self.owner(key)
+        if not sop:
+            return reasons
+        doc = self.guides.get(sop)
+        if not doc:
+            reasons.append(f'{sop} 的说明还没写')
+        elif key not in doc['saved']:
+            reasons.append(f'{sop} 的说明还没覆盖全部待审场景')
+        else:
+            if doc['errors']:
+                reasons.append(f'{sop} 的说明引用已失效，请修正后重新发布')
+            unchecked = self.unchecked(sop)
+            if any(key in u['scenes'] for u in unchecked):
+                reasons.append(f'{sop} 的说明有 {len(unchecked)} 处没核对')
+            if notes := self.open_notes(sop + '#guide'):
+                reasons.append(f'{sop} 的说明有 {len(notes)} 处批注没处理')
+        return reasons
+
+    def scene_reasons(self, key):
         scene = self.scenes.get(key)
         if scene is None:
             return [f'{key} 场景不存在']
@@ -180,10 +281,10 @@ class Review:
                 reasons.append(ref + ' 不存在')
             elif state == 'unchecked':
                 reasons.append(ref + ' 还没核对')
-            elif state == 'open':
-                count = sum(n['status'] == 'open' for n in self.notes[ref])
+            elif notes := self.open_notes(ref):
+                count = len(notes)
                 reasons.append(f'{ref} 有 {count} 处批注没处理')
-        if any(n['status'] == 'open' for n in self.notes[key]):
+        if self.open_notes(key):
             reasons.append(f'{key} 有批注没处理')
         if scene['file'] in self.misplaced:
             reasons.append(self.misplaced[scene['file']])
@@ -199,12 +300,13 @@ def read(context, *, strict=False, local=True):
 def annotations(view, sops=(), include_resolved=False):
     targets = set(view.select(sops))
     if sops:
+        targets.update(s + "#guide" for s in sops)
         targets.update(k for k, scene in view.scenes.items() if sops_of(scene).intersection(sops))
     return sorted([note for target, notes in view.notes.items() if not sops or target in targets
                    for note in notes if include_resolved or note['status'] == 'open'], key=lambda n: n['id'])
 
 
-def approve(context, ids, sops, *, by, via='session', fingerprints=None, local=True):
+def approve(context, ids, sops, *, by, via='session', fingerprints=None, guide=None, local=True):
     from .authoring import signer_name
     by = signer_name(by)
     store = context.store
@@ -214,15 +316,18 @@ def approve(context, ids, sops, *, by, via='session', fingerprints=None, local=T
         db.lock_sequence()
         view.load(db)
         scenes = view.scenes
+        if via == 'person' and (type(guide) is not int or not ids or any(
+                key not in scenes or view.guides.get(view.owner(key), {}).get('id') != guide for key in ids)):
+            reject(409, 'draft-not-ready', 'guide', '说明已更新或场景不属于这份说明，请刷新后重新审阅')
         invalid_selection = False
-        for key in dict.fromkeys(ids or view.pending(sops)):
+        for key in dict.fromkeys(ids or [k for k in view.pending() if not sops or view.owner(k) in sops]):
             reasons = view.reasons(key)
-            if sops and key in scenes and not sops_of(scenes[key]).intersection(sops):
+            if sops and key in scenes and view.owner(key) not in sops:
                 reasons.append('不在指定的 SOP 内')
             if ids and reasons:
                 invalid_selection = True
             if fingerprints is not None and key in scenes and fingerprints.get(key) != scenes[key]['fingerprint']:
-                reasons.append('场景内容已变或页面没有显示这条场景，请刷新后审阅')
+                reasons.insert(0, '场景内容已变或页面没有显示这条场景，请刷新后审阅')
             if reasons:
                 issues.extend(reasons)
                 skipped.append(dict(scenario=key, reason='；'.join(reasons),
@@ -235,77 +340,98 @@ def approve(context, ids, sops, *, by, via='session', fingerprints=None, local=T
             raise APIError(409, code, problems or [dict(field='scenarios', problem='没有待审场景')],
                            approved=[], skipped=skipped, summary=brief(issues), approved_by=by, online_warning=view.warning)
         for key in approved:
-            db.execute('INSERT INTO approvals(product,scenario,fingerprint,approved_by,via,approved_at) VALUES (?,?,?,?,?,?)',
-                       (store.product, key, scenes[key]['fingerprint'], by, via, now()))
+            db.execute('INSERT INTO approvals(product,scenario,fingerprint,approved_by,via,approved_at,guide) VALUES (?,?,?,?,?,?,?)',
+                       (store.product, key, scenes[key]['fingerprint'], by, via, now(), view.guides[view.owner(key)]['id']))
     return dict(ok=True, approved=approved, skipped=skipped, summary=brief(issues), approved_by=by, online_warning=view.warning)
 
 
-def show(context, sops=(), *, local=True, details=True):
-    view = read(context, local=local)
-    store = context.store
-    with store.records() as db:
-        shipped = None if context.project.online_branch else releases.load(db, store.product)
-        live = view.base['online']['scenes'] if view.base else {}
-        unavailable = {}
-        unspecified = {}
-        for row in db.execute('SELECT rule,digest,result FROM rule_checks WHERE product=? ORDER BY id', (store.product,)):
-            if row['rule'] in view.by_ref and quotes.mark(view.by_ref[row['rule']]['text'])['body'] == row['digest']:
-                result = json.loads(row['result'])
-                unspecified[row['rule']] = result['unspecified']
-                unavailable[row['rule']] = [c for c in result['clauses'] if not c['scenarios'] and c.get('note')]
-    with store.local() as db:
-        running = db.execute("SELECT id,scope FROM launches WHERE checkout=? AND kind='check' AND status='running'",
-                             (context.checkout.id,)).fetchone()
-
-    def describe(key):
-        scene = view.scenes[key]
-        changed = (key in live and live[key] != scene['fingerprint']) if shipped is None else (
-            shipped.previous(key) and not shipped.shipped(key, scene['fingerprint']))
-        row = dict(id=key, title=scene['title'], status=scene['status'], changed=bool(changed))
-        if details:
-            row.update({k: scene[k] for k in ('fingerprint', *scenarios.CONTENT_FIELDS)})
-            row['approval'] = view.approvals.get(key)
-        return row
-
-    pending = view.pending(sops)
-    blockers = {key: reasons for key in pending if (reasons := view.reasons(key))}
-    missing = [dict(describe(key), reasons=blockers[key], annotations=view.notes[key]) for key in pending
-               if not refs(view.scenes[key]) or any(ref not in view.check for ref in refs(view.scenes[key]))]
-    sections = {}
-    opened = set()
-    selected = view.select(sops)
-    online_only = {key for key in pending if all(view.check.get(ref) == 'online' for ref in refs(view.scenes[key]))}
-    for ref in selected:
-        keys = view.under[ref]
-        if view.check[ref] == 'online':
-            keys = [k for k in keys if k in online_only or view.scenes[k]['status'] == 'confirmed']
-        rows = [describe(k) for k in keys]
-        new = [row['id'] for row in rows if row['status'] == 'draft']
-        if not new and view.check[ref] == 'online':
-            continue
-        sop = ref.split('#')[0]
-        section = sections.setdefault(sop, dict(sop=sop, rules=[], pending=[], blockers=[]))
-        rule = view.by_ref[ref]
-        notes = view.notes[ref] + [n for key in keys for n in view.notes[key]]
-        opened.update(n['id'] for n in notes if n['status'] == 'open')
-        item = dict(rule=ref, title=rule['title'], check=view.check[ref], scenarios=rows,
-                    annotations=notes, unspecified=unspecified.get(ref, []), unavailable=unavailable.get(ref, []))
-        if details:
-            item['text'] = rule['text']
-        section['rules'].append(item)
-        section['pending'].extend(new)
-    for section in sections.values():
-        section['pending'] = list(dict.fromkeys(section['pending']))
-        section['blockers'] = list(dict.fromkeys(reason for key in section['pending'] for reason in blockers.get(key, [])))
-        section['summary'] = brief(section['blockers'], section['sop'])
-    opened.update(n['id'] for scene in missing for n in scene['annotations'] if n['status'] == 'open')
+def url_for(context, sop=None):
     state = daemon.describe(context.project)
-    url = (state['url'] + '/p/' + quote(context.project.name) + '/review?' + urlencode(dict(checkout=context.checkout.name))
-           if local and state['running'] else None)
-    return dict(ok=True, checkout=context.checkout.name, url=url, sops=sorted(sections.values(), key=lambda s: -len(s['pending'])),
+    if state['running']:
+        query = dict(checkout=context.checkout.name)
+        if sop:
+            query['sop'] = sop
+        return state['url'] + '/p/' + quote(context.project.name) + '/review?' + urlencode(query)
+
+
+def describe(view, sop, pending, blockers):
+    doc = view.guides.get(sop)
+    rules = view.select([sop])
+    keys = {k for ref in rules for k in view.under[ref]}
+    linked = set(doc['saved']) if doc else set()
+    notes = annotations(view, [sop], include_resolved=True)
+    units = doc['units'] if doc else {}
+    history, omitted = [], []
+    for note in notes:
+        if note['status'] == 'adopted':
+            # 人写的疑问处理完，处理说明就是给他的答复，留在核对记录里。
+            if note['author'] != '独立核对':
+                history.append(note)
+            continue
+        gap = note['gap']
+        if note['kind'] == 'guide' and gap['at'] is None:
+            omitted.append(note)
+            continue
+        if note['kind'] == 'guide':
+            matches = [u for u in units.values() if u['text'] == gap['unit']]
+            if not matches and doc:
+                matches = [s for s in doc['sections'] if s['at'] not in units and s['title'] == gap['unit']]
+            if matches:
+                unit = next((u for u in matches if u['at'] == gap['at']), matches[0])
+                unit.setdefault('notes', []).append(note)
+                if note['status'] == 'open':
+                    continue
+        history.append(note)
+    changed = [k for k in sorted(keys) if (a := view.approvals.get(k)) and a['fingerprint']
+               and a['fingerprint'] != view.scenes[k]['fingerprint']]
+    scenes = {k: {f: view.scenes[k][f] for f in ('title', 'fingerprint', *scenarios.CONTENT_FIELDS)}
+              for k in sorted(linked.union(changed)) if k in view.scenes}
+    unchecked = view.select([sop], ['unchecked'])
+    related = [r for k in pending for r in refs(view.scenes[k])]
+    check_sop = next((r.split('#')[0] for r in [*unchecked, *related] if view.check.get(r) == 'unchecked'), None)
+    if check_sop:
+        stage = '核对场景'
+    elif any(view.open_notes(t) for t in [*related, *pending]):
+        stage = '处理核对意见'
+    elif not doc and not pending:
+        stage = '已同意'
+    elif not doc or doc['errors'] or set(pending) - linked:
+        stage = '写说明'
+    elif view.open_notes(sop + '#guide'):
+        stage = '处理说明批注'
+    elif view.unchecked(sop):
+        stage, check_sop = '核对说明', sop
+    else:
+        stage = '等你看' if pending else '已同意'
+    title = re.search(r'^#[ \t]+(.+)$', view.texts[sop], re.M)
+    return dict(sop=sop, title=title[1].strip() if title else sop.removesuffix('.md'), stage=stage,
+                open_count=sum(n['status'] == 'open' for n in notes), check_sop=check_sop, pending=pending,
+                eligible=[k for k in pending if k not in blockers],
+                summary=brief((r for k in pending for r in blockers.get(k, [])), sop).replace(sop + ' 的说明', '说明'),
+                guide={k: doc[k] for k in ('id', 'lead', 'points', 'questions', 'sections', 'units', 'errors')} if doc else None,
+                scenes=scenes, changed=changed, history=history, omitted=omitted,
+                adopted=sum(n['status'] == 'adopted' and n['author'] == '独立核对' for n in notes),
+                rejected=sum(n['status'] == 'rejected' and n['author'] == '独立核对' for n in notes),
+                unavailable=[c for r in rules for c in view.results.get(r, {}).get('clauses', [])
+                             if not c['scenarios'] and c.get('note')])
+
+
+def show(context, sops=(), *, local=True):
+    view = read(context, local=local)
+    with context.store.local() as db:
+        running = db.execute("SELECT scope FROM launches WHERE checkout=? AND kind='check' AND status='running'",
+                             (context.checkout.id,)).fetchone()
+    groups = view.groups()
+    pending = [k for k in view.pending() if not sops or view.owner(k) in sops]
+    blockers = {key: reasons for key in pending if (reasons := view.reasons(key))}
+    warnings = [f"{k} {view.scenes[k]['title']}：引用不到规则，请检查场景文件" for k in pending
+                if not refs(view.scenes[k]) or any(r not in view.check for r in refs(view.scenes[k]))]
+    items = [describe(view, sop, groups[sop], blockers) for sop in view.rules if not sops or sop in sops]
+    if not sops:
+        items = [s for s in items if s['pending'] or s['guide'] or s['stage'] != '已同意']
+    return dict(ok=True, checkout=context.checkout.name, url=url_for(context, sops[0] if len(sops) == 1 else None) if local else None,
+                sops=sorted(items, key=lambda s: -len(s['pending'])), warnings=warnings,
                 blockers=blockers, summary=brief(reason for group in blockers.values() for reason in group),
-                pending=pending, missing=missing, to_check=view.select(sops, ['unchecked']),
-                involved=sum(any(s['status'] == 'draft' for s in rule['scenarios'])
-                             for section in sections.values() for rule in section['rules']),
-                open_annotations=len(opened), checking=json.loads(running['scope']) if running else [],
-                online_warning=view.warning, invalid_files=[p['problem'] for p in scenarios.invalid_files(view.found)])
+                pending=pending, to_check=view.select(sops, ['unchecked']), **view.tasks(sops),
+                checking=json.loads(running['scope']) if running else [], online_warning=view.warning,
+                invalid_files=[p['problem'] for p in scenarios.invalid_files(view.found)])

@@ -1,12 +1,12 @@
 ---
-title: "场景只有一条路：写、由没参与编写的会话按 SOP 核对、使用者看一页并同意、执行；待审由看板记录"
+title: "场景只有一条路：写、由没参与编写的会话按 SOP 核对、写成说明给使用者看并同意、执行；待审由看板记录"
 scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/scenarios.py", "self:src/sop_board/status.py", "self:src/sop_board/store.py", "self:src/sop_board/pages.py", "self:src/sop_board/web.py", "self:src/sop_board/cli.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/prompts/draft.md", "self:src/sop_board/prompts/check.md", "self:src/sop_board/skills/sop-board/references/scenarios.md", "self:docs/sop-guide.md", "self:docs/reference.md"]
 source: ["使用者决定（2026-12-28，三轮讨论：修复放在产品里；改动不重新同意；草稿标记不写进文件；人看一页一行一条）"]
 status: "accepted"
 tags: ["写场景", "核对", "独立核对", "漏了什么", "待审", "草稿", "同意", "整批同意", "审阅页", "情况 → 结果", "场景标题", "归位", "合并用例", "用例去处", "cases.json", "draft prepare", "draft submit", "draft check", "draft approve", "merge", "draft confirm", "metadata.status", "negative_exempt", "一正一反", "格式 15", "决策 35 第四段"]
-related: ["rules/scenario-check-and-approval.md", "rules/rule-references-and-placement.md", "rules/online-rules-from-online-branch.md", "decisions/2026-11-12-draft-review-in-workbench.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-15-scenarios-discriminate-right-from-wrong.md", "decisions/2026-12-08-user-decides-session-scope-and-onboarding.md"]
+related: ["decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", "rules/scenario-check-and-approval.md", "rules/rule-references-and-placement.md", "rules/online-rules-from-online-branch.md", "decisions/2026-11-12-draft-review-in-workbench.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-15-scenarios-discriminate-right-from-wrong.md", "decisions/2026-12-08-user-decides-session-scope-and-onboarding.md"]
 ---
-# 场景只有一条路：写、由没参与编写的会话按 SOP 核对、使用者看一页并同意、执行；待审由看板记录
+# 场景只有一条路：写、由没参与编写的会话按 SOP 核对、写成说明给使用者看并同意、执行；待审由看板记录
 
 ## 背景
 
@@ -15,46 +15,47 @@ related: ["rules/scenario-check-and-approval.md", "rules/rule-references-and-pla
 - **没人拿 SOP 核对过漏了什么。** 场景从技术方案的清单抄来，审核时核对的也是那份清单；SOP 后来补了规则，没有人回头看场景够不够。
 - **审阅和归位只能二选一。** 草稿标记写在整份文件的文件头：新场景放进原文件就跳过审阅，想审阅只能另开文件。并回主文件的 11 条因此没经审阅就成了已确认。
 - **写场景有两条路。** 合并用例有材料、归位规则和提交校验；起草只有一页说明。
-- **给人审阅的内容读不下去。** 场景正文写给执行的 AI，这份文件每条中位数 905 字。使用者说明实际都是匆匆看一眼，不会逐条核对，所以“有人同意过”不等于“有人核对过”。
+- **给人审阅的内容读不下去。** 场景正文每条中位数 905 字，使用者说明都是匆匆看一眼，所以“有人同意过”不等于“有人核对过”。
 
-试验：把补缺口之前的 SOP 与场景交给两个不知情的会话，10 条 P0 分别找到 6 条和 7 条，另外 4 处都找到；按场景看和按规则看差别不大。真实启动核对时，全部材料放一个文件，会话只抽预期来看，找到 5 条；一条规则一份、逐句写明由谁验证，找到 7 条。归位规则拿 cw2 自 2026-12-07 起新建的 20 个文件回放，拦下 6 个按批次或缺陷单开的文件、2 个没引用规则的文件，没有误拦新 SOP 的首批文件。
+试验：把补缺口之前的 SOP 与场景交给不知情的会话，10 条 P0 能找到 6～7 条；一条规则一份材料、逐句写明由谁验证，比全部材料放一个文件（找到 5 条）好。归位规则拿 cw2 自 2026-12-07 起新建的 20 个文件回放，该拦的 8 个都拦下，没有误拦新 SOP 的首批文件。
 
 ## 决定（使用者，2026-12-28）
 
-服务于首要价值的第一件事：AI 像真实用户一样按业务场景验收。
-
 1. **由产品自己把关**，不依赖某个使用者自己装的协作技能，也不只靠说明文字。
-2. **一条路**：写 → 核对 → 使用者看一页并同意 → 执行。按 SOP 写、合并测试用例、补缺陷场景都走 `draft prepare` 与 `draft submit`，`merge` 命令删除。
+2. **一条路**：写场景 → 核对 → 写说明 → 核对说明 → 使用者看说明并同意 → 执行。按 SOP 写、合并测试用例、补缺陷场景都走 `draft prepare` 与 `draft submit`，`merge` 命令删除。
 3. **核对的对象是规则**：规则新增或条文改过就是待核对，由没有参与编写的会话拿 SOP 原文对着现有的全部场景，回答“实现错成什么样，这些场景还会全部通过”。材料一条规则一份文件，结果要逐句写明规则的每一句由哪些场景验证，漏一句就不能登记；缺口登记成批注。线上分支上口径相同的规则不需要核对。
-4. **给人看一页**：独立的审阅页按规则排列，左边规则正文，右边一条场景一行，写成“什么情况 → 看到什么”，正文默认收起。这一行就是场景标题；标题不参与内容指纹，改写标题不影响已有结论。
-5. **整批同意**：使用者说一句可以，会话就登记整批同意，不逐条点。规则没核对过、批注没处理完时，看板和命令都不登记。
+4. **给人看的另写一份说明**，和场景分开，由机制保证两份是同一个意思，见 decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md。场景标题写成“什么情况 → 看到什么”，供工作台、运行记录和对话认场景；标题不参与内容指纹，改写标题不影响已有结论。
+5. **整批同意**：使用者说一句可以，会话就登记整批同意，不逐条点。规则或说明没核对过、批注没处理完时，看板和命令都不登记。
 6. **改动已同意的场景不重新同意**：会话在对话里列出“原来 → 改成”，使用者确认即可，场景回到未执行。
 7. **待审由看板按场景编号记录，不写进文件**：没有同意记录、也不在线上分支上的场景就是待审，漏写标记也绕不过去。同意之后直接是未执行，没有单独的确认命令。
 8. **归位由命令强制**：为已有 SOP 新开场景文件时，提交和同意都拒绝。确实要拆出新的领域文件，先把已有场景挪过去。
 9. **预期只来自 SOP 原文与使用者答复**，测试用例、技术方案和代码只用来找遗漏（沿用 2026-11-12 的决定）。
 10. **用例的去处记在收件箱条目上**，场景的 `refs` 不写用例编号。每条用例都要有去处，缺一条就不能提交。
-11. 删除 `negative_exempt` 与“每个节点至少一正一反”的校验：这次每个节点都满足它，照样漏。
+11. 删除 `negative_exempt` 与“每个节点至少一正一反”的校验。
 
 保持的行为写在 rules/scenario-check-and-approval.md 与 rules/rule-references-and-placement.md。
 
 ## 备选
 
 - 把核对清单写进协作技能或随包技能的说明：使用者不一定装了那个技能，说明文字也拦不住漏做（使用者否决）。
-- 把审阅界面改成按规则逐条确认：盲测里按规则看和按场景看找到的缺口差不多，起作用的是换一个没参与编写的会话。
-- 草稿标记从文件头移到单条场景（decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md 原定的第四段）：漏写标记就等于已确认，12-28 的 11 条就会这样漏过去。
-- 改动已同意的场景后重新同意：使用者认为在对话里确认一下就够。
-- 按单条规则判断场景放错了文件：在 cw2 的一个大文件上 120 条里会报 78 条，只对新文件、按 SOP 判断。
-- 给场景加一个专门给人看的字段：标题已经在每条场景上，改写法就行。
+- 把审阅界面改成按规则逐条确认：盲测里起作用的是换一个没参与编写的会话，不是排列方式。
+- 草稿标记从文件头移到单条场景（决策 35 第四段）：漏写标记就等于已确认。
+- 按单条规则判断场景放错了文件：cw2 一个大文件 120 条会报 78 条，所以只对新文件、按 SOP 判断。
 
 ## 后果
 
-- 核对找不全，也会列出不值得改的缺口，取舍仍要人看；测试同学的用例仍然有价值。功能区选得对不对，产品只列出来给人看。
+- 核对找不全，也会列出不值得改的缺口，取舍仍要人看；测试同学的用例仍然有价值。
 - 业务记录库升到格式 15，同一产品的各台机器一起升级。升级时执行过或上线过的场景登记为已同意，其余为待审。
 - 已接入的产品要在各分支删掉场景文件里的 `status` 与 `negative_exempt`；读历史提交时忽略这两个字段。
-- 已有场景的标题不批量改写，改到哪条规则就把它名下的标题一起改。
+- 已有场景的标题不批量改写，改到哪条规则就一起改。
 
 ## 放弃过的做法
 
+- 审阅页按规则排列，左边规则正文，右边一条场景一行标题，正文默认收起
+  放弃原因：使用者当天就说还是不适合人看：同一件事说两遍，没有结论和图，要人定的事埋在中间
+  重新考虑的条件：无
+  来源：使用者反馈（2026-12-28）；decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md
+  关键词：一行一条、场景标题清单、按规则审阅、情况 → 结果
 - 在工作台里逐条读完四要素、对照五项检查清单后同意，按节点成组同意，内容一改同意就失效
   放弃原因：正文是写给执行的 AI 的，人读不下去，逐条核对没有真的发生；检查清单也不知道有没有人核对过
   重新考虑的条件：无

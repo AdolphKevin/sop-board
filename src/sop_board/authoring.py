@@ -272,7 +272,7 @@ def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), not
     view = review.read(context)
     result = dict(ok=True, work=work['id'], file=str(path), confirmed_by=by,
                   files=[{field: item[field] for field in ('file', 'confirmed_by', 'confirmed_at')} for item in submitted],
-                  source_check=check, to_check=view.select([path.name], ['unchecked']), online_warning=view.warning)
+                  source_check=check, **view.tasks([path.name]), to_check=view.select([path.name], ['unchecked']), online_warning=view.warning)
     if settles:
         from . import doubts
         result['settled'] = doubts.close(context.store, settles, by=by, note=f'随 {path.name} 写回（sop submit）')['closed']

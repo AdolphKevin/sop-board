@@ -5,7 +5,7 @@
 """
 from html import escape
 import json
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from .status import LABELS, ORDER, SCOPES, branch_label
 
@@ -629,121 +629,176 @@ def rules(project, *, catalog, results, query, detail, problem, doubts, counts, 
     return layout(project, '线上口径', body, local=local, active='/rules', page='rules', operator=operator)
 
 
-def review_notes(notes):
-    def entry(note):
-        label = {'adopted': '已采纳', 'rejected': '没采纳', 'open': '待处理'}[note['status']]
-        gap = note['gap']
-        detail = ''
-        if gap:
-            detail = (f'<p>现有场景为什么抓不到　{escape("、".join(gap["scenarios"]))} {escape(gap["why"])}</p>'
-                      f'<p>建议改法　{escape(gap["fix"])}</p><p>规则原句　{escape(gap["clause"])}</p>')
-        reason = f'<p class="resolution">{label}　{escape(note["note"])}</p>' if note['note'] else ''
-        return (f'<li><details><summary>{escape(note["text"])}</summary>{detail}'
-                f'<small>#{note["id"]} · {escape(note["author"])} · {escape(note["target"])}</small>'
-                f'</details>{reason}</li>')
-
-    resolved = [note for note in notes if note['status'] != 'open']
-    gaps = [note for note in notes if note['status'] == 'open' and note['gap']]
-    body = ''.join(map(entry, (note for note in notes if note['status'] == 'open' and not note['gap'])))
-    body = f'<ul class="review-notes">{body}</ul>' if body else ''
-    if gaps:
-        body += (f'<details class="review-gaps"{" open" if len(gaps) <= 3 else ""}>'
-                 f'<summary>漏了 {len(gaps)} 处：产品做成下面这样，现有场景也发现不了</summary>'
-                 f'<ul class="review-notes">{"".join(map(entry, gaps))}</ul></details>')
-    if resolved:
-        adopted = sum(note['status'] == 'adopted' for note in resolved)
-        body += (f'<details class="handled"><summary>核对后补了 {adopted} 处，没采纳 {len(resolved) - adopted} 处</summary>'
-                 f'<ul class="review-notes">{"".join(map(entry, resolved))}</ul></details>')
-    return body
+def guide_text(text):
+    from .sop_markdown import inline
+    html = inline(text)[0]
+    if text.startswith(('✓', '✗')):
+        color = 'pass' if text[0] == '✓' else 'fail'
+        return f'<b style="color:var(--{color})">{text[0]}</b>' + html[1:]
+    return html
 
 
-def review_scene(scene):
-    labels = [('起点', 'initial_state'), ('步骤', 'steps'), ('预期', 'expected'), ('禁止的副作用', 'forbidden_effects')]
-    content = ''.join(f'<dt>{label}</dt><dd>' + ('<br>'.join(map(escape, scene[field])) or '无') + '</dd>'
-                      for label, field in labels)
-    badges = '<span class="tag draft">新</span>' if scene['status'] == 'draft' else ''
-    if scene['changed']:
-        badges += '<span class="tag changed">改过</span>'
-    approval = scene['approval']
-    revoke = (f'<button type="button" data-revoke="{approval["id"]}" data-owner="{escape(approval["approved_by"])}" hidden>'
-              '撤销我的同意</button>') if approval else ''
-    return (f'<details class="review-scene"><summary>{badges}<span>{escape(scene["title"])}</span>'
-            f'<small class="mono muted">{escape(scene["id"])}</small></summary><dl>{content}</dl>{revoke}</details>')
+def guide_note(note, *, history=False):
+    gap = note['gap'] or {}
+    context = (gap.get('unit') or gap.get('scenario') or gap.get('clause') or '') if history else ''
+    label = {'open': '还没处理', 'rejected': '没有照改：', 'adopted': '已处理：'}[note['status']]
+    return (f'<div class="g-note"><small>{escape(context)}</small>'
+            f'{escape(note["author"])} · {escape(note["text"])}<br><span class="muted">{label}{escape(note["note"] or "")}</span></div>')
 
 
-def review_rule(item):
-    states = {'online': ('pass', '线上一致'), 'unchecked': ('warn', '待核对'), 'open': ('blocked', '有批注没处理'),
-              'checked': ('pass', '已核对')}
-    color, state = states[item['check']]
-    from . import quotes
-    body = '\n'.join(quotes.own_lines(item['text'])[1:])
-    unavailable = ''
+def feedback(unit, fresh=False):
+    # 整份说明都没核对过时，顶部已经写明，不再逐行标。
+    label = '' if fresh or unit.get('checked', True) else '<small class="g-warn">改过，还没核对</small>'
+    return label + ''.join(map(guide_note, unit.get('notes', [])))
+
+
+def ask(at, label='有疑问'):
+    return f'<button type="button" class="link" data-ask="{at}">{label}</button>'
+
+
+def how(keys, at='', reason=''):
+    data = escape(json.dumps(keys, ensure_ascii=False))
+    label = '怎么验' if keys else '没有场景'
+    return (f'<button class="link g-how" data-at="{at}" data-how="{data}" '
+            f'data-reason="{escape(reason)}" aria-expanded="false">{label}</button>')
+
+
+def guide_sections(doc):
+    from itertools import groupby
+    units = doc['units']
+    fresh = not any(u['checked'] for u in units.values())
+    points = ''.join(f'<li>{guide_text(p)}</li>' for p in doc['points'])
+    yield (f'<section id="answer" class="g-card g-answer"><div><div class="g-lead">{guide_text(doc["lead"])}</div>'
+           f'{feedback(units["0"], fresh)}</div>' + (f'<ol>{points}</ol>' if points else '') + '</section>')
+    if doc['questions']:
+        yield '<section id="decide" class="g-card g-decide"><header><b>?</b><h2>要你定的</h2></header><div class="g-body">'
+        for q in doc['questions']:
+            at = q['at']
+            unit = units[at]
+            yield f'<div class="g-q"><strong>{guide_text(q["title"])}</strong><p>{guide_text(q["current"])}</p>'
+            if not any(n['status'] == 'open' and n['author'] != '独立核对' for n in unit.get('notes', [])):
+                yield '<div class="g-actions">'
+                for option in q['options']:
+                    text = escape(q['title'] + ' → ' + option)
+                    yield f'<button data-at="{at}" data-option="{text}">{guide_text(option)}</button>'
+                yield ask(at, '我来写') + '</div>'
+            yield feedback(unit, fresh) + '</div>'
+        yield '</div></section>'
+    for s in doc['sections']:
+        at = s['at']
+        yield (f'<section id="s{at}" class="g-card"><header><b>{at}</b><h2>{guide_text(s["title"])}</h2>'
+               f'{ask(at)}</header><div class="g-body">{feedback(units.get(at, s), fresh)}')
+        for (kind, heads), blocks in groupby(s['blocks'], lambda b: (b['kind'], b.get('headers'))):
+            if heads:
+                yield f'<table class="g-cols{len(heads)}"><thead><tr>'
+                yield ''.join(f'<th>{guide_text(h)}</th>' for h in heads) + '<th></th></tr></thead><tbody>'
+            if kind in ('bullet', 'number'):
+                yield '<ol>' if kind == 'number' else '<ul>'
+            for b in blocks:
+                if kind == 'diagram':
+                    yield f'<pre class="mermaid">{escape(b["text"])}</pre>'
+                elif kind == 'intro':
+                    yield f'<p>{guide_text(b["text"])}</p>'
+                else:
+                    action = how(b['scenes'], b['at'], b['reason'])
+                    notes = feedback(units[b['at']], fresh)
+                    if b['reason']:
+                        notes = f'<small class="g-warn">没有场景 · {escape(b["reason"])}</small>' + notes
+                    if heads:
+                        cells = ''.join(f'<td data-h="{escape(h)}">{guide_text(v)}</td>' for h, v in zip(heads, b['cells']))
+                        yield f'<tr>{cells}<td class="g-act">{action}</td></tr>'
+                        if notes:
+                            yield f'<tr class="g-extra"><td colspan="{len(heads)+1}">{notes}</td></tr>'
+                    else:
+                        tag = 'div' if kind == 'paragraph' else 'li'
+                        yield f'<{tag}><div class="g-line"><span>{guide_text(b["text"])}</span>{action}</div>{notes}</{tag}>'
+            if heads:
+                yield '</tbody></table>'
+            if kind in ('bullet', 'number'):
+                yield '</ol>' if kind == 'number' else '</ul>'
+        yield '</div></section>'
+
+
+def guide_history(item):
+    if item['omitted']:
+        yield '<section class="g-card"><header><h2>核对的会话认为说明还漏了这些</h2></header><div class="g-body">'
+        yield ''.join(map(guide_note, item['omitted'])) + '</div></section>'
+    yield '<details class="g-card g-body"><summary>核对记录</summary>'
+    yield f'<p>核对后补了 {item["adopted"]} 处，没有照改 {item["rejected"]} 处</p>'
+    for note in item['history']:
+        yield guide_note(note, history=True)
     if item['unavailable']:
-        clauses = ''.join(f'<li>{escape(c["clause"])}<p>{escape(c["note"])}</p></li>' for c in item['unavailable'])
-        unavailable = (f'<details class="handled"><summary>{len(item["unavailable"])} 句在入口上验证不了</summary>'
-                       f'<ul>{clauses}</ul></details>')
-    rows = ''.join(map(review_scene, item['scenarios'])) or '<p class="muted">还没有场景验证这条规则</p>'
-    unclear = ''
-    if item['unspecified']:
-        unclear = '<aside class="notice"><strong>SOP 没写明，等你定</strong>' + ''.join(
-            f'<p>{escape(text)}</p>' for text in item['unspecified']) + '</aside>'
-    return f'''
-    <article class="review-rule">
-      <div class="review-copy">
-        <h3>{escape(item['title'])} <span class="pill {color}">{state}</span></h3>
-        <div>{escape(body.strip())}</div>
-      </div>
-      <div class="review-examples">
-        {rows}{review_notes(item['annotations'])}{unavailable}{unclear}
-        <details class="review-comment"><summary>写批注</summary>
-          <form class="stack" data-target="{escape(item['rule'])}">
-            <textarea name="text" rows="3" aria-label="批注内容" maxlength="4000" required></textarea>
-            <div class="toolbar">{signer_line()}<button type="submit">提交批注</button></div>
-          </form>
-        </details>
-      </div>
-    </article>'''
+        yield '<h3>在入口上验证不了</h3>'
+        for c in item['unavailable']:
+            yield f'<p>{escape(c["clause"])} · {escape(c["note"])}</p>'
+    if item['changed']:
+        yield '<h3>同意之后又改过的场景</h3>'
+        for k in item['changed']:
+            yield f'<div class="g-line">{escape(item["scenes"][k]["title"])}{how([k])}</div>'
+    yield '</details>'
 
 
 def review(project, data, *, local, operator=None):
-    stats = [f"待审 {len(data['pending'])} 条，涉及 {data['involved']} 条规则"]
-    if data['to_check']:
-        stats.append(f"还有 {len(data['to_check'])} 条规则没核对")
-    if data['open_annotations']:
-        stats.append(f"还有 {data['open_annotations']} 处批注没处理")
-    parts = [f'<section class="page review-page"><h1>审阅</h1><p class="review-stats">{" · ".join(stats)}</p>',
-             '<p id="review-message" role="status"></p>']
-    for warning in [data['online_warning'], *data['invalid_files']]:
+    items = data['sops']
+    item = next((s for s in items if s['sop'] == data['selected']), items[0] if items else None)
+    config = dict(checkouts=data['checkouts'], checkout=data['checkout'], pending=len(data['pending']), checking=data['checking'])
+    parts = ['<div class="review-page"><div id="review-message" role="status"></div>']
+    for warning in [data['online_warning'], *data['invalid_files'], *data['warnings']]:
         if warning:
-            parts.append(f'<p class="notice">{escape(warning)}</p>')
-    if not data['pending'] and not data['to_check']:
-        parts.append('<p class="muted">没有要审阅的场景</p>')
-    for section in data['sops']:
-        name = section['sop']
-        count = len(section['pending'])
-        actions = ''
-        if name in data['checking']:
-            actions += '<span class="pill review">核对中</span>'
-        elif local and any(r['check'] == 'unchecked' for r in section['rules']):
-            disabled = ' disabled' if data['checking'] else ''
-            actions += f'<button type="button" data-check="{escape(name)}"{disabled}>开始核对</button>'
-        if count:
-            fingerprints = {s['id']: s['fingerprint'] for r in section['rules'] for s in r['scenarios'] if s['status'] == 'draft'}
-            disabled = ' disabled' if section['blockers'] else ''
-            actions += (signer_line() + f'<button type="button" class="primary" data-approve '
-                        f'data-fingerprints="{escape(json.dumps(fingerprints, ensure_ascii=False))}"{disabled}>同意这 {count} 条</button>')
-        parts.append(f'<section class="review-group"><header><h2>{escape(name.removesuffix(".md"))}</h2>{actions}</header>')
-        if section['blockers']:
-            reasons = section['summary']
-            parts.append(f'<p class="hint">{escape(reasons)}</p>')
-        parts.extend(map(review_rule, section['rules']))
-        parts.append('</section>')
-    if data['missing']:
-        parts.append('<section class="review-group"><h2>引用不到规则的场景</h2>')
-        for scene in data['missing']:
-            parts.append(review_scene(scene) + f'<p class="hint">{escape("；".join(scene["reasons"]))}</p>'
-                         + review_notes(scene['annotations']))
-        parts.append('</section>')
-    parts.append('</section>')
+            parts.append(f'<p class="g-note">{escape(warning)}</p>')
+    if len(items) > 1:
+        parts.append('<nav class="g-tabs">')
+        done = []
+        for s in items:
+            href = escape(urlencode(dict(sop=s['sop'], checkout=data['checkout'])))
+            active = ' aria-current="page"' if item == s else ''
+            count = f' · {len(s["pending"])}' if s['pending'] else ''
+            link = f'<a href="?{href}"{active}>{escape(s["title"])}{count}</a>'
+            (done if s['stage'] == '已同意' else parts).append(link)
+        if done:
+            parts.append('<details><summary>已同意的</summary>' + ''.join(done) + '</details>')
+        parts.append('</nav>')
+    if not item:
+        parts.append('<p>还没有可审阅的业务 SOP。</p>')
+    else:
+        doc = item['guide']
+        pending = len(item['pending'])
+        facts = [f'{pending} 条新场景'] if pending else []
+        checking = item['check_sop'] in data['checking'] or item['sop'] in data['checking']
+        facts.append('正在' + item['stage'] if checking and item['check_sop'] else item['stage']
+                     if item['stage'] in ('等你看', '已同意') else '下一步：' + item['stage'])
+        config.update(sop=item['sop'], guide=doc['id'] if doc else None, scenes=item['scenes'], eligible=item['eligible'])
+        parts.append('<div class="g-wrap"><nav class="g-toc">')
+        if doc:
+            parts.append('<a href="#answer">结论</a>')
+            if doc['questions']:
+                parts.append('<a href="#decide">要你定的</a>')
+            parts.extend(f'<a href="#s{s["at"]}">{s["at"]}　{escape(s["title"])}</a>' for s in doc['sections'])
+        parts.append('</nav><div class="g-main">')
+        parts.append(f'<div><h1>{escape(item["title"])}</h1><div class="muted">{" · ".join(facts)}'
+                     + (' · 每行右侧的「怎么验」是 AI 实际执行的原文' if doc else '') + '</div></div>')
+        if not doc and item['stage'] == '已同意':
+            parts.append('<div class="g-card g-body">没有待审场景，尚未发布说明。</div>')
+        elif not doc:
+            steps = ''.join(f'<span>{"<strong>" + step + "</strong>" if step == item["stage"] else step}</span>'
+                            for step in ('核对场景', '处理核对意见', '写说明', '核对说明', '等你看'))
+            who = '另开一个没参与编写的会话去核对' if item['check_sop'] else '写场景的会话接着做'
+            count = f'，还有 {item["open_count"]} 处' if item['stage'] == '处理核对意见' else ''
+            parts.append(f'<div class="g-card g-body"><div class="g-steps">{steps}</div>'
+                         f'<p>现在不用你看。下一步是{item["stage"]}{count}，由{who}；说明写好并核对完，会显示在这里。</p></div>')
+        if local and item['check_sop'] and not data['checking']:
+            parts.append(f'<div><button data-check="{escape(item["check_sop"])}">开始核对</button></div>')
+        if doc:
+            for error in doc['errors']:
+                parts.append(f'<p class="g-note">{escape(error["field"])} · {escape(error["problem"])}</p>')
+            parts.extend(guide_sections(doc))
+            parts.extend(guide_history(item))
+        if pending:
+            count = len(item['eligible'])
+            label = f'同意这 {count} 条' if count else '暂不能同意'
+            parts.append(f'<div class="g-bar"><div><span>{escape(item["summary"])}</span>{signer_line()}'
+                         f'<button class="primary" data-approve{"" if count else " disabled"}>{label}</button></div></div>')
+        parts.append('</div></div>')
+    parts.append('</div>')
     return layout(project, '审阅', ''.join(parts), local=local, operator=operator, active='/review', page='review',
-                  data=dict(checkouts=data['checkouts'], checkout=data['checkout'], pending=len(data['pending']), checking=data['checking']))
+                  data=config, scripts=('vendor/mermaid/mermaid.min.js',))

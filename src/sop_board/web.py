@@ -371,6 +371,10 @@ def run_detail(app, db, row, *, local):
                 started_at=local_time(row['created_at']), ended_at=local_time(row['ended_at']) if row['ended_at'] else None,
                 scope=json.loads(row['scope'])[1:] if row['kind'] == 'draft' else [s['scenario'] for s in json.loads(row['scope'])])
     summary = json.loads(row['result']) if row['result'] else {}
+    if row['kind'] == 'draft' and json.loads(row['scope'])[0] == 'check-guide':
+        item['guide_check'] = True
+        if 'problems' in summary:
+            item['findings'] = {k: summary[k] for k in ('checked', 'problems', 'missing')}
     if row['kind'] == 'draft' and 'gaps' in summary:
         item['findings'] = {k: summary[k] for k in ('gaps', 'titles', 'unspecified')}
     if row['kind'] == 'run':
@@ -425,6 +429,10 @@ def run_counts(runs):
     return dict(total, counts=counts)
 
 
+# 会话直接准备的核对也进运行记录，编写工作不在这里显示。
+VISIBLE_WORK = "(kind IN ('run', 'distill') OR (kind='draft' AND json_extract(scope,'$[0]') IN ('check','check-guide')))"
+
+
 @route('GET', '/api/runs', 'lan')
 def runs_api(app, request):
     """运行记录：每行一次执行（一次无头会话启动连同它产生的运行，或会话自己准备的一次运行），新到旧每页 20 条。
@@ -433,8 +441,8 @@ def runs_api(app, request):
     before = request.query.get('before') or None
     clause = ' AND {column} < ?' if before else ''
     sql = ("SELECT 'launch' AS type, id, started_at AS at FROM launches WHERE checkout=?" + clause.format(column='started_at')
-           + " UNION ALL SELECT 'run' AS type, id, created_at AS at FROM local_work WHERE checkout=? AND kind IN ('run', 'distill') "
-           "AND launch IS NULL" + clause.format(column='created_at') + ' ORDER BY at DESC, id DESC LIMIT ?')
+           + " UNION ALL SELECT 'run' AS type, id, created_at AS at FROM local_work WHERE checkout=? AND " + VISIBLE_WORK
+           + " AND launch IS NULL" + clause.format(column='created_at') + ' ORDER BY at DESC, id DESC LIMIT ?')
     params = (context.checkout.id, *([before] if before else []), context.checkout.id, *([before] if before else []), RUNS_PAGE + 1)
     items = []
     with app.store.local() as db:
@@ -453,14 +461,18 @@ def runs_api(app, request):
                     item['sops'] = item.pop('scenarios')
                     item['rules'] = len({ref for run in detail['runs'] for ref in run['scope']})
                     results = [run['findings'] for run in detail['runs'] if 'findings' in run]
+                    item['guide_check'] = any(r.get('guide_check') for r in detail['runs'])
                     if results:
-                        item['findings'] = {k: sum(result[k] for result in results) for k in ('gaps', 'titles', 'unspecified')}
+                        item['findings'] = {k: sum(result.get(k, 0) for result in results) for k in results[-1]}
             else:
                 row = db.execute('SELECT * FROM local_work WHERE id=?', (entry['id'],)).fetchone()
                 detail = run_detail(app, db, dict(row), local=request.local)
                 item = dict(type='run', id=detail['id'], kind=detail['kind'], environment=detail.get('environment'), status=detail['status'],
                             started_at=detail['started_at'], ended_at=detail['ended_at'], scenarios=len(detail['scope']),
                             requested_by=detail.get('operator'), **run_counts([detail]))
+                if detail['kind'] == 'draft':
+                    item.update(kind='check', guide_check=detail.get('guide_check'), findings=detail.get('findings'),
+                                sops=len({r.split('#')[0] for r in detail['scope']}), rules=len(detail['scope']))
             item['at'] = entry['at']
             items.append(item)
     return json_response(dict(ok=True, local=request.local, checkout=context.checkout.name,
@@ -481,7 +493,7 @@ def runs_detail_api(app, request):
             if row is None:
                 reject(404, 'launch-not-found', 'launch', '启动不存在')
             return json_response(dict(ok=True, type=kind, item=launch_detail(app, db, row, local=request.local)))
-        row = db.execute("SELECT * FROM local_work WHERE id=? AND kind IN ('run', 'distill')", (int(number),)).fetchone()
+        row = db.execute("SELECT * FROM local_work WHERE id=? AND " + VISIBLE_WORK, (int(number),)).fetchone()
         if row is None:
             reject(404, 'run-not-found', 'run', f'运行不存在：#{number}')
         return json_response(dict(ok=True, type=kind, item=run_detail(app, db, dict(row), local=request.local)))
@@ -700,7 +712,8 @@ def answer_api(app, request):
 def annotate_api(app, request):
     from . import drafts
     context = context_for(app, request.json_field('checkout'))
-    return json_response(drafts.annotate(context, request.json_field('target'), request.json_field('text'), signer_for(request)))
+    return json_response(drafts.annotate(context, request.json_field('target'), request.json_field('text'), signer_for(request),
+                                         at=request.json_field('at'), guide=request.json_field('guide')))
 
 
 @route('GET', '/api/annotations', 'lan')
@@ -725,6 +738,7 @@ def review_data(app, request):
     from . import review
     context = context_for(app, request.query.get('checkout'), fallback=True)
     result = review.show(context, local=request.local)
+    result['selected'] = request.query.get('sop')
     result['checkouts'] = [dict(name=c.name, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()]
     return result
 
@@ -770,7 +784,7 @@ def approve_api(app, request):
             or not isinstance(fingerprints, dict) or request.json_field('sop') is not None):
         reject(422, 'approval-invalid', 'scenarios', '请给出页面显示的场景编号 scenarios 和内容指纹 fingerprints')
     return json_response(review.approve(context, ids, [], via='person', by=signer_for(request),
-                                        fingerprints=fingerprints, local=request.local))
+                                        fingerprints=fingerprints, guide=request.json_field('guide'), local=request.local))
 
 
 @route('POST', '/api/unapprove', 'lan')

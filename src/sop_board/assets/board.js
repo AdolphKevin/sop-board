@@ -11,7 +11,7 @@
 //   有筛选或搜索时只作用于当前显示的结果。左栏可隐藏，隐藏状态记在 localStorage，两页共用。
 //   左栏右边缘的手柄可拖拽调宽（240px 到窗口宽度的 60%，双击恢复 360px），宽度记在 localStorage，两页共用、不分项目。
 //   文件、节点与场景标题悬停显示全文。
-// - 审阅按规则对照待审场景，在当前分支批注与同意。
+// - 审阅说明可展开场景原文，在当前分支批注与同意。
 
 // - 业务 SOP：左栏 文档→章节→问题 树，右栏显示所选一节；待确认问题按“答复”小节标出已答复 / 待答复。
 (() => {
@@ -1948,12 +1948,25 @@
     if (!window.mermaid) return;
     if (!renderMermaid.ready) {
       // 禁止图源改变安全设置、注入主题 CSS 或启用 HTML 标签。
-      window.mermaid.initialize({startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, flowchart: {htmlLabels: false},
+      const colors = getComputedStyle(document.documentElement);
+      const color = name => colors.getPropertyValue('--' + name).trim();
+      const review = config.page === 'review' && {theme: 'base', look: 'classic', themeVariables: {fontFamily: getComputedStyle(document.body).fontFamily, fontSize: '15px',
+        primaryColor: color('panel'), primaryBorderColor: '#c9ced8', primaryTextColor: color('text'), lineColor: '#9aa1ad', edgeLabelBackground: color('sunken')}};
+      window.mermaid.initialize({...review, startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, flowchart: {htmlLabels: false},
         secure: ['secure', 'securityLevel', 'startOnLoad', 'suppressErrorRendering', 'flowchart', 'themeCSS', 'themeVariables', 'fontFamily']});
       renderMermaid.ready = true;
     }
     for (const node of container.querySelectorAll('pre.mermaid:not([data-processed])')) {
       const original = node.textContent;
+      if (config.page === 'review' && /^flowchart\b/.test(original)) {
+        const colors = getComputedStyle(document.documentElement);
+        const color = name => colors.getPropertyValue('--' + name).trim();
+        // 窄屏上横向的图会缩到看不清，改成竖向。
+        if (innerWidth <= 860) node.textContent = original.replace(/^flowchart\s+(?:LR|RL)\b/, 'flowchart TD');
+        for (const [name, fg, bg] of [['good','pass','pass-bg'], ['bad','fail','fail-bg'], ['muted','muted','notrun-bg']]) {
+          node.textContent += '\nclassDef ' + name + ' fill:' + color(bg) + ',stroke:' + color(fg) + ',color:' + color(fg);
+        }
+      }
       try { await window.mermaid.run({nodes: [node]}); }
       catch {
         node.textContent = original;
@@ -2055,6 +2068,7 @@
     if (item.unadjudicated) parts.push(`${running ? '待裁决' : '未裁决'} ${item.unadjudicated}`);
     if (item.kind === 'check' || item.kind === 'draft') {
       const result = item.findings;
+      if (result && item.guide_check) return `判断了 ${result.checked} 行，${result.problems} 处不一致，漏了 ${result.missing} 处`;
       return result ? `缺口 ${result.gaps} 处，标题 ${result.titles} 条，没写明 ${result.unspecified} 条` : '';
     }
     if (item.kind === 'distill' && !parts.length) return item.status === 'submitted' ? '已登记守护索引' : '';
@@ -2071,7 +2085,7 @@
         run.environment ? el('span', {class: 'muted'}, ` 环境 ${run.environment}`) : null,
         el('span', {class: 'muted'}, ` ${minute(run.started_at)}${run.ended_at ? ' ～ ' + minute(run.ended_at) : ''}`),
         executor ? el('span', {class: 'muted mono'}, ' ', executor) : null),
-      el('div', {class: 'mono small'}, (run.kind === 'draft' ? '规则' : '场景') + `（${run.scope.length}）：` + run.scope.join('、')),
+      el('div', {class: 'mono small'}, (run.guide_check ? '说明' : run.kind === 'draft' ? '规则' : '场景') + `（${run.scope.length}）：` + run.scope.join('、')),
       p ? el('div', {}, `已裁决 ${p.adjudicated}/${p.total} · 已登记 ${p.registered} · 本机暂记 ${p.local}`) : null,
       p?.in_progress?.length ? el('div', {}, '进行中：' + p.in_progress.map(x => `${x.scenario}（${minute(x.started_at)} 开始）`).join('；')) : null,
       run.unadjudicated?.length ? el('div', {}, '尚未裁决：' + run.unadjudicated.join('、')) : null,
@@ -2132,12 +2146,12 @@
         };
         const row = el('tr', {class: 'run-row', tabindex: 0, title: '点开看详情', onclick: toggle,
             onkeydown: event => { if (event.key === 'Enter') toggle(); }},
-          el('td', {class: 'mono nowrap'}, (item.type === 'launch' ? '启动 #' : (item.kind === 'run' ? '运行 #' : '沉淀 #')) + item.id),
+          el('td', {class: 'mono nowrap'}, (item.type === 'launch' ? '启动 #' : (item.kind === 'run' ? '运行 #' : item.kind === 'check' ? '核对 #' : '沉淀 #')) + item.id),
           el('td', {class: 'nowrap'}, pill(cls, label + (item.type === 'launch' && item.exit_code !== null && item.exit_code !== undefined && item.status !== 'exited' ? `（退出码 ${item.exit_code}）` : ''))),
-          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.kind === 'check' ? '场景核对' : '回归沉淀',
+          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.guide_check ? '说明核对' : item.kind === 'check' ? '场景核对' : '回归沉淀',
             item.agent ? el('span', {class: 'muted'}, ' · ' + item.agent) : null,
             item.environment ? el('div', {class: 'muted small'}, '环境 ' + item.environment) : null),
-          el('td', {class: 'nowrap'}, item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),
+          el('td', {class: 'nowrap'}, item.guide_check ? `${item.sops} 份 SOP` : item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),
           el('td', {class: 'grow'}, runResult(item),
             item.problem ? el('div', {class: 'finding small clamp'}, item.problem) : null),
           el('td', {class: 'nowrap'}, minute(item.started_at)),
@@ -2377,17 +2391,67 @@
         if (!displayName()) openSigner();
       }
     };
-    for (const button of document.querySelectorAll('[data-approve]')) {
-      const fingerprints = JSON.parse(button.dataset.fingerprints);
-      button.onclick = () => send(button, '/api/approve', {scenarios: Object.keys(fingerprints), fingerprints});
-    }
-    for (const button of document.querySelectorAll('[data-check]')) {
-      button.onclick = () => send(button, '/api/check', {sop: button.dataset.check});
-    }
-    for (const form of document.querySelectorAll('form[data-target]')) form.onsubmit = event => {
-      event.preventDefault();
-      send(form.querySelector('[type=submit]'), '/api/annotate', {target: form.dataset.target, text: form.elements.namedItem('text').value});
+    const approve = $('[data-approve]');
+    if (approve) approve.onclick = () => {
+      const fingerprints = Object.fromEntries(config.eligible.map(k => [k, config.scenes[k].fingerprint]));
+      send(approve, '/api/approve', {scenarios: config.eligible, fingerprints, guide: config.guide});
     };
+    const check = $('[data-check]');
+    if (check) check.onclick = () => send(check, '/api/check', {sop: check.dataset.check});
+    const annotate = (button, at, text) => send(button, '/api/annotate',
+      {target: config.sop + '#guide', guide: config.guide, at, text});
+    const ask = button => {
+      const host = button.closest('header, .g-actions') || button;
+      if (host.nextElementSibling?.matches('.g-form')) return host.nextElementSibling.remove();
+      const text = el('textarea', {required: true, rows: 2, maxlength: 4000, placeholder: '写下你想确认的事'});
+      const submit = el('button', {type: 'submit', class: 'primary'}, '提交批注');
+      const signer = el('p', {'data-signer': true});
+      fillSignerLine(signer);
+      const form = el('form', {class: 'g-form', onsubmit: event => {
+        event.preventDefault();
+        annotate(submit, button.dataset.ask, text.value);
+      }}, text, el('div', {class: 'g-actions'}, signer, submit));
+      host.after(form);
+      text.focus();
+    };
+    for (const button of document.querySelectorAll('[data-ask]')) button.onclick = () => ask(button);
+    for (const button of document.querySelectorAll('[data-option]')) {
+      button.onclick = () => annotate(button, button.dataset.at, button.dataset.option);
+    }
+    for (const button of document.querySelectorAll('[data-how]')) button.onclick = () => {
+      const row = button.closest('tr');
+      const anchor = row || button.closest('.g-line');
+      const open = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', String(!open));
+      if (open) return anchor.nextElementSibling.remove();
+      const box = el('div', {class: 'g-detail'});
+      for (const key of JSON.parse(button.dataset.how)) {
+        const scene = config.scenes[key];
+        if (!scene) {
+          box.append(el('p', {}, key + ' 已不在当前分支'));
+          continue;
+        }
+        box.append(el('code', {}, key));
+        for (const [name, field] of [['先准备','initial_state'], ['怎么做','steps'], ['要看到','expected'], ['不能出现','forbidden_effects']]) {
+          if (!scene[field].length) continue;
+          const list = el('ul');
+          for (const value of scene[field]) {
+            const entry = el('li');
+            entry.textContent = value;
+            list.append(entry);
+          }
+          box.append(el('h4', {}, name), list);
+        }
+      }
+      if (button.dataset.reason) box.append(el('p', {}, button.dataset.reason));
+      if (button.dataset.at) {
+        const note = el('button', {class: 'link', 'data-ask': button.dataset.at}, '有疑问');
+        note.onclick = () => ask(note);
+        box.append(note);
+      }
+      anchor.after(row ? el('tr', {class: 'g-extra'}, el('td', {colspan: row.cells.length}, box)) : box);
+    };
+    renderMermaid($('.review-page'));
     if (config.checking.length) setInterval(async () => {
       if (Array.from(document.querySelectorAll('textarea')).some(field => field.value)) return;
       const data = await api('/api/review?' + query());

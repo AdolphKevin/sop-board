@@ -4,9 +4,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 from string import Template
 
-from . import authoring, checkouts, config, inflight, quotes, review, runs, scenarios, sources, works
+from . import authoring, checkouts, config, explain, inflight, quotes, review, runs, scenarios, sop_rules, sources, works
 from .errors import APIError, reject
 from .store import dumps, now
 
@@ -19,9 +20,9 @@ def work_for(context, action, number):
         args.append(number)
     with context.store.local() as db:
         for row in db.execute(sql + ' ORDER BY id DESC', args):
-            if json.loads(row['scope'])[:1] == [action]:
+            if json.loads(row['scope'])[0] in (('check', 'check-guide') if action == 'check' else (action,)):
                 return dict(row)
-    command = 'prepare' if action == 'write' else 'check --here'
+    command = {'write': 'prepare', 'guide': 'guide'}.get(action, 'check --here')
     reject(404, 'work-not-found', 'work', f'本检出没有对应的待提交工作，请核对编号或运行 draft {command}')
 
 
@@ -29,10 +30,13 @@ def finish(context, work, result, register):
     store = context.store
     branch = checkouts.branch_of(context.project, context.checkout)
     with store.records_tx() as db:
+        db.lock_sequence()
         record, created = works.publish(db, store, work, checkout=context.checkout.name, branch=branch, result=result)
         if not created:
             reject(409, 'work-state-invalid', 'work', '工作已登记')
         register(db, record, branch)
+    if json.loads(work['scope'])[0] in ('write', 'guide'):
+        result = dict(result, submitted_session=runs.session_id(None, required=False))
     with store.local_tx() as db:
         db.execute("UPDATE local_work SET status='submitted', ended_at=?, result=?, record=? WHERE id=?",
                    (now(), dumps(result), record, work['id']))
@@ -184,7 +188,7 @@ def submit(context, number):
                   changed=changed, attribute_changes=attributes, new_files=sorted(new_files),
                   new_nodes=new_nodes, moved=moved, total_before=len(before), total_after=len(after),
                   inbox=ids, pending=view.pending(), to_check=unchecked,
-                  next='运行 sop-board draft check 核对规则。' if unchecked else '请审阅场景，同意后运行 sop-board draft approve。')
+                  **view.tasks(), next=next_step(view))
 
     def register(db, record, branch):
         for i in ids:
@@ -198,7 +202,9 @@ def submit(context, number):
 def check_scope(view, sops):
     selected = view.select(sops, ['unchecked'])
     if not selected:
-        reject(409, 'nothing-to-check', 'sop', '没有待核对的规则')
+        selected = view.tasks(sops)['guides_to_check']
+    if not selected:
+        reject(409, 'nothing-to-check', 'sop', '没有待核对的规则或说明')
     return selected
 
 
@@ -206,18 +212,31 @@ def clean(text):
     return re.sub(r'TC_[A-Z0-9_]{3,}_[0-9]{3,}|inbox:\d+', '', text)
 
 
-def material(view, selected, directory):
-    sops = list(dict.fromkeys(ref.split('#')[0] for ref in selected))
+def scene_lines(view, key):
+    lines = []
+    scene = view.scenes[key]
+    state = '待审' if scene['status'] == 'draft' else '已同意'
+    lines.extend([f"### {key} {scene['title']}（{state}）", f"角色：{scene['actor']}　入口：{scene['verify']}",
+                  '规则：' + '、'.join(review.refs(scene))])
+    for label, field in zip(('起点', '步骤', '预期', '禁止的副作用'), scenarios.CONTENT_FIELDS):
+        lines.append(label + '\n' + ('\n'.join('- ' + value for value in scene[field]) or '无'))
+    return lines
+
+
+def material(view, selected, directory, *, sections=False, sops=None, extra=()):
+    sops = sops or list(dict.fromkeys(ref.split('#')[0] for ref in selected))
     lines = []
     for sop in sops:
         raw = sources.split(view.texts[sop])[0].rstrip()
         lines.extend(['# ' + sop, raw])
-    keys = {key for ref in selected for key in view.under[ref]}
+    keys = {key for ref in selected for key in view.under[ref]} | set(extra)
     other = {ref for key in keys for ref in review.refs(view.scenes[key])
              if ref in view.by_ref and ref.split('#')[0] not in sops}
     for ref in sorted(other):
         lines.extend(['# ' + ref, view.by_ref[ref]['text']])
     (directory / 'sop.md').write_text(clean('\n\n'.join(lines)) + '\n', encoding='utf-8')
+    if sections:
+        return
     folder = directory / 'rules'
     folder.mkdir()
     for index, ref in enumerate(selected, 1):
@@ -226,12 +245,7 @@ def material(view, selected, directory):
         if not view.under[ref]:
             lines.append('还没有场景验证这条规则')
         for key in view.under[ref]:
-            scene = view.scenes[key]
-            state = '待审' if scene['status'] == 'draft' else '已同意'
-            lines.extend([f"### {key} {scene['title']}（{state}）", f"角色：{scene['actor']}　入口：{scene['verify']}",
-                          '规则：' + '、'.join(review.refs(scene))])
-            for label, field in zip(('起点', '步骤', '预期', '禁止的副作用'), scenarios.CONTENT_FIELDS):
-                lines.append(label + '\n' + ('\n'.join('- ' + value for value in scene[field]) or '无'))
+            lines.extend(scene_lines(view, key))
         for note in view.notes[ref]:
             if note['status'] == 'rejected' and note['gap']:
                 gap = note['gap']
@@ -246,10 +260,11 @@ def independent_session(context):
     session = runs.session_id(None, required=False)
     if session:
         with context.store.local() as db:
-            rows = db.execute("SELECT scope FROM local_work WHERE checkout=? AND kind='draft' AND session=? "
-                              "AND status IN ('prepared','submitted')", (context.checkout.id, session))
-            if any(json.loads(row['scope'])[:1] == ['write'] for row in rows):
-                reject(409, 'check-not-independent', 'session', '本会话在这个检出编写过场景，请用 draft check 启动独立核对')
+            rows = db.execute("SELECT scope,session,result FROM local_work WHERE checkout=? AND kind='draft' "
+                              "AND status IN ('prepared','submitted')", (context.checkout.id,))
+            if any(json.loads(row['scope'])[0] in ('write', 'guide') and
+                   session in (row['session'], json.loads(row['result'] or '{}').get('submitted_session')) for row in rows):
+                reject(409, 'check-not-independent', 'session', '本会话在这个检出编写过场景或说明，请用 draft check 启动独立核对')
     return session
 
 
@@ -262,6 +277,8 @@ def check_here(context, sops):
     view = review.read(context, strict=True)
     selected = check_scope(view, sops)
     launch = os.environ.get('SOP_BOARD_LAUNCH', '')
+    if selected[0] not in view.check:
+        return check_guides(context, view, selected, session, launch)
     work, directory, _ = authoring.create_work(context, 'draft', session=session,
                                                 scope=['check', *selected], launch=int(launch) if launch.isdigit() else None)
     pending = material(view, selected, directory)
@@ -363,6 +380,8 @@ def findings(context, number):
     session = independent_session(context)
     directory = Path(work['dir'])
     document = read_json(directory / 'scope.json', 'work-invalid')
+    if json.loads(work['scope'])[0] == 'check-guide':
+        return guide_findings(context, work, session, document)
     scope = document.get('rules') if isinstance(document, dict) else None
     if (not isinstance(scope, dict) or set(scope) != set(json.loads(work['scope'])[1:])
             or not all(isinstance(digest, str) for digest in scope.values())):
@@ -393,20 +412,34 @@ def findings(context, number):
             key = item['scenario']
             add_note(db, store.product, view.scenes[key]['file'], key, item['problem'], '独立核对')
     finish(context, work, result, register)
-    return dict(ok=True, work=work['id'], **result)
+    return dict(ok=True, work=work['id'], **result, **progress(context))
 
 
-def annotate(context, target, text, by):
+def annotate(context, target, text, by, *, at=None, guide=None):
     by = authoring.signer_name(by)
-    view = review.read(context)
-    if not nonempty(target) or (target not in view.check and target not in view.scenes):
-        reject(422, 'annotation-invalid', 'target', '请指定存在的规则引用或场景编号')
-    if not nonempty(text) or len(text) > 4000:
-        reject(422, 'annotation-invalid', 'text', '批注不能为空，最长 4000 字')
-    file = target.split('#')[0] if target in view.check else view.scenes[target]['file']
+    view = review.Review(context)
     with context.store.records_tx() as db:
         db.lock_sequence()
-        number = add_note(db, context.store.product, file, target, text.strip(), by)
+        view.load(db)
+        gap = None
+        if nonempty(target) and target.endswith('.md#guide'):
+            file = target.removesuffix('#guide')
+            doc = view.guides.get(file)
+            if not doc or type(guide) is not int or doc['id'] != guide or not isinstance(at, str):
+                reject(409, 'annotation-invalid', 'guide', '说明已更新，请刷新')
+            unit = doc['units'].get(at)
+            if not unit:
+                unit = next((dict(text=s['title']) for s in doc['sections'] if s['at'] == at), None)
+            if not unit:
+                reject(422, 'annotation-invalid', 'at', '请指定说明中的一行')
+            gap = dict(at=at, unit=unit['text'], scenario=None)
+        elif not nonempty(target) or (target not in view.check and target not in view.scenes):
+            reject(422, 'annotation-invalid', 'target', '请指定存在的规则引用或场景编号')
+        if not nonempty(text) or len(text) > 4000:
+            reject(422, 'annotation-invalid', 'text', '批注不能为空，最长 4000 字')
+        if not gap:
+            file = target.split('#')[0] if target in view.check else view.scenes[target]['file']
+        number = add_note(db, context.store.product, file, target, text.strip(), by, gap)
     return dict(ok=True, annotation=number)
 
 
@@ -432,3 +465,238 @@ def resolve(store, items):
             db.execute('UPDATE annotations SET status=?, note=?, resolved_at=? WHERE id=? AND product=?',
                        (resolved[item['id']], item['note'].strip(), now(), item['id'], store.product))
     return dict(ok=True, resolved=[dict(id=k, status=v) for k, v in resolved.items()])
+
+
+def next_step(view):
+    if view.select(states=['unchecked']):
+        return '运行 sop-board draft check 核对场景。'
+    if any(n['status'] == 'open' for notes in view.notes.values() for n in notes
+           if n['target'] in view.check or n['target'] in view.scenes or n['target'].removesuffix('#guide') in view.rules):
+        return '运行 sop-board draft annotations 查看批注，处理后用 sop-board draft resolve 登记。'
+    for sop, keys in view.groups().items():
+        doc = view.guides.get(sop)
+        if not doc or doc['errors'] or set(keys) - doc['saved'].keys():
+            return '运行 sop-board draft guide 编写说明。'
+    if view.tasks()['guides_to_check']:
+        return '运行 sop-board draft check 核对说明。'
+    if not view.pending():
+        return '没有待审场景，运行 sop-board status 查看待执行的场景。'
+    return '运行 sop-board draft show 审阅，使用者同意后运行 sop-board draft approve。'
+
+
+def progress(context):
+    view = review.read(context)
+    return dict(next=next_step(view), **view.tasks())
+
+
+def guide_material(view, names, directory, *, checking=False):
+    selected = [r for r in view.select(names) if view.under[r] or view.check[r] != 'online']
+    extra = {k for name in names for k in view.guides.get(name, {}).get('saved', {}) if k in view.scenes}
+    material(view, selected, directory, sections=checking, sops=names, extra=extra)
+    lines = [f'- {r} {text}' for r in view.select(names) for text in view.results.get(r, {}).get('unspecified', [])]
+    (directory / 'unspecified.md').write_text(clean('\n'.join(lines) or '无'), encoding='utf-8')
+
+
+def ready(view, names):
+    for name in names:
+        if name not in view.rules:
+            reject(422, 'sop-invalid', 'sop', f'找不到有业务规则的 SOP：{name}')
+    reasons = [r for k in view.pending(names) for r in view.scene_reasons(k)]
+    if reasons:
+        reject(409, 'draft-not-ready', 'sop', review.brief(reasons) + '。请先运行 draft check 核对场景，处理完批注再写说明。')
+
+
+def guide(context, sops):
+    view = review.read(context, strict=True)
+    names = list(dict.fromkeys(sops or view.tasks()['guides_to_write']))
+    if not names:
+        reject(409, 'nothing-to-draft', 'sop', '没有待写的说明，可用 --sop 指定')
+    ready(view, names)
+    work, directory, _ = authoring.create_work(context, 'draft', session=runs.session_id(None, required=False),
+                                                scope=['guide', *names])
+    guide_material(view, names, directory)
+    folder = directory / 'guide'
+    folder.mkdir()
+    pending = []
+    groups = view.groups()
+    for name in names:
+        if name in view.guides:
+            (folder / name).write_text(view.guides[name]['body'], encoding='utf-8')
+        pending.append('## ' + name)
+        pending.extend(f"{k} {view.scenes[k]['title']}" for k in groups[name])
+    return dict(ok=True, **prompt_for('guide', directory, work, sops='、'.join(names), pending=clean('\n'.join(pending))))
+
+
+def publish(context, number):
+    work = work_for(context, 'guide', number)
+    names = json.loads(work['scope'])[1:]
+    folder = Path(work['dir']) / 'guide'
+    view = review.Review(context, strict=True)
+    result = dict(guides=[])
+    work['operator'] = config.require_operator()
+
+    def register(db, record, branch):
+        view.load(db)
+        ready(view, names)
+        proposed, errors = {}, []
+        for name in names:
+            try:
+                body = (folder / name).read_text(encoding='utf-8')
+            except (OSError, UnicodeError):
+                errors.append(dict(field=name + ':1', problem='请在 guide/ 下提供同名的 UTF-8 说明'))
+                continue
+            doc = explain.parse(view, name, body, errors)
+            proposed[name] = dict(doc, body=body)
+        combined = {**view.guides, **proposed}
+        for key in view.pending():
+            name = view.owner(key)
+            covered = any(key in combined[s]['units']['0']['scenes']
+                          for s in review.sops_of(view.scenes[key]) if s in combined)
+            if name in names and not covered:
+                errors.append(dict(field=name + ':1', problem=f'请在说明的一行里写到待审场景 {key}'))
+        if errors:
+            raise APIError(422, 'guide-invalid', errors)
+        for name, doc in proposed.items():
+            units = doc['units']
+            saved = {key: view.scenes[key]['fingerprint'] for key in units['0']['scenes']}
+            current = view.guides.get(name)
+            if current and current['body'] == doc['body'] and current['saved'] == saved:
+                number = current['id']
+            else:
+                number = db.insert('INSERT INTO guides(product,sop,body,scenes,work,branch,published_by,published_at) '
+                                   'VALUES (?,?,?,?,?,?,?,?)',
+                                   (view.product, name, doc['body'], dumps(saved), record, branch, work['operator'], now()))
+            result['guides'].append(dict(sop=name, guide=number, units=len(units),
+                                         to_check=sum(not u['checked'] for u in units.values())))
+        db.execute('UPDATE work SET result=? WHERE id=?', (dumps(result), record))
+
+    finish(context, work, result, register)
+    following = progress(context)
+    if any(item['to_check'] and item['sop'] not in view.groups() for item in result['guides']):
+        command = shlex.join(['sop-board', 'draft', 'check', *('--sop=' + s for s in names)])
+        following['next'] = f'运行 {command} 核对说明。'
+    return dict(ok=True, work=work['id'], **result, url=review.url_for(context, names[0]), **following)
+
+
+def section_material(view, doc):
+    units = doc['units']
+
+    def marked(at, text=None):
+        u = units[at]
+        return f"[{at}] " + ('已核对 ' if u['checked'] else '') + (text or u['text'])
+
+    def attached(ats):
+        lines = []
+        for key in sorted({k for a in ats for k in units[a]['scenes']}):
+            lines.extend(scene_lines(view, key))
+        for ref in sorted({r for a in ats for r in units[a]['rules']}):
+            lines.extend([ref, view.by_ref[ref]['text']])
+        return lines
+
+    if doc['questions']:
+        ats = [q['at'] for q in doc['questions']]
+        yield '要你定的', [*(marked(a) + '\n' + units[a]['rules'][0] for a in ats), *attached(ats)]
+    for section in doc['sections']:
+        at = section['at']
+        lines = ['## ' + section['title']]
+        ats = []
+        if at in units:
+            ats.append(at)
+        headers = None
+        for block in section['blocks']:
+            if 'at' not in block:
+                text = block['text']
+                if block['kind'] == 'diagram':
+                    text = '```mermaid\n' + text + '\n```'
+                lines.append(marked(at, text))
+                continue
+            a = block['at']
+            ats.append(a)
+            if block['headers'] and headers != block['headers']:
+                lines.append(' | '.join(block['headers']))
+            headers = block['headers']
+            lines.append((marked(a) + ' ' + '、'.join(block['scenes'])).rstrip())
+        yield at + '-' + section['title'], lines + attached(ats)
+    yield '0-结论', [marked('0'), *(marked(a) for a in units if a != '0'),
+                    *(k + ' ' + view.scenes[k]['title'] for k in units['0']['scenes'])]
+
+
+def check_guides(context, view, names, session, launch):
+    errors = [e for name in names for e in view.guides[name]['errors']]
+    if errors:
+        raise APIError(409, 'guide-invalid', errors)
+    work, directory, _ = authoring.create_work(context, 'draft', session=session, scope=['check-guide', *names],
+                                                launch=int(launch) if launch.isdigit() else None)
+    guide_material(view, names, directory, checking=True)
+    folder = directory / 'sections'
+    folder.mkdir()
+    items = []
+    for name in names:
+        doc = view.guides[name]
+        for title, lines in section_material(view, doc):
+            prefix = name.removesuffix('.md') + '-' if len(names) > 1 else ''
+            path = folder / (prefix + title.replace('/', '／') + '.md')
+            path.write_text(clean('\n\n'.join(lines)) + '\n', encoding='utf-8')
+        for u in doc['units'].values():
+            items.append(dict(sop=name, at=u['at'], digest=u['digest'], text=u['text'], guide=doc['id'], checked=u['checked']))
+    items.sort(key=lambda u: u['at'] == '0')
+    snapshot = dumps(dict(units=items))
+    (directory / 'scope.json').write_text(snapshot, encoding='utf-8')
+    with context.store.local_tx() as db:
+        db.execute('UPDATE local_work SET result=? WHERE id=?', (dumps(dict(snapshot=sop_rules.digest(snapshot))), work))
+    pending = [u for u in items if not u['checked']]
+    lines = [f"{u['sop']} {u['at']} " + ' '.join(u['text'].splitlines()) for u in pending]
+    # 遗漏只在这次要判断的行连着的场景里找，提过的随材料给出，否则每次重新核对都会把整份说明再找一遍。
+    keys = sorted({k for u in pending if '.' in u['at'] for k in view.guides[u['sop']]['units'][u['at']]['scenes']})
+    raised = ['- ' + (f"针对「{' '.join(n['gap']['unit'].splitlines())}」：" if n['gap'] and n['gap']['unit'] else '')
+              + n['text'] + (f"（没有照改：{n['note']}）" if n['note'] else '') for name in names
+              for n in view.notes[name + '#guide'] if n['author'] == '独立核对' and n['status'] != 'adopted']
+    (directory / 'raised.md').write_text(clean('\n'.join(raised) or '无') + '\n', encoding='utf-8')
+    return dict(ok=True, **prompt_for('check-guide', directory, work, units=clean('\n'.join(lines)),
+                                      scenes=clean('\n'.join(f"{k} {view.scenes[k]['title']}" for k in keys) or '（没有，missing 写空数组）')),
+                units=len(lines))
+
+
+def guide_findings(context, work, session, document):
+    names = json.loads(work['scope'])[1:]
+    if sop_rules.digest(dumps(document)) != json.loads(work['result'] or '{}').get('snapshot'):
+        reject(422, 'work-invalid', 'scope', '核对范围与准备记录不一致，请重新准备')
+    required = {(u['sop'], u['at']): u for u in document['units'] if not u['checked']}
+    data = read_json(Path(work['dir']) / 'findings.json', 'findings-invalid')
+    if not isinstance(data, dict) or any(not isinstance(data.get(k), list) for k in ('units', 'missing')):
+        reject(422, 'findings-invalid', 'findings', '请给出 units 和 missing 两个数组')
+    view = review.read(context)
+    errors, notes, seen = [], [], set()
+    for index, item in enumerate(data['units']):
+        key = (item.get('sop'), item.get('at')) if isinstance(item, dict) else ()
+        if (not key or not all(map(nonempty, key)) or key not in required or key in seen
+                or type(item.get('same')) is not bool or not item['same'] and not nonempty(item.get('problem'))):
+            errors.append(dict(field=f'units[{index}]', problem='每个待核对单元只写一次，same 写布尔值，不一致时写明 problem'))
+            continue
+        seen.add(key)
+        if not item['same']:
+            notes.append((key[0], item['problem'], dict(at=key[1], unit=required[key]['text'], scenario=None)))
+    for sop, at in required.keys() - seen:
+        errors.append(dict(field='units', problem=f'漏判了 {sop} {at}'))
+    problems = len(notes)
+    for index, item in enumerate(data['missing']):
+        if (not isinstance(item, dict) or item.get('sop') not in names or not nonempty(item.get('problem'))
+                or 'scenario' in item and (not nonempty(item['scenario']) or item['scenario'] not in view.scenes)):
+            errors.append(dict(field=f'missing[{index}]', problem='请写范围内的 SOP、遗漏的问题和存在的场景编号（可省略）'))
+            continue
+        notes.append((item['sop'], item['problem'], dict(at=None, unit='', scenario=item.get('scenario'))))
+    if errors:
+        raise APIError(422, 'findings-invalid', errors)
+    work.update(session=session, operator=config.require_operator())
+    result = dict(checked=len(required), problems=problems, missing=len(data['missing']))
+
+    def register(db, record, branch):
+        for u in required.values():
+            db.execute('INSERT INTO guide_checks(product,sop,digest,work,launch,session,machine,branch,checked_by,checked_at) '
+                       'VALUES (?,?,?,?,?,?,?,?,?,?)', (view.product, u['sop'], u['digest'], record, work['launch'],
+                                                        session, context.store.machine['id'], branch, work['operator'], now()))
+        for name, text, gap in notes:
+            add_note(db, view.product, name, name + '#guide', text, '独立核对', gap)
+
+    finish(context, work, result, register)
+    return dict(ok=True, work=work['id'], **result, **progress(context))

@@ -35,7 +35,7 @@ Agent 工作只有一条路径：在产品仓库的检出目录运行 `sop-board
 | 使用者要做的事 | 读取 |
 | --- | --- |
 | 根据 PRD、需求写业务 SOP，改已有规则的口径，登记已有 SOP 原文，处理“资料变了”“资料还没写上”，把已有 SOP 和资料对齐 | [references/author-sop.md](references/author-sop.md) |
-| 写或改验收场景：按 SOP 写、上传与合并测试用例、补缺陷场景；核对场景漏没漏、处理批注、给使用者看一页、登记同意；向测试同学提问、读取答复 | [references/scenarios.md](references/scenarios.md) |
+| 写或改验收场景：按 SOP 写、上传与合并测试用例、补缺陷场景；核对场景漏没漏、处理批注、写给使用者看的图文说明、登记同意；向测试同学提问、读取答复 | [references/scenarios.md](references/scenarios.md) |
 | 执行、验收或重跑场景（含缺陷修好后的重新执行、换一个环境再验），执行期间代码在变，未执行与受阻的口径，依赖故障的场景（env stop/start），分步实现的验收安排与统一验收，登记人工复测结论，真人登录与浏览器权限（ego 交给使用者、`browser release`） | [references/run.md](references/run.md) |
 | 自己经 `browser do` 操作 Web 页面：iframe、弹窗、新标签页、只读探测、Shopify 后台 | [references/web.md](references/web.md) |
 | 指定本轮执行代理，查询场景或取证历史、按分支或环境筛选，登记由人验收或搁置 | [references/run.md](references/run.md) |
