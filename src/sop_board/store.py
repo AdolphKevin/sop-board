@@ -461,7 +461,7 @@ CREATE TABLE IF NOT EXISTS launches(
   requested_by TEXT NOT NULL,
   started_at TEXT NOT NULL,
   ended_at TEXT);
-CREATE UNIQUE INDEX IF NOT EXISTS launches_one_running ON launches(checkout) WHERE status='running';
+
 
 CREATE TABLE IF NOT EXISTS environments(
   checkout INTEGER PRIMARY KEY REFERENCES checkouts(id),
@@ -1168,6 +1168,12 @@ class Store:
                             from . import config
                             db.execute("INSERT INTO meta(key,value) VALUES ('initial_scenarios',?)", (config.operator() or '',))
                         db.execute(f'PRAGMA user_version={LOCAL_VERSION}')
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='launches_running_lane'").fetchone():
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
+                    db.execute('DROP INDEX IF EXISTS launches_one_running')
+                    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS launches_running_lane "
+                               "ON launches(checkout, kind IN ('check','guide')) WHERE status='running'")
             self.origin = db.execute("SELECT value FROM meta WHERE key='instance'").fetchone()[0]
 
     def _register_initial(self, db):

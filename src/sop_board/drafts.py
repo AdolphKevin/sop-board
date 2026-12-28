@@ -246,11 +246,12 @@ def material(view, selected, directory, *, sections=False, sops=None, extra=(), 
             lines.append('还没有场景验证这条规则')
         for key in view.under[ref]:
             lines.extend(scene_lines(view, key))
-        for note in view.notes[ref]:
-            if note['status'] == 'rejected' and note['gap']:
-                gap = note['gap']
-                lines.append(f"## 没采纳的缺口\n{gap['wrong']}\n原句：{gap['clause']}\n"
-                             f"原因：{gap['why']}\n建议：{gap['fix']}\n未采纳理由：{note['note']}")
+        for target in (ref, *view.under[ref]):
+            for note in view.notes.get(target, ()):
+                if note['status'] == 'rejected':
+                    gap = note['gap']
+                    about = f"原句：{gap['clause']}\n原因：{gap['why']}\n建议：{gap['fix']}\n" if gap else ''
+                    lines.append(f"## 提过、没采纳的意见（{target}）\n{note['text']}\n{about}未采纳理由：{note['note']}")
         if items := (unspecified or {}).get(ref):
             lines.append('## 上次列出的没写明的地方\n' + '\n'.join('- ' + item for item in items))
         path = folder / f"{index:02d}-{sop.removesuffix('.md')}-{number}.md"
@@ -321,15 +322,25 @@ def carried(view, ref, body):
             del kept[words]
 
 
+def launch_number():
+    value = os.environ.get('SOP_BOARD_LAUNCH', '')
+    return int(value) if value.isdigit() else None
+
+
 def check_here(context, sops):
     session = independent_session(context)
     view = review.read(context, strict=True)
-    selected = check_scope(view, sops)
-    launch = os.environ.get('SOP_BOARD_LAUNCH', '')
+    launch = launch_number()
+    if launch and os.environ.get('SOP_BOARD_CHECK_STEP') == 'checking-guide':
+        selected = view.tasks(sops)['guides_to_check']
+        if not selected:
+            reject(409, 'nothing-to-check', 'sop', '没有待核对的说明')
+    else:
+        selected = check_scope(view, sops)
     if selected[0] not in view.check:
         return check_guides(context, view, selected, session, launch)
     work, directory, _ = authoring.create_work(context, 'draft', session=session,
-                                                scope=['check', *selected], launch=int(launch) if launch.isdigit() else None)
+                                                scope=['check', *selected], launch=launch)
     # 保存准备时的正文，核对期间 SOP 可能又改过。
     texts = {ref: view.by_ref[ref]['text'] for ref in selected}
     bodies = {ref: '\n'.join(quotes.own_lines(clean(text), include_code=False)[1:]) for ref, text in texts.items()}
@@ -467,10 +478,10 @@ def findings(context, number):
                        'VALUES (?,?,?,?,?,?,?,?,?,?,?)', (store.product, ref, scope[ref], record, work['launch'], session,
                                                          store.machine['id'], branch, work['operator'], dumps(details), at))
             for gap in item['gaps']:
-                add_note(db, store.product, ref.split('#')[0], ref, gap['wrong'], '独立核对', gap)
+                add_note(db, store.product, ref.split('#')[0], ref, gap['wrong'], review.CHECKER, gap)
         for item in data['titles']:
             key = item['scenario']
-            add_note(db, store.product, view.scenes[key]['file'], key, item['problem'], '独立核对')
+            add_note(db, store.product, view.scenes[key]['file'], key, item['problem'], review.CHECKER)
     finish(context, work, result, register)
     return dict(ok=True, work=work['id'], **result, **progress(context))
 
@@ -528,19 +539,20 @@ def resolve(store, items):
 
 
 def next_step(view):
+    for sop, keys in view.groups().items():
+        step = review.next_action(view, sop, keys, view.blockers(keys))
+        if step['status'] == 'session':
+            return step['status_text'] + '。运行 sop-board draft annotations 查看批注，处理后用 sop-board draft resolve 登记。'
+        if step['status'] in review.ACTIONS:
+            action = 'guide' if step['status'] == 'writing-guide' else 'check'
+            command = shlex.join(['sop-board', 'draft', action, '--sop=' + step['target']])
+            return f"运行 {command} {review.ACTIONS[step['status']]}。"
     if view.select(states=['unchecked']):
         return '运行 sop-board draft check 核对场景。'
-    if any(n['status'] == 'open' for notes in view.notes.values() for n in notes
-           if n['target'] in view.check or n['target'] in view.scenes or n['target'].removesuffix('#guide') in view.rules):
-        return '运行 sop-board draft annotations 查看批注，处理后用 sop-board draft resolve 登记。'
-    for sop, keys in view.groups().items():
-        doc = view.guides.get(sop)
-        if not doc or doc['errors'] or set(keys) - doc['saved'].keys():
-            return '运行 sop-board draft guide 编写说明。'
-    if view.tasks()['guides_to_check']:
-        return '运行 sop-board draft check 核对说明。'
     if not view.pending():
         return '没有待审场景，运行 sop-board status 查看待执行的场景。'
+    if any(view.owner(k) not in view.rules for k in view.pending()):
+        return '运行 sop-board draft show 查看引用不到规则的场景。'
     return '运行 sop-board draft show 审阅，使用者同意后运行 sop-board draft approve。'
 
 
@@ -573,8 +585,12 @@ def guide(context, sops):
         reject(409, 'nothing-to-draft', 'sop', '没有待写的说明，可用 --sop 指定')
     ready(view, names)
     work, directory, _ = authoring.create_work(context, 'draft', session=runs.session_id(None, required=False),
-                                                scope=['guide', *names])
+                                                scope=['guide', *names], launch=launch_number())
     guide_material(view, names, directory)
+    notes = [f"## {name} · #{n['id']} · {n['author']}\n"
+             f"{n['gap']['unit'] or n['gap'].get('scenario') or '遗漏'}\n{n['text']}"
+             for name in names for n in view.open_notes(name + '#guide')]
+    (directory / 'notes.md').write_text(clean('\n\n'.join(notes) or '无') + '\n', encoding='utf-8')
     folder = directory / 'guide'
     folder.mkdir()
     pending = []
@@ -686,7 +702,7 @@ def check_guides(context, view, names, session, launch):
     if errors:
         raise APIError(409, 'guide-invalid', errors)
     work, directory, _ = authoring.create_work(context, 'draft', session=session, scope=['check-guide', *names],
-                                                launch=int(launch) if launch.isdigit() else None)
+                                                launch=launch)
     guide_material(view, names, directory, checking=True)
     folder = directory / 'sections'
     folder.mkdir()
@@ -710,7 +726,7 @@ def check_guides(context, view, names, session, launch):
     keys = sorted({k for u in pending if '.' in u['at'] for k in view.guides[u['sop']]['units'][u['at']]['scenes']})
     raised = ['- ' + (f"针对「{' '.join(n['gap']['unit'].splitlines())}」：" if n['gap'] and n['gap']['unit'] else '')
               + n['text'] + (f"（没有照改：{n['note']}）" if n['note'] else '') for name in names
-              for n in view.notes[name + '#guide'] if n['author'] == '独立核对' and n['status'] != 'adopted']
+              for n in view.notes[name + '#guide'] if n['author'] == review.CHECKER and n['status'] != 'adopted']
     (directory / 'raised.md').write_text(clean('\n'.join(raised) or '无') + '\n', encoding='utf-8')
     return dict(ok=True, **prompt_for('check-guide', directory, work, units=clean('\n'.join(lines)),
                                       scenes=clean('\n'.join(f"{k} {view.scenes[k]['title']}" for k in keys) or '（没有，missing 写空数组）')),
@@ -756,7 +772,7 @@ def guide_findings(context, work, session, document):
                        'VALUES (?,?,?,?,?,?,?,?,?,?)', (view.product, u['sop'], u['digest'], record, work['launch'],
                                                         session, context.store.machine['id'], branch, work['operator'], now()))
         for name, text, gap in notes:
-            add_note(db, view.product, name, name + '#guide', text, '独立核对', gap)
+            add_note(db, view.product, name, name + '#guide', text, review.CHECKER, gap)
 
     finish(context, work, result, register)
     return dict(ok=True, work=work['id'], **result, **progress(context))

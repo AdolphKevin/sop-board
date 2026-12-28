@@ -124,7 +124,7 @@
 
   // ---- 占用：有没做完的工作或在跑的环境时，仓库和共享库改不了，点开就说清楚 ----
 
-  const WORK_KINDS = {run: ['次验收', '做完'], distill: ['次沉淀测试', '做完'], author: ['份业务 SOP', '写完'], draft: ['次写场景', '写完'], check: ['次核对场景', '做完']};
+  const WORK_KINDS = {run: ['次验收', '做完'], distill: ['次沉淀测试', '做完'], author: ['份业务 SOP', '写完'], draft: ['次写场景', '写完'], guide: ['次写说明', '写完'], check: ['次核对', '做完']};
   function occupantsText(occupants) {
     const count = new Map();
     for (const item of occupants) {
@@ -565,7 +565,7 @@
   const agentText = agent => [RUNNERS[agent.runner] || agent.runner, agent.model, agent.effort ? `推理强度${EFFORTS[agent.effort] || agent.effort}` : null].filter(Boolean).join(' · ');
 
   function runnerForm(close) {
-    const parts = [['run', '验收场景'], ['distill', '把通过的场景写成测试'], ['check', '核对场景有没有写漏']].map(([kind, title]) => {
+    const parts = [['run', '验收场景'], ['distill', '把通过的场景写成测试'], ['check', '核对场景、写说明和核对说明']].map(([kind, title]) => {
       const now = agentOf(kind), at = key => `agents.${kind}.${key}`;
       const runner = choiceInput(Object.entries(RUNNERS), now.runner), model = textInput(now.model, {placeholder: '不填就用它自己的默认'});
       const effort = choiceInput([['', '用它自己的默认'], ...Object.entries(EFFORTS)], now.effort);
@@ -651,11 +651,11 @@
       now: () => { const names = Object.keys(settingsPart('repositories').repos || {}); return names.length && [el('b', {}, `${names.length} 个`), `：${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}`]; }},
     environments: {title: '验收环境', why: 'AI 在哪套环境里验收。“本机”由看板启动，别的环境只填访问地址。', missing: '还没有', view: environmentsView, edit: true,
       now: () => { const all = Object.entries(settingsPart('environment').environments || {}); return all.length && all.flatMap(([name, item], i) => [i ? '；' : '', el('b', {}, name), item?.about ? '，' + item.about : '']); }},
-    runner: {title: '谁来执行', why: '选择验收场景、沉淀测试和核对场景时使用的 AI。', form: runnerForm,
+    runner: {title: '谁来执行', why: '选择验收场景、沉淀测试、写说明和核对时使用的 AI。', form: runnerForm,
       now: () => {
         const [run, distill, check] = ['run', 'distill', 'check'].map(kind => agentText(agentOf(kind)));
-        return run === distill && run === check ? [el('b', {}, run), '，验收、沉淀和核对都用它']
-          : [el('b', {}, run), ' 验收，', el('b', {}, distill), ' 沉淀测试，', el('b', {}, check), ' 核对场景'];
+        return run === distill && run === check ? [el('b', {}, run), '，验收、沉淀、写说明和核对都用它']
+          : [el('b', {}, run), ' 验收，', el('b', {}, distill), ' 沉淀测试，', el('b', {}, check), ' 写说明和核对'];
       }},
     stall: {title: '多久没结果算卡住', why: 'AI 做一条场景超过这个时间还没结果，看板就提醒它。不会中断它。',
       now: () => el('b', {}, `${Math.round((settingsPart('environment').scenario_timeout || 900) / 6) / 10} 分钟`),
@@ -1125,7 +1125,6 @@
       Object.entries(data.items).map(([k, v]) => [k, v.state, v.distill, v.review, v.title, v.disposition,
         v.leftover?.label, v.release?.id, v.release?.changed]), data.stats, scopes]);
     const first = !board.signature;
-    reviewCount(data.pending_count);
     const viewChanged = !first && data.checkout !== board.data.checkout;
     board.data = data;
     if (!viewChanged && signature === board.signature) return;
@@ -2081,15 +2080,15 @@
     const executor = executorLabel(run);
     const [cls, label] = RUN_STATE[run.status] || ['skip', run.status];
     return el('div', {class: 'run-block'},
-      el('div', {}, el('strong', {}, `${run.kind === 'run' ? '运行' : run.kind === 'draft' ? '核对' : '沉淀'} #${run.id}`), ' ', pill(cls, label),
+      el('div', {}, el('strong', {}, `${run.kind === 'run' ? '运行' : run.kind === 'guide' ? '写说明' : run.kind === 'draft' ? '核对' : '沉淀'} #${run.id}`), ' ', pill(cls, label),
         run.environment ? el('span', {class: 'muted'}, ` 环境 ${run.environment}`) : null,
         el('span', {class: 'muted'}, ` ${minute(run.started_at)}${run.ended_at ? ' ～ ' + minute(run.ended_at) : ''}`),
         executor ? el('span', {class: 'muted mono'}, ' ', executor) : null),
-      el('div', {class: 'mono small'}, (run.guide_check ? '说明' : run.kind === 'draft' ? '规则' : '场景') + `（${run.scope.length}）：` + run.scope.join('、')),
+      el('div', {class: 'mono small'}, (run.guide_check || run.kind === 'guide' ? '说明' : run.kind === 'draft' ? '规则' : '场景') + `（${run.scope.length}）：` + run.scope.join('、')),
       p ? el('div', {}, `已裁决 ${p.adjudicated}/${p.total} · 已登记 ${p.registered} · 本机暂记 ${p.local}`) : null,
       p?.in_progress?.length ? el('div', {}, '进行中：' + p.in_progress.map(x => `${x.scenario}（${minute(x.started_at)} 开始）`).join('；')) : null,
       run.unadjudicated?.length ? el('div', {}, '尚未裁决：' + run.unadjudicated.join('、')) : null,
-      run.kind === 'draft' ? el('div', {}, runResult(run)) : el('div', {}, `登记 ${run.recorded}` + (run.voided.length ? `；内容变化未登记 ${run.voided.join('、')}` : '')
+      run.kind === 'guide' ? null : run.kind === 'draft' ? el('div', {}, runResult(run)) : el('div', {}, `登记 ${run.recorded}` + (run.voided.length ? `；内容变化未登记 ${run.voided.join('、')}` : '')
         + (run.not_executed.length ? `；未执行 ${run.not_executed.join('、')}` : '')),
       run.service_events?.length ? el('ul', {class: 'service-events'}, run.service_events.map(e => el('li', {class: 'muted'},
         `${minute(e.at)} ${e.operator} ${SERVICE_ACTIONS[e.action] || e.action} ${e.service}` + (e.ok ? '' : '（未完成）')
@@ -2109,7 +2108,7 @@
         + (config.local && a.session ? ` · 会话 ${a.session}` : '')))) : null,
       config.local ? el('div', {}, el('a', {href: `/api/launches/${item.id}/log`, target: '_blank'}, '查看会话日志')) : null,
       item.log_tail ? el('pre', {class: 'log-tail'}, item.log_tail) : null,
-      item.runs?.length ? item.runs.map(runBlock) : el('p', {class: 'muted'}, '这次启动没有产生运行'));
+      item.runs?.length ? item.runs.map(runBlock) : el('p', {class: 'muted'}, item.kind === 'guide' ? '尚未准备说明' : '这次启动没有产生运行'));
   }
 
   async function startRuns() {
@@ -2146,12 +2145,12 @@
         };
         const row = el('tr', {class: 'run-row', tabindex: 0, title: '点开看详情', onclick: toggle,
             onkeydown: event => { if (event.key === 'Enter') toggle(); }},
-          el('td', {class: 'mono nowrap'}, (item.type === 'launch' ? '启动 #' : (item.kind === 'run' ? '运行 #' : item.kind === 'check' ? '核对 #' : '沉淀 #')) + item.id),
+          el('td', {class: 'mono nowrap'}, (item.type === 'launch' ? '启动 #' : (item.kind === 'run' ? '运行 #' : item.kind === 'guide' ? '写说明 #' : item.kind === 'check' ? '核对 #' : '沉淀 #')) + item.id),
           el('td', {class: 'nowrap'}, pill(cls, label + (item.type === 'launch' && item.exit_code !== null && item.exit_code !== undefined && item.status !== 'exited' ? `（退出码 ${item.exit_code}）` : ''))),
-          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.guide_check ? '说明核对' : item.kind === 'check' ? '场景核对' : '回归沉淀',
+          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.kind === 'guide' ? '写说明' : item.guide_check ? '说明核对' : item.kind === 'check' ? '场景核对' : '回归沉淀',
             item.agent ? el('span', {class: 'muted'}, ' · ' + item.agent) : null,
             item.environment ? el('div', {class: 'muted small'}, '环境 ' + item.environment) : null),
-          el('td', {class: 'nowrap'}, item.guide_check ? `${item.sops} 份 SOP` : item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),
+          el('td', {class: 'nowrap'}, item.kind === 'guide' ? item.scenarios + ' 份 SOP' : item.guide_check ? `${item.sops} 份 SOP` : item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),
           el('td', {class: 'grow'}, runResult(item),
             item.problem ? el('div', {class: 'finding small clamp'}, item.problem) : null),
           el('td', {class: 'nowrap'}, minute(item.started_at)),
@@ -2376,6 +2375,7 @@
     reviewCount(config.pending);
     const message = $('#review-message');
     message.textContent = sessionStorage.getItem('review-result') || '';
+    message.classList.toggle('done', !!message.textContent);
     sessionStorage.removeItem('review-result');
     const send = async (button, path, body) => {
       button.disabled = true;
@@ -2387,6 +2387,7 @@
       } catch (error) {
         button.disabled = false;
         message.textContent = error.message;
+        message.classList.remove('done');
         message.scrollIntoView({block: 'center'});
         if (!displayName()) openSigner();
       }
@@ -2396,10 +2397,14 @@
       const fingerprints = Object.fromEntries(config.eligible.map(k => [k, config.scenes[k].fingerprint]));
       send(approve, '/api/approve', {scenarios: config.eligible, fingerprints, guide: config.guide});
     };
-    const check = $('[data-check]');
-    if (check) check.onclick = () => send(check, '/api/check', {sop: check.dataset.check});
-    const annotate = (button, at, text) => send(button, '/api/annotate',
-      {target: config.sop + '#guide', guide: config.guide, at, text});
+    for (const check of document.querySelectorAll('[data-check]')) check.onclick = () => send(check, '/api/check', {sop: check.dataset.check});
+    const annotate = (button, at, text) => {
+      // 写完一处疑问仍留在这份说明上，接着看、接着写。
+      const url = new URL(location.href);
+      url.searchParams.set('sop', config.sop);
+      history.replaceState(null, '', url);
+      return send(button, '/api/annotate', {target: config.sop + '#guide', guide: config.guide, at, text});
+    };
     const ask = button => {
       const host = button.closest('header, .g-actions') || button;
       if (host.nextElementSibling?.matches('.g-form')) return host.nextElementSibling.remove();
@@ -2452,10 +2457,10 @@
       anchor.after(row ? el('tr', {class: 'g-extra'}, el('td', {colspan: row.cells.length}, box)) : box);
     };
     renderMermaid($('.review-page'));
-    if (config.checking.length) setInterval(async () => {
+    if (config.busy) setInterval(async () => {
       if (Array.from(document.querySelectorAll('textarea')).some(field => field.value)) return;
       const data = await api('/api/review?' + query());
-      if (!data.checking.length) location.reload();
+      if (data.revision !== config.revision && !$('.g-form')) location.reload();
     }, 10000);
   }
 
@@ -2468,6 +2473,11 @@
     } catch (error) { button.after(el('span', {class: 'hint'}, error.message)); }
   });
   const remembered = localStorage.getItem(CHECKOUT_KEY);
+  if (config.page === 'review' && !checkoutName() && config.pending) {
+    const url = new URL(location.href);
+    url.searchParams.set('checkout', config.checkout);
+    history.replaceState(null, '', url);
+  }
   if (!checkoutName() && remembered) {
     const search = params();
     search.set('checkout', remembered);
@@ -2485,9 +2495,14 @@
     link.search = search.toString();
   };
   for (const type of ['pointerdown', 'click']) document.addEventListener(type, carryCheckout, true);
-  if (!['review', 'workbench'].includes(config.page)) {
-    api('/api/review/count?' + query()).then(data => reviewCount(data.count)).catch(() => {});
-  }
+  api('/api/review/count?' + query()).then(data => {
+    reviewCount(data.count);
+    const others = $('#review-others');
+    if (others) for (const item of data.others) {
+      others.append(el('a', {href: '?' + new URLSearchParams({checkout: item.checkout})},
+        `分支 ${branchName(item.branch)} 有 ${item.count} 份要你看`));
+    }
+  }).catch(() => {});
   renderSigner();
   setupSidebar();
   setupTreeToggle();

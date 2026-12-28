@@ -7,6 +7,7 @@ from html import escape
 import json
 from urllib.parse import quote, urlencode
 
+from .review import CHECKER
 from .status import LABELS, ORDER, SCOPES, branch_label
 
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E"
@@ -676,7 +677,7 @@ def guide_sections(doc):
             at = q['at']
             unit = units[at]
             yield f'<div class="g-q"><strong>{guide_text(q["title"])}</strong><p>{guide_text(q["current"])}</p>'
-            if not any(n['status'] == 'open' and n['author'] != '独立核对' for n in unit.get('notes', [])):
+            if not any(n['status'] == 'open' and n['author'] != CHECKER for n in unit.get('notes', [])):
                 yield '<div class="g-actions">'
                 for option in q['options']:
                     text = escape(q['title'] + ' → ' + option)
@@ -739,66 +740,63 @@ def guide_history(item):
 
 
 def review(project, data, *, local, operator=None):
-    items = data['sops']
-    item = next((s for s in items if s['sop'] == data['selected']), items[0] if items else None)
-    config = dict(checkouts=data['checkouts'], checkout=data['checkout'], pending=len(data['pending']), checking=data['checking'])
+    ready = [s for s in data['sops'] if s['status'] == 'ready']
+    done = [s for s in data['sops'] if s['status'] == 'approved']
+    waiting = [s for s in data['sops'] if s['status'] not in ('ready', 'approved')]
+    busy = any(s['running'] or s['automatic'] for s in data['sops'])
+    item = next((s for s in data['sops'] if s['sop'] == data['selected'] and s['guide']
+                 and (s['status'] in ('ready', 'approved') or s['action'] == '看说明')), ready[0] if ready else None)
+    # 正在看说明时不自动刷新，免得打断。
+    config = dict(checkouts=data['checkouts'], checkout=data['checkout'], pending=len(ready), busy=busy and not item,
+                  revision=data['revision'])
     parts = ['<div class="review-page"><div id="review-message" role="status"></div>']
-    for warning in [data['online_warning'], *data['invalid_files'], *data['warnings']]:
-        if warning:
-            parts.append(f'<p class="g-note">{escape(warning)}</p>')
-    if len(items) > 1:
-        parts.append('<nav class="g-tabs">')
-        done = []
-        for s in items:
-            href = escape(urlencode(dict(sop=s['sop'], checkout=data['checkout'])))
-            active = ' aria-current="page"' if item == s else ''
-            count = f' · {len(s["pending"])}' if s['pending'] else ''
-            link = f'<a href="?{href}"{active}>{escape(s["title"])}{count}</a>'
-            (done if s['stage'] == '已同意' else parts).append(link)
-        if done:
-            parts.append('<details><summary>已同意的</summary>' + ''.join(done) + '</details>')
-        parts.append('</nav>')
+
+    def link(s, label):
+        href = escape(urlencode(dict(sop=s['sop'], checkout=data['checkout'])))
+        active = ' aria-current="page"' if item is s else ''
+        return f'<a href="?{href}"{active}>{escape(label)}</a>'
+
+    if len(ready) > 1 or (ready and item not in ready):
+        parts.append('<nav class="g-tabs">' + ''.join(link(s, s['title']) for s in ready) + '</nav>')
     if not item:
-        parts.append('<p>还没有可审阅的业务 SOP。</p>')
+        parts.append('<h1>现在没有要你看的</h1>')
+        if busy:
+            parts.append('<p>准备好后会出现在这里，页面会自己刷新。</p>')
     else:
         doc = item['guide']
-        pending = len(item['pending'])
-        facts = [f'{pending} 条新场景'] if pending else []
-        checking = item['check_sop'] in data['checking'] or item['sop'] in data['checking']
-        facts.append('正在' + item['stage'] if checking and item['check_sop'] else item['stage']
-                     if item['stage'] in ('等你看', '已同意') else '下一步：' + item['stage'])
-        config.update(sop=item['sop'], guide=doc['id'] if doc else None, scenes=item['scenes'], eligible=item['eligible'])
-        parts.append('<div class="g-wrap"><nav class="g-toc">')
-        if doc:
-            parts.append('<a href="#answer">结论</a>')
-            if doc['questions']:
-                parts.append('<a href="#decide">要你定的</a>')
-            parts.extend(f'<a href="#s{s["at"]}">{s["at"]}　{escape(s["title"])}</a>' for s in doc['sections'])
+        pending = item['pending']
+        config.update(sop=item['sop'], guide=doc['id'], scenes=item['scenes'], eligible=pending)
+        parts.append('<div class="g-wrap"><nav class="g-toc"><a href="#answer">结论</a>')
+        if doc['questions']:
+            parts.append('<a href="#decide">要你定的</a>')
+        parts.extend(f'<a href="#s{s["at"]}">{s["at"]}　{escape(s["title"])}</a>' for s in doc['sections'])
         parts.append('</nav><div class="g-main">')
-        parts.append(f'<div><h1>{escape(item["title"])}</h1><div class="muted">{" · ".join(facts)}'
-                     + (' · 每行右侧的「怎么验」是 AI 实际执行的原文' if doc else '') + '</div></div>')
-        if not doc and item['stage'] == '已同意':
-            parts.append('<div class="g-card g-body">没有待审场景，尚未发布说明。</div>')
-        elif not doc:
-            steps = ''.join(f'<span>{"<strong>" + step + "</strong>" if step == item["stage"] else step}</span>'
-                            for step in ('核对场景', '处理核对意见', '写说明', '核对说明', '等你看'))
-            who = '另开一个没参与编写的会话去核对' if item['check_sop'] else '写场景的会话接着做'
-            count = f'，还有 {item["open_count"]} 处' if item['stage'] == '处理核对意见' else ''
-            parts.append(f'<div class="g-card g-body"><div class="g-steps">{steps}</div>'
-                         f'<p>现在不用你看。下一步是{item["stage"]}{count}，由{who}；说明写好并核对完，会显示在这里。</p></div>')
-        if local and item['check_sop'] and not data['checking']:
-            parts.append(f'<div><button data-check="{escape(item["check_sop"])}">开始核对</button></div>')
-        if doc:
-            for error in doc['errors']:
-                parts.append(f'<p class="g-note">{escape(error["field"])} · {escape(error["problem"])}</p>')
-            parts.extend(guide_sections(doc))
-            parts.extend(guide_history(item))
-        if pending:
-            count = len(item['eligible'])
-            label = f'同意这 {count} 条' if count else '暂不能同意'
-            parts.append(f'<div class="g-bar"><div><span>{escape(item["summary"])}</span>{signer_line()}'
-                         f'<button class="primary" data-approve{"" if count else " disabled"}>{label}</button></div></div>')
+        hint = (f'{len(pending)} 条新场景。看完没问题，点右下角「同意」；哪里不对，点那一节的「有疑问」。'
+                if item in ready else item['status_text'])
+        parts.append(f'<div><h1>{escape(item["title"])}</h1><div class="muted">{escape(hint)}</div></div>')
+        parts.extend(guide_sections(doc))
+        parts.extend(guide_history(item))
+        if item in ready:
+            parts.append(f'<div class="g-bar"><div>{signer_line()}'
+                         f'<button class="primary" data-approve>同意这 {len(pending)} 条</button></div></div>')
         parts.append('</div></div>')
+    parts.append('<div class="g-queue' + (' small muted' if item else '') + '">')
+    for s in waiting:
+        if s is item:
+            continue
+        action = ''
+        if s['action'] == '看说明' and s['guide']:
+            action = link(s, s['action'])
+        elif local and s['action'] and s['action'] != '看说明':
+            action = f'<button data-check="{escape(s["sop"])}">{s["action"]}</button>'
+        parts.append(f'<div class="g-line"><strong>{escape(s["title"])}</strong>'
+                     f'<span>{escape(s["status_text"])}</span>{action}</div>')
+    for notice in [*data['notices'], data['online_warning']]:
+        if notice:
+            parts.append(f'<p>{escape(notice)}</p>')
+    parts.append('<div id="review-others"></div></div>')
+    if done:
+        parts.append('<details><summary>看过的</summary>' + ''.join(f'<p>{link(s, s["title"])}</p>' for s in done) + '</details>')
     parts.append('</div>')
     return layout(project, '审阅', ''.join(parts), local=local, operator=operator, active='/review', page='review',
-                  data=config, scripts=('vendor/mermaid/mermaid.min.js',))
+                  data=config, scripts=('vendor/mermaid/mermaid.min.js',) if item else ())

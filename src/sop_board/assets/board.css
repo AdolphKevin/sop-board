@@ -48,7 +48,7 @@ nav.tabs a.active { color: var(--text); border-bottom-color: var(--accent); font
 .signer-button:hover { border-color: var(--accent-line); background: var(--accent-soft); }
 .signer-label { color: var(--muted); }
 .brand, .top-right { flex: none; white-space: nowrap; }
-@media (max-width: 1440px) { .signer-button .muted { display: none; } }
+@media (max-width: 1440px) { .signer-button .muted { display: none; } nav.tabs a { padding: 0 8px; } }
 .signer-editor { position: absolute; right: 0; top: calc(100% + 8px); width: 260px; padding: 14px; display: grid; gap: 8px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(16, 24, 40, .12); }
 .signer-editor label { font-size: 12px; color: var(--muted); }
@@ -567,13 +567,13 @@ pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4p
 .g-detail h4 { margin: 8px 0 2px; font-size: 13px; color: var(--muted); font-weight: 500; }
 .g-detail ul { margin: 0 0 8px; padding-left: 18px; }
 .g-note, #review-message:not(:empty) { border-left: 3px solid var(--warn); background: var(--warn-bg); scroll-margin-top: 130px; }
+#review-message.done:not(:empty) { border-left-color: var(--pass); background: var(--pass-bg); }
 .g-note small, .g-warn { display: block; color: var(--warn); font-weight: 400; }
 .g-form { padding: 12px; }
 .g-form textarea { width: 100%; }
 .g-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--panel); padding: 12px 24px; border-top: 1px solid var(--line); max-height: 32vh; overflow: auto; }
 .g-bar > div { max-width: 1112px; margin: auto; }
-.g-bar > div > span { margin-right: auto; }
-.g-bar p { margin: 0; }
+.g-bar p { margin: 0 auto 0 0; }
 .g-bar button.primary { font-size: 15px; padding: 9px 20px; flex: none; }
 @media (max-width: 860px) {
   .review-page { padding: 16px 12px 34vh; }
@@ -592,13 +592,13 @@ pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4p
   .g-main .g-extra { padding-top: 0; }
   .g-bar { padding: 10px 14px; font-size: 13px; }
   .g-bar > div { flex-wrap: wrap; gap: 6px; }
-  .g-bar > div > span:not(:empty) { flex-basis: 100%; }
-  .g-bar p { margin-right: auto; }
 }
 
 .g-main .mermaid .edgeLabel rect { fill: var(--sunken) !important; opacity: 1 !important; }
 .g-main .mermaid .edgeLabel text { fill: var(--text) !important; }
 .g-main .g-act button[data-how="[]"] { color: var(--warn); }
-.g-steps { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); }
-.g-steps strong { color: var(--accent); }
-.g-steps span + span::before { content: '→'; margin-right: 10px; color: var(--line); }
+.g-queue { margin: 20px 0; }
+.g-queue .g-line { flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.g-queue .g-line span { flex: 1 1 320px; color: var(--muted); }
+.g-queue .g-line > *, .g-tabs a { min-width: 0; max-width: 100%; }
+#review-others a { display: block; margin-top: 10px; }

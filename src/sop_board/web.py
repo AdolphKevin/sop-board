@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from . import checkouts as checkout_store, dispositions, doubts, scenarios, sources, status
 from .cli import Context, scene_board
-from .errors import reject
+from .errors import APIError, reject
 from .evidence_types import content_type, video_response
 from .server import Response, html_response, json_response, route
 from .time_format import local_time
@@ -103,7 +103,7 @@ def board(app, request):
                   guard_index=guard_index_view(derived['guard_index'], local=request.local),
                   product=dict(name=store.product_name(), shared=bool(store.shared)),
                   checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()],
-                  labels=status.LABELS, counts=counts, pending_count=derived['pending_count'], total=derived['total'], files=files, items=items, held=derived['held'],
+                  labels=status.LABELS, counts=counts, total=derived['total'], files=files, items=items, held=derived['held'],
                   stats=dict(agent_confirm_rate=stats['agent_confirm_rate'], agent_review_coverage=stats['agent_review_coverage'],
                              review_undecided={state: stats['review_undecided'].get(state, 0) for state in ('blocked', 'changed')}),
                   configured=app.project.configured, problems=public_problems(app.project.problems, local=request.local))
@@ -371,6 +371,8 @@ def run_detail(app, db, row, *, local):
                 started_at=local_time(row['created_at']), ended_at=local_time(row['ended_at']) if row['ended_at'] else None,
                 scope=json.loads(row['scope'])[1:] if row['kind'] == 'draft' else [s['scenario'] for s in json.loads(row['scope'])])
     summary = json.loads(row['result']) if row['result'] else {}
+    if row['kind'] == 'draft' and json.loads(row['scope'])[0] == 'guide':
+        item['kind'] = 'guide'
     if row['kind'] == 'draft' and json.loads(row['scope'])[0] == 'check-guide':
         item['guide_check'] = True
         if 'problems' in summary:
@@ -430,7 +432,7 @@ def run_counts(runs):
 
 
 # 会话直接准备的核对也进运行记录，编写工作不在这里显示。
-VISIBLE_WORK = "(kind IN ('run', 'distill') OR (kind='draft' AND json_extract(scope,'$[0]') IN ('check','check-guide')))"
+VISIBLE_WORK = "(kind IN ('run', 'distill') OR (kind='draft' AND json_extract(scope,'$[0]') IN ('check','check-guide','guide')))"
 
 
 @route('GET', '/api/runs', 'lan')
@@ -734,9 +736,24 @@ def signer_for(request):
     return by
 
 
+def review_counts(app):
+    from . import review
+    for checkout in app.checkouts():
+        try:
+            count = review.ready_count(Context(app.project, app.store, checkout))
+        except (APIError, OSError, ValueError):
+            continue
+        if count:
+            yield dict(checkout=checkout.name, branch=checkout_store.branch_of(app.project, checkout), count=count)
+
+
 def review_data(app, request):
     from . import review
     context = context_for(app, request.query.get('checkout'), fallback=True)
+    if not request.query.get('checkout'):
+        best = max(review_counts(app), key=lambda c: c['count'], default=None)
+        if best:
+            context = context_for(app, best['checkout'])
     result = review.show(context, local=request.local)
     result['selected'] = request.query.get('sop')
     result['checkouts'] = [dict(name=c.name, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()]
@@ -752,10 +769,11 @@ def review_page(app, request):
 
 
 @route('GET', '/api/review/count', 'lan')
-def pending_count(app, request):
-    from . import review
+def review_count(app, request):
     context = context_for(app, request.query.get('checkout'), fallback=True)
-    return json_response(dict(count=review.pending_count(context)))
+    counts = {c['checkout']: c for c in review_counts(app)}
+    current = counts.pop(context.checkout.name, {})
+    return json_response(dict(count=current.get('count', 0), others=list(counts.values())))
 
 
 @route('GET', '/api/review', 'lan')
@@ -765,13 +783,11 @@ def review_api(app, request):
 
 @route('POST', '/api/check', 'local')
 def check_api(app, request):
-    from . import config
     context = context_for(app, request.json_field('checkout'))
     sop = request.json_field('sop')
     if not isinstance(sop, str) or not sop:
         reject(422, 'sop-invalid', 'sop', '请指定 SOP 文件')
-    return json_response(dict(ok=True, launch=app.launcher.start(
-        context.checkout, 'check', [sop], requested_by=config.require_operator())))
+    return json_response(dict(ok=True, **app.launcher.advance(context.checkout, sop)))
 
 
 @route('POST', '/api/approve', 'lan')

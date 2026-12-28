@@ -91,7 +91,7 @@ def locked(items):
                 return branch + f" 的身份 {item['identity']} 的浏览器正在使用"
             if item['kind'] == 'launch':
                 return f"启动 #{item['id']}（{item['work_kind']}）正在运行（{branch}）"
-            label = {'run': '运行', 'distill': '沉淀', 'author': '编写业务 SOP', 'draft': '场景编写或核对', 'check': '核对场景'}.get(item['work_kind'], '工作')
+            label = {'run': '运行', 'distill': '沉淀', 'author': '编写业务 SOP', 'draft': '场景编写或核对', 'check': '核对', 'guide': '写说明'}.get(item['work_kind'], '工作')
             return f"{label} #{item['id']}（{item['work_kind']}）已准备，还没提交或放弃（{branch}）"
         raise APIError(409, 'settings-locked', [dict(field='occupants', problem=describe(item)) for item in items], occupants=items)
 

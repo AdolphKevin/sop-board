@@ -1,6 +1,8 @@
 """按场景编号推导同意状态，按规则口径推导核对状态。审阅页与命令使用同一份数据。"""
 from collections import Counter, defaultdict
+from functools import lru_cache
 import json
+from pathlib import Path
 import re
 from urllib.parse import quote, urlencode
 
@@ -20,15 +22,16 @@ def apply_approvals(db, product, scenes, base):
     return approved
 
 
-def pending_count(context):
-    directory = context.checkout.scenarios_dir(context.project, readable=True)
-    if directory is None:
-        return 0
-    scenes = scenarios.scan(directory, set(context.project.entries))['scenarios']
-    base, _, _ = online.baseline(context.project, context.checkout.paths[context.project.scenario_repo], scenes_only=True)
-    with context.store.records() as db:
-        apply_approvals(db, context.store.product, scenes, base)
-    return sum(scene['status'] == 'draft' for scene in scenes.values())
+CHECKER = '独立核对'
+WRITER = '写说明的 AI'
+ACTIONS = {'checking-scenes': '核对场景', 'writing-guide': '写说明', 'checking-guide': '核对说明'}
+LIMITS = {'checking-scenes': 2, 'writing-guide': 5, 'checking-guide': 5}
+FAILED = {'stopped': '被人停止了', 'failed': 'AI 会话出错退出', 'no-work': 'AI 没做完就结束了'}
+
+
+def ready_count(context):
+    view = read(context)
+    return sum(not view.blockers(keys) for keys in view.groups().values())
 
 
 def refs(scene):
@@ -198,14 +201,17 @@ class GuideIndex:
     def open_notes(self, target):
         return [n for n in self.notes[target] if n['status'] == 'open']
 
-    def tasks(self, sops=()):
-        groups = self.groups()
+    def needs_guide(self, sop, keys):
+        doc = self.guides.get(sop)
+        return not doc or doc['errors'] or set(keys).difference(doc['saved']) or self.open_notes(sop + '#guide')
+
+    def tasks(self, sops=(), *, groups=None):
+        if groups is None:
+            groups = self.groups()
         selected = list(dict.fromkeys(sops or groups))
         write, check = [], []
         for sop in selected:
-            doc = self.guides.get(sop)
-            if (not doc or doc['errors'] or set(groups[sop]).difference(doc['saved'])
-                    or self.open_notes(sop + '#guide')):
+            if self.needs_guide(sop, groups[sop]):
                 write.append(sop)
             if self.unchecked(sop):
                 check.append(sop)
@@ -247,6 +253,9 @@ class Review(GuideIndex):
         self.load_guides(db)
         self.load_results(db)
         return self
+
+    def blockers(self, keys):
+        return {k: reasons for k in keys if (reasons := self.reasons(k))}
 
     def reasons(self, key):
         reasons = self.scene_reasons(key)
@@ -358,7 +367,7 @@ def url_for(context, sop=None):
         return state['url'] + '/p/' + quote(context.project.name) + '/review?' + urlencode(query)
 
 
-def describe(view, sop, pending, blockers):
+def describe(view, sop, pending):
     doc = view.guides.get(sop)
     rules = view.select([sop])
     keys = {k for ref in rules for k in view.under[ref]}
@@ -369,7 +378,7 @@ def describe(view, sop, pending, blockers):
     for note in notes:
         if note['status'] == 'adopted':
             # 人写的疑问处理完，处理说明就是给他的答复，留在核对记录里。
-            if note['author'] != '独立核对':
+            if note['author'] != CHECKER:
                 history.append(note)
             continue
         gap = note['gap']
@@ -390,52 +399,170 @@ def describe(view, sop, pending, blockers):
                and a['fingerprint'] != view.scenes[k]['fingerprint']]
     scenes = {k: {f: view.scenes[k][f] for f in ('title', 'fingerprint', *scenarios.CONTENT_FIELDS)}
               for k in sorted(linked.union(changed)) if k in view.scenes}
-    unchecked = view.select([sop], ['unchecked'])
-    related = [r for k in pending for r in refs(view.scenes[k])]
-    check_sop = next((r.split('#')[0] for r in [*unchecked, *related] if view.check.get(r) == 'unchecked'), None)
-    if check_sop:
-        stage = '核对场景'
-    elif any(view.open_notes(t) for t in [*related, *pending]):
-        stage = '处理核对意见'
-    elif not doc and not pending:
-        stage = '已同意'
-    elif not doc or doc['errors'] or set(pending) - linked:
-        stage = '写说明'
-    elif view.open_notes(sop + '#guide'):
-        stage = '处理说明批注'
-    elif view.unchecked(sop):
-        stage, check_sop = '核对说明', sop
-    else:
-        stage = '等你看' if pending else '已同意'
     title = re.search(r'^#[ \t]+(.+)$', view.texts[sop], re.M)
-    return dict(sop=sop, title=title[1].strip() if title else sop.removesuffix('.md'), stage=stage,
-                open_count=sum(n['status'] == 'open' for n in notes), check_sop=check_sop, pending=pending,
-                eligible=[k for k in pending if k not in blockers],
-                summary=brief((r for k in pending for r in blockers.get(k, [])), sop).replace(sop + ' 的说明', '说明'),
+    return dict(sop=sop, title=title[1].strip() if title else sop.removesuffix('.md'), pending=pending,
                 guide={k: doc[k] for k in ('id', 'lead', 'points', 'questions', 'sections', 'units', 'errors')} if doc else None,
                 scenes=scenes, changed=changed, history=history, omitted=omitted,
-                adopted=sum(n['status'] == 'adopted' and n['author'] == '独立核对' for n in notes),
-                rejected=sum(n['status'] == 'rejected' and n['author'] == '独立核对' for n in notes),
+                adopted=sum(n['status'] == 'adopted' and n['author'] == CHECKER for n in notes),
+                rejected=sum(n['status'] == 'rejected' and n['author'] == CHECKER for n in notes),
                 unavailable=[c for r in rules for c in view.results.get(r, {}).get('clauses', [])
                              if not c['scenarios'] and c.get('note')])
 
 
+@lru_cache(maxsize=1024)
+def launch_batch(log):
+    # 启动目录独占，准备信息写一次，此后只读。
+    return json.loads(Path(log).with_name('review.json').read_text(encoding='utf-8'))
+
+
+def preparation(context, view, groups, blockers):
+    from . import launcher
+    history = defaultdict(list)
+    busy = None
+    with context.store.local() as db:
+        # 已能同意的说明只需确认有没有尚未退出的会话。
+        condition = '' if blockers else " AND status='running'"
+        writes = {r[0] for r in db.execute(
+            "SELECT DISTINCT status FROM local_work WHERE checkout=? AND kind='draft' AND json_extract(scope,'$[0]')='write'",
+            (context.checkout.id,))}
+        for row in db.execute("SELECT * FROM launches WHERE checkout=? AND kind IN ('check','guide')" + condition + " ORDER BY id DESC",
+                              (context.checkout.id,)):
+            if row['status'] == 'running':
+                busy = row['id']
+            if not row['log']:
+                continue
+            try:
+                entry = launch_batch(row['log']).copy()
+            except FileNotFoundError:
+                continue
+            if entry['sop'] not in groups and row['status'] != 'running':
+                continue
+            entries = history[entry['sop']]
+            if entries and entries[-1]['reset']:
+                continue
+            entry.update(id=row['id'], status=row['status'])
+            if not any(e['digest'] == entry['digest'] for e in entries):
+                entry['outcome'] = launcher.state(db, row, local=False)[0]['status']
+            entries.append(entry)
+    invalid = bool(scenarios.invalid_files(view.found))
+    states = {sop: next_action(view, sop, keys, blockers, history[sop], writes, busy, invalid)
+              for sop, keys in groups.items()}
+    for sop, entries in history.items():
+        if sop not in groups and entries[0]['id'] == busy:
+            states[sop] = dict(status='approved', status_text='已同意', running=busy,
+                               automatic=False, action=None)
+    return states
+
+
+def around(view, keys):
+    """这批场景所引的规则，和验证这些规则的全部场景：写说明时一起读，它们的批注要先处理。"""
+    rules = sorted({r for k in keys for r in refs(view.scenes[k])})
+    return rules, sorted({*keys, *(k for r in rules for k in view.under.get(r, ()))})
+
+
+def batch_digest(view, sop, keys):
+    rules, scenes = around(view, keys)
+    targets = [*rules, *scenes, sop + '#guide']
+    return sop_rules.digest(json.dumps([
+        sorted((k, view.scenes[k]['fingerprint']) for k in keys),
+        [(r, view.rule_body(r)) for r in rules],
+        sorted((n['id'], n['status']) for t in targets for n in view.notes.get(t, ()) if n['author'] != CHECKER)
+    ]))
+
+
+def unanswered(view, sop, targets):
+    """要由写场景的会话处理的批注：人在说明上写的，或场景与规则上的。"""
+    human = sum(n['author'] != CHECKER for n in view.open_notes(sop + '#guide'))
+    if human:
+        return dict(status_text=f'有 {human} 处批注还没处理。在写场景的对话里说「处理审阅页的批注」，改好会重新出现在这里', action='看说明')
+    if notes := sum(len(view.open_notes(t)) for t in targets):
+        return dict(status_text=f'场景有 {notes} 处意见，等写场景的对话处理')
+
+
+def next_action(view, sop, keys, blockers, history=(), writes=(), busy=None, invalid=False):
+    active = history[0] if history and history[0]['id'] == busy else None
+    result = dict(running=active['id'] if active else None, target=sop, automatic=False, action=None)
+
+    def state(status, status_text, **extra):
+        return dict(result, status=status, status_text=status_text, **{'action': None, **extra})
+
+    if not any(k in blockers for k in keys):
+        return state('ready', '等你看')
+    digest = batch_digest(view, sop, keys)
+    attempts = [e for e in history if e['digest'] == digest]
+    latest = attempts[0] if attempts else {}
+    result['digest'] = digest
+    related, scenes = around(view, keys)
+    unchecked = next((r for r in related if view.check.get(r) == 'unchecked'), None)
+    waiting = unanswered(view, sop, [*scenes, *related])
+    misplaced = sum(view.scenes[k]['file'] in view.misplaced or
+                    any(r not in view.check for r in refs(view.scenes[k])) for k in keys)
+    if unchecked:
+        step = 'checking-scenes'
+        result['target'] = unchecked.split('#')[0]
+    elif waiting:
+        return state('session', **waiting)
+    elif misplaced:
+        return state('session', f'{misplaced} 条场景放错了位置或引用不到规则，等写场景的对话处理')
+    elif view.needs_guide(sop, keys):
+        step = 'writing-guide'
+    else:
+        step = 'checking-guide'
+    if active:
+        return state(active['step'], 'AI 正在' + ACTIONS[active['step']])
+    stopped = latest.get('status') == 'stopped'
+    if stopped or sum(e['step'] == step for e in attempts) >= LIMITS[step]:
+        reason = FAILED.get(latest['outcome'], '试了几次，核对还是对不上')
+        return state('stuck', f"{ACTIONS[step]}没有自动做成：{reason}（运行记录 #{latest['id']}）", retry=step,
+                     action=None if invalid else '重试')
+    if invalid:
+        return state(step, '等场景文件修好后再准备')
+    if step == 'checking-scenes' and 'prepared' in writes:
+        return state(step, 'AI 还在写场景', action='现在就准备')
+    if 'submitted' not in writes:
+        return state(step, '还没有人准备', action='现在就准备')
+    return state(step, 'AI 正在' + ACTIONS[step] if busy else '等待看板准备', automatic=True)
+
+
 def show(context, sops=(), *, local=True):
     view = read(context, local=local)
-    with context.store.local() as db:
-        running = db.execute("SELECT scope FROM launches WHERE checkout=? AND kind='check' AND status='running'",
-                             (context.checkout.id,)).fetchone()
     groups = view.groups()
     pending = [k for k in view.pending() if not sops or view.owner(k) in sops]
-    blockers = {key: reasons for key in pending if (reasons := view.reasons(key))}
+    blockers = view.blockers(pending)
+    states = preparation(context, view, groups, blockers)
     warnings = [f"{k} {view.scenes[k]['title']}：引用不到规则，请检查场景文件" for k in pending
                 if not refs(view.scenes[k]) or any(r not in view.check for r in refs(view.scenes[k]))]
-    items = [describe(view, sop, groups[sop], blockers) for sop in view.rules if not sops or sop in sops]
-    if not sops:
-        items = [s for s in items if s['pending'] or s['guide'] or s['stage'] != '已同意']
+    items = []
+    for sop in view.rules:
+        if sop not in states:
+            # 没有待审场景，但还有批注等着处理：核对只看已同意的场景，或同意之后又有人写了疑问。
+            rules = view.select([sop])
+            waiting = unanswered(view, sop, [*rules, *{k for r in rules for k in view.under[r]}])
+            if waiting:
+                states[sop] = dict(dict(running=None, automatic=False, action=None, status='session'), **waiting)
+        if (sops and sop not in sops) or (not sops and sop not in states and sop not in view.guides):
+            continue
+        item = describe(view, sop, groups.get(sop, []))
+        if sop in states:
+            item.update({k: v for k, v in states[sop].items() if k not in ('digest', 'target', 'retry')})
+        else:
+            item.update(status='approved', status_text='已同意', running=None, action=None, automatic=False)
+        items.append(item)
+    invalid = scenarios.invalid_files(view.found)
+    notices = []
+    if invalid:
+        count = len({p['file'] for p in invalid})
+        old = all('请删掉这一行' in p['problem'] for p in invalid)
+        issue, fix = ('是旧格式', '整理旧格式的场景') if old else ('格式有误', '修正场景文件格式')
+        notices.append(f'这个分支有 {count} 个场景文件{issue}，看不到里面的待审内容。在对话里说「{fix}」，AI 会改好。')
+    missing = sum(view.owner(k) not in view.rules for k in pending) if warnings else 0
+    if missing:
+        notices.append(f'{missing} 条场景放错了位置或引用不到规则，等写场景的对话处理')
+    revision = sop_rules.digest(json.dumps([(s['sop'], s['status'], s['status_text'], s['running'],
+                                             s['pending'], s['guide'] and s['guide']['id']) for s in items] + notices))
     return dict(ok=True, checkout=context.checkout.name, url=url_for(context, sops[0] if len(sops) == 1 else None) if local else None,
                 sops=sorted(items, key=lambda s: -len(s['pending'])), warnings=warnings,
                 blockers=blockers, summary=brief(reason for group in blockers.values() for reason in group),
-                pending=pending, to_check=view.select(sops, ['unchecked']), **view.tasks(sops),
-                checking=json.loads(running['scope']) if running else [], online_warning=view.warning,
+                pending=pending, to_check=view.select(sops, ['unchecked']), **view.tasks(sops, groups=groups),
+                revision=revision, notices=notices, online_warning=view.warning,
                 invalid_files=[p['problem'] for p in scenarios.invalid_files(view.found)])

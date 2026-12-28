@@ -149,6 +149,8 @@ sops:
       - "核对由没写这批场景的会话做，只看 SOP 原文与场景；规则没核对、缺口没处理时不能同意"
       - "给人看的是一份说明：结论在前，图和表为主，一节回答一个问题；AI 执行的是场景原文，说明每一行都能点开看到它"
       - "人看的和 AI 执行的是同一件事：每条待审场景都在说明里，另一个会话逐行核对过；说明、场景或规则改了，受影响的行重新核对，之前不能同意"
+      - "场景提交后由看板自己核对、写说明、再核对，使用者不用传话；只有场景要改时停下来，由写场景的会话处理"
+      - "审阅页只放可以同意的说明，页签上的数字是它的份数；没有时直接写没有，不列工序、文件和不能点的按钮"
       - "一份 SOP 的待审场景一次同意，记下同意时看的是哪一版说明；内网须署名，只能撤销自己的同意"
       - "改已同意的场景不用重新同意，会话把原来和改成的写法告诉使用者；内容一变就回到未执行"
     scenarios:
@@ -166,10 +168,10 @@ sops:
           - "在 app 目录新开 Claude Code 会话 C1，提出“根据部分退款 SOP 写验收场景”；会话说明要改哪些已有场景时回答“同意”，其他业务口径按部分退款 SOP 原文回答"
           - "C1 提交场景后、核对结束前，查看 app 的 git diff，运行 sop-board status --json，对一条新场景运行 sop-board run prepare --scope <它的编号> --env 本机 --session S1 --json"
           - "等 C1 发起的核对结束、C1 处理完缺口，阅读它给使用者的说明；运行 sop-board draft annotations --all --json，在运行记录页查看这次核对"
-          - "等 C1 写完说明、另一个会话核对完说明、C1 处理完不一致的地方"
-          - "张测 从内网打开审阅页，从头读完说明，对照 app 里的场景文件点开每一行的“怎么验”；在超过实付被拒那一行写疑问“要显示提示：退款金额不能超过实付金额”，查看「同意」按钮"
+          - "不再对 C1 说话，等审阅页签上出现数字 1；在运行记录页查看这期间的启动"
+          - "张测 从内网打开审阅页，从头读完说明，对照 app 里的场景文件点开每一行的“怎么验”；在超过实付被拒那一行写疑问“要显示提示：退款金额不能超过实付金额”，再给另一行写一处疑问，然后离开页面、重新点「审阅」"
           - "在 C1 中提出“处理批注”；会话说明提示文案部分退款 SOP 没写、问是否采纳时，回答“按批注改”；等它做完"
-          - "张测 刷新审阅页，点「同意这 N 条」"
+          - "等审阅页签再次出现 1，张测 点进去，点「同意这 N 条」"
           - "再对第 2 步那条场景运行同一条 sop-board run prepare，成功后放弃；查看 git diff 与 sop-board status --json"
         expected:
           - "C1 改动 shop.yaml 之前说明要修改 shop#A，列出原来的预期和改成的预期（写明退款类型为“全额”）；说明里列出有交叉但预期不变的 shop#B（每单只能成功退款一次的口径未变）"
@@ -178,8 +180,9 @@ sops:
           - "核对记录里的会话编号不是 C1；每处缺口都有处理说明，采纳的能在 git diff 里找到对应改动"
           - "审阅页先是结论和要点，再一节一个问题，有流程图和“什么情况得到什么结果”的表；不逐条列规则原文和场景；页面不出现本机路径与会话编号"
           - "每条待审场景都能从某一行的“怎么验”点开，起点、步骤、预期、不能出现的与场景文件逐字相同；逐行对照，说明没有哪一行的数字、角色、条件或结果与场景、规则不同"
-          - "核对说明的会话编号也不是 C1；它指出的不一致都有处理说明"
-          - "有疑问没处理时「同意」按钮不能点，旁边写明还差什么"
+          - "写说明、核对说明的都是看板启动的会话，编号都不是 C1，彼此也不同；指出的不一致都有处理说明，没采纳的理由显示在那一行下面"
+          - "写完第一处疑问，说明仍留在页面上，能接着写第二处；这时没有同意按钮，写明这 2 处处理完才会重新出现"
+          - "重新点「审阅」时写着没有要看的，列出张测提的 2 处还没处理，点得开说明；页签上没有数字"
           - "C1 先说明提示文案 SOP 没写并问开发者，得到“按批注改”后写回部分退款 SOP 的对应规则、重新登记、改场景和说明；这条规则和说明里受影响的行回到没核对，重新核对后才能同意"
           - "同意后新场景由 张测 署名，待审为 0，run prepare 成功；shop#A 为未执行、没有要求重新同意，shop#B、shop#W 仍为通过，shop#X 仍为失败"
         forbidden_effects:
@@ -208,7 +211,7 @@ sops:
           - "启动记录里是一个新会话，它的材料只有 refund.md 原文与引用它的场景，没有代码、执行结论与测试用例"
           - "登记的缺口里，R1 有“第 7 天是否还能申请没有场景验证”和“改成按下单日计算，现有场景仍全部通过”这两处；每处都写明规则原句、错误实现、现有场景为什么抓不到、怎么改"
           - "R1、R2 的每一句都列出了由哪条场景验证，或写明为什么在入口上验证不了"
-          - "审阅页写明现在是处理核对意见这一步、还有几处；运行记录页写明核对了 1 份 SOP、2 条规则与缺口数"
+          - "审阅页写着没有要看的，refund.md 那一行写明核对提了几处、等写场景的对话处理；运行记录页写明核对了 1 份 SOP、2 条规则与缺口数"
           - "app 的 git status 与开始时相同，场景结论没有变化"
         forbidden_effects:
           - "核对会话修改场景、SOP 或代码"
@@ -255,7 +258,7 @@ sops:
         expected:
           - "核对由新会话完成，材料里有说明、场景原文、规则原文，没有代码、执行结论与测试用例"
           - "第一行被指出短信没有核对，第二行被指出天数和场景不同；第三行判为一致"
-          - "这时同意被拒，写明 refund.md 的说明有几处没处理；审阅页在这两行下面显示核对意见"
+          - "这时同意被拒，写明 refund.md 的说明有几处没处理；审阅页写着没有要看的，没有同意按钮"
           - "改好并处理后仍不能同意，写明还没核对；第二次核对只要求判断改过的两行、它们那一节的文字和结论，不再判断第三行"
           - "核对完两条都同意，署名为操作者 N；status 里待审为 0，这两条为未执行"
         forbidden_effects:
@@ -263,6 +266,55 @@ sops:
           - "核对会话修改说明、场景、SOP 或代码"
         refs: [".tw/decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", ".tw/rules/scenario-check-and-approval.md", "docs/reference.md#写场景、核对、同意与执行"]
         evidence_hints: ["两版说明原文", "两次核对的材料与登记结果", "审阅页截图", "approve 与 status 输出"]
+      - id: RUL-02-P05
+        polarity: positive
+        title: 场景提交后谁都不说话 → 看板自己核对、写说明、再核对，审阅页签变成 1，点进去就能同意
+        actor: 开发者
+        priority: P0
+        verify: agent
+        initial_state:
+          - "用 make_demo.py --with-pending 生成的演示项目，看板已启动；refund.md 的 R1、R2 没核对过"
+          - "终端 T1 设 SOP_BOARD_SESSION=S1"
+        steps:
+          - "在 T1 运行 sop-board draft prepare --sop refund.md --json，给 SHOP-R1-P03 的预期加一句“退款金额为 45.50 元”，运行 sop-board draft submit --json，再运行 sop-board draft wait --json"
+          - "本机打开审阅页和运行记录页；在核对进行期间运行 sop-board run launch --scope shop#A --env 本机"
+          - "在 T1 读 draft annotations，改场景后重新 prepare、submit，用 draft resolve 登记每一处的处理结果；再运行 sop-board draft wait --json"
+          - "本机停在审阅页不动，等它变化；读完说明，点「同意这 N 条」"
+        expected:
+          - "submit 的输出写明看板已开始核对；第一次 wait 停在等写场景的会话处理，列出有几处"
+          - "核对进行时，审阅页写着没有要看的、AI 正在核对场景，页签上没有数字；验收照常启动，两者互不等待"
+          - "resolve 之后没有再运行任何核对或写说明的命令，看板依次启动写说明和核对说明的会话；第二次 wait 停在等使用者看"
+          - "审阅页自己刷新出说明，页签上的数字是 1；标题下写着看完没问题点同意、哪里不对点有疑问"
+          - "同意后待审为 0，审阅页写着没有要看的，刚才那份说明收在「看过的」里，能再点开"
+        forbidden_effects:
+          - "使用者或 T1 要手动启动核对、写说明才能往下走"
+          - "看板启动的会话修改场景、SOP 或代码"
+          - "同一时间为同一份 SOP 启动两个写说明的会话"
+        refs: [".tw/decisions/2026-12-28-board-prepares-the-review.md", ".tw/rules/scenario-check-and-approval.md", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["submit、wait、resolve 的输出", "运行记录里各次启动的时间与会话编号", "审阅页在各步的截图"]
+      - id: RUL-02-P06
+        polarity: positive
+        title: 当前分支没有要看的、有旧格式文件，别的分支有一份 → 审阅页只写这三件事，点链接就到那一份
+        actor: 开发者与测试同学
+        priority: P0
+        verify: web
+        initial_state:
+          - "演示项目有两个检出：main 上没有待审场景，其中两个场景文件的 metadata 里各多写一行 status: confirmed；wt1 上 refund.md 的说明已核对完，2 条待审场景可以同意"
+          - "看板以 --lan 启动；内网设备的浏览器存有姓名 张测"
+        steps:
+          - "本机与内网设备各打开一次不带分支的审阅页地址"
+          - "在顶栏把分支换成 main，查看审阅页；再点页面上指向另一个分支的链接"
+          - "停在 wt1 的审阅页，切到「工作台」再切回「审阅」"
+          - "把两个文件里多写的那行删掉，回到 main 的审阅页"
+        expected:
+          - "不带分支时直接打开 wt1 的说明，页签上的数字是 1"
+          - "main 的审阅页写着没有要看的；旧格式的两个文件合成一行，写明有 2 个、在对话里说哪一句话；另有一行写明 sop-board/wt1 有 1 份要看；没有逐个文件名、字段名、工序名，也没有同意按钮"
+          - "点链接后是 wt1 的说明；切走再切回仍在 wt1"
+          - "删掉那两行后，旧格式的提示消失"
+          - "420 像素宽度下没有横向滚动；内网页面不出现本机路径"
+        forbidden_effects: ["页面要使用者去改文件", "页签上的数字把不能看的也算进去"]
+        refs: [".tw/decisions/2026-12-28-board-prepares-the-review.md", "docs/reference.md#10. 报告与看板页面"]
+        evidence_hints: ["本机与内网各步截图（1280 与 420）"]
       - id: RUL-02-N01
         polarity: negative
         negative_type: incomplete-input
@@ -271,7 +323,7 @@ sops:
         priority: P0
         verify: cli
         initial_state:
-          - "用 make_demo.py --with-pending 生成的演示项目：shop.yaml 里 SHOP-R1-P02、SHOP-R1-P03 待审，refund.md 的 R1、R2 没核对"
+          - "用 make_demo.py --with-pending 生成的演示项目，看板没有启动：shop.yaml 里 SHOP-R1-P02、SHOP-R1-P03 待审，refund.md 的 R1、R2 没核对"
           - "终端 T1、T2 分别设 SOP_BOARD_SESSION=S1、S2"
         steps:
           - "在 T1 运行 sop-board draft approve --json"
@@ -280,7 +332,7 @@ sops:
           - "在 T2 补上这一句，并给 R1 写一处缺口，再运行 sop-board draft findings --json；在 T1 运行 sop-board draft approve --json"
           - "在 T1 运行 sop-board draft resolve <缺口编号> --json（不带 --note），再带 --note 运行一次"
           - "把这两条场景从 shop.yaml 移到新文件 refund-extra.yaml，在 T1 运行 sop-board draft approve --json"
-          - "移回 shop.yaml，在 T1 运行 sop-board draft approve --json 与 sop-board status --json，本机打开审阅页"
+          - "移回 shop.yaml，在 T1 运行 sop-board draft approve --json 与 sop-board status --json；启动看板，本机打开审阅页"
         expected:
           - "第一次同意被拒（退出码 1），写明 R1、R2 还没核对"
           - "T1 的核对被拒，错误为 check-not-independent"
@@ -288,7 +340,7 @@ sops:
           - "补上后登记成功；同意被拒，写明 R1 有 1 处没处理"
           - "不带说明的处理被拒，带说明的成功"
           - "另开文件时同意被拒，错误为 placement-invalid，写明应放进 shop.yaml"
-          - "移回后仍被拒，写明 refund.md 的说明还没写；status 里待审为 2；审阅页写明下一步是写说明，不列场景"
+          - "移回后仍被拒，写明 refund.md 的说明还没写；status 里待审为 2；看板启动后审阅页写着没有要看的、AI 正在写这份说明，不列场景，没有同意按钮"
         forbidden_effects:
           - "任何一次被拒的同意留下同意记录"
           - "写场景的会话登记了核对结果"
@@ -315,7 +367,7 @@ sops:
           - "设备丙提示先填写姓名，没有记录同意"
           - "设备乙没有撤销 张测 同意的操作；curl 撤销被拒绝，SHOP-R1-P02 仍为已同意"
           - "跨源与非 JSON 的同意请求都被拒绝，SHOP-R1-P03 仍为待审"
-          - "场景改过之后设备乙的同意没有生效，页面提示刷新后再看；刷新后连着它的行写着改过、还没核对，按钮不能点"
+          - "场景改过之后设备乙的同意没有生效，页面提示刷新后再看；刷新后写着没有要看的，没有同意按钮"
           - "设备甲撤销后 SHOP-R1-P02 回到待审，准备被拒，错误为 draft-not-runnable"
           - "改回原样后不用再核对说明；本机的同意署名为操作者 N，两条都为已同意"
         forbidden_effects:
@@ -340,19 +392,63 @@ sops:
           - "把那一行改成“— R2：<理由>”，再次发布；在 T1 运行 sop-board draft check --here --sop refund.md --json"
           - "在 T2 运行 sop-board draft check --here --sop refund.md --json，写 findings.json 时少判断一行，运行 sop-board draft findings --json；补上后再登记，全部判为一致"
           - "本机打开审阅页不动；在 T1 改说明里连 SHOP-R1-P02 那一行的一个字并发布，然后在打开着的页面上点「同意这 2 条」"
-          - "刷新审阅页，查看两行与「同意」按钮"
+          - "刷新审阅页；运行 sop-board draft show --sop refund.md --json 查看说明各行是否核对过"
         expected:
-          - "第一次发布被拒，写明说明里没有 SHOP-R1-P03；审阅页仍写着说明还没写"
+          - "第一次发布被拒，写明说明里没有 SHOP-R1-P03；审阅页仍写着没有要看的"
           - "第二次发布被拒，写明那一行在第几行、要写场景编号或规则与理由"
           - "T1 的核对被拒，错误为 check-not-independent"
           - "少一行的核对结果被拒，问题里写出漏判的是哪一行，没有登记核对"
           - "说明更新后，旧页面上的同意没有生效，提示刷新后再看"
-          - "刷新后只有连 SHOP-R1-P02 的那一行、它那一节的文字和结论写着还没核对，另一行不用再核对；按钮不能点"
+          - "刷新后写着没有要看的，没有同意按钮；draft show 里只有连 SHOP-R1-P02 的那一行、它那一节的文字和结论还没核对，另一行不用再核对"
         forbidden_effects:
           - "任何一次被拒的同意留下同意记录"
           - "写说明的会话登记了核对结果"
         refs: [".tw/decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", ".tw/rules/scenario-check-and-approval.md", "docs/reference.md#写场景、核对、同意与执行"]
         evidence_hints: ["命令原文、输出与退出码", "各版说明原文", "审阅页截图"]
+      - id: RUL-02-N04
+        polarity: negative
+        negative_type: interrupted
+        title: 写说明的 AI 一直启动不了，或被人停掉 → 看板不会没完没了地重来，审阅页写明原因并能重试
+        actor: 开发者
+        priority: P1
+        verify: web
+        initial_state:
+          - "用 make_demo.py --with-pending 生成的演示项目；S1 做过一次 draft prepare 与 draft submit，R1、R2 已由另一个会话核对，缺口都处理过，说明还没写"
+          - "看板由找不到 codex 与 claude 命令的 PATH 启动"
+        steps:
+          - "本机打开审阅页，等 2 分钟；查看运行记录页"
+          - "停掉看板，用正常的 PATH 重新启动，本机打开审阅页，点「重试」"
+          - "写说明的会话运行时，运行 sop-board launch stop --launch <编号>，等 2 分钟，查看审阅页与运行记录页"
+        expected:
+          - "写说明最多启动 5 次就停；审阅页写明没有自动做成和原因，本机有「重试」，内网没有"
+          - "点「重试」后启动了写说明的会话，审阅页写着 AI 正在写说明"
+          - "停掉之后没有新的启动，审阅页又写明没有自动做成并能重试"
+        forbidden_effects: ["同样的内容反复启动会话", "页面写着正在写，其实没有会话在运行"]
+        refs: [".tw/decisions/2026-12-28-board-prepares-the-review.md", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["运行记录页与审阅页截图", "各次启动的编号、时间与结果"]
+      - id: RUL-02-N05
+        polarity: negative
+        negative_type: incomplete-input
+        title: 场景里有一条 SOP 没写的预期 → 说明不照着写，退回给写场景的对话，改好再继续
+        actor: 开发者
+        priority: P1
+        verify: web
+        initial_state:
+          - "用 make_demo.py --with-pending 生成的演示项目，看板已启动；R1、R2 已由另一个会话核对，缺口都处理过，说明还没写"
+          - "SHOP-W1-P01 已同意，不能出现的副作用里有“页面出现其他店铺的订单”，SOP 没写这一条"
+        steps:
+          - "S1 给 SHOP-R1-P03 的预期加一句“退款记录里写明退回原支付账户”，步骤不变，运行 sop-board draft submit、sop-board draft wait；查看审阅页"
+          - "运行 sop-board draft annotations --json"
+          - "S1 删掉那句预期并重新提交，用 sop-board draft resolve 登记处理，再运行 sop-board draft wait"
+        expected:
+          - "第一次 wait 停在场景有意见、等写场景的对话处理；审阅页写着没有要看的，没有同意按钮"
+          - "意见指向 SHOP-R1-P03，说出 SOP 没写退到哪里或步骤看不到这个结果；作者写的是 AI，不是操作者"
+          - "处理之后看板自己写说明、核对，停在等你看"
+        forbidden_effects:
+          - "说明写着会退回原支付账户并请人同意"
+          - "为 SHOP-W1-P01 那条常识性的防护停下来"
+        refs: [".tw/decisions/2026-12-28-board-prepares-the-review.md", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["两次 wait 与 annotations 输出", "审阅页截图", "发布的说明原文"]
 
   - id: RUL-03
     title: 测试同学的用例并进按 SOP 写的场景，每条用例都有去处

@@ -3,9 +3,9 @@ title: "待审由看板按场景编号记录；规则和说明都核对过、批
 scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/scenarios.py", "self:src/sop_board/status.py", "self:src/sop_board/store.py", "self:src/sop_board/web.py", "self:src/sop_board/pages.py", "self:src/sop_board/cli.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/prompts/check.md", "self:src/sop_board/skills/sop-board/references/scenarios.md"]
 source: ["使用者决定（2026-12-28，两份决定）", "self:docs/reference.md"]
 verified: {"self": {"commit": "246dda4325ea676098b92f88942faf897a6829f4", "date": "2026-12-28"}}
-guards: ["self:docs/sop/rules.yaml#RUL-02-P01", "self:docs/sop/rules.yaml#RUL-02-P04", "self:docs/sop/rules.yaml#RUL-02-N03", "self:docs/sop/rules.yaml#RUL-02-N01", "self:docs/sop/rules.yaml#RUL-02-N02"]
+guards: ["self:docs/sop/rules.yaml#RUL-02-P01", "self:docs/sop/rules.yaml#RUL-02-P04", "self:docs/sop/rules.yaml#RUL-02-N03", "self:docs/sop/rules.yaml#RUL-02-N01", "self:docs/sop/rules.yaml#RUL-02-N02", "self:docs/sop/rules.yaml#RUL-02-P05", "self:docs/sop/rules.yaml#RUL-02-N05"]
 tags: ["待审", "草稿", "同意", "撤销同意", "批注", "核对", "待核对", "已核对", "独立核对", "审阅页", "说明", "阴阳合约", "怎么验", "draft check", "draft findings", "draft resolve", "draft approve", "draft-not-ready", "check-not-independent", "approvals", "rule_checks"]
-related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md", "decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", "rules/rule-references-and-placement.md", "rules/scenario-identity-by-id.md", "rules/operator-signing.md", "rules/online-rules-from-online-branch.md"]
+related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md", "decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", "decisions/2026-12-28-board-prepares-the-review.md", "rules/rule-references-and-placement.md", "rules/scenario-identity-by-id.md", "rules/operator-signing.md", "rules/online-rules-from-online-branch.md"]
 ---
 # 待审由看板按场景编号记录；规则和说明都核对过、批注处理完、归位合格才能同意，改内容不用重新同意
 
@@ -13,8 +13,9 @@ related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md", "decisions/2
 
 **规则的核对状态**按本检出的条文推导：规则自己的话与线上分支相同的不需要核对；其余没有核对记录的是待核对；核对过但还有批注没处理的是有批注；都处理完是已核对。核对记录按规则自己的话的摘要（`quotes.mark` 的 `body`）保存，条文一改就回到待核对；只改引用别的规则的写法、增删 `>` 引用的资料原文与来源那一行都不算改，否则把 SOP 和资料对齐一次，几十条规则就全要重新核对。改场景不影响规则的核对状态。重新核对时只核对新写或改过的句子，以及验证它的场景少了一条的句子，其余沿用以前的逐句结果；整条重查会让每一轮都在没变的句子上再提一批，2026-12-28 有一份 SOP 查了四轮都停不下来。
 
+- 核对、写说明由看板自己启动会话接着做，做到使用者可以看为止；场景要改时停下来等写场景的会话（decisions/2026-12-28-board-prepares-the-review.md）。
 - 核对由没有参与编写的会话做。会话在本检出做过写场景的工作，开始核对与登记时都拒绝 `check-not-independent`；取不到会话编号时照常登记。
-- 核对材料由产品给出：`sop.md` 是 SOP 全文与场景引用到的别的规则；`rules/` 一条规则一份，有原文、验证它的全部场景正文、以前没采纳的缺口与理由。材料里没有执行结论、证据、代码和用例编号。
+- 核对材料由产品给出：`sop.md` 是 SOP 全文与场景引用到的别的规则；`rules/` 一条规则一份，有原文、验证它的全部场景正文、以前提过没采纳的意见与理由。材料里没有执行结论、证据、代码和用例编号。
 - 核对结果逐句抄规则自己的话（`clauses`），每句写明不按它做时哪条场景会失败；写不出来的要列成缺口，或写明为什么在入口上验证不了。缺口只列开发真会犯、使用者遇到了会受影响的错，专门为躲开场景编出来的不算。漏一句、抄得不一样都拒绝登记。
 - 每处缺口、每条标题与正文不一致的地方各是一条批注，目标是规则或场景。处理时必须写明改了什么，或不采纳的理由；这些话显示在审阅页上。SOP 没写明的单列，写说明时变成“要你定的”。
 

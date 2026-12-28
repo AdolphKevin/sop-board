@@ -8,6 +8,7 @@ from datetime import datetime
 from importlib import metadata
 from importlib.resources import files
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -133,7 +134,6 @@ def scene_board(context, active=None, scope=None, *, guide_tasks=False):
     changes = inflight.View(mine, others, found['scenarios'], rules, book.names, base=base, note=note, reason=reason)
     selected = status.scope_of(book, scope)
     overview = status.iteration(book, found['scenarios'])
-    pending_count = sum(scene['status'] == 'draft' for scene in found['scenarios'].values())
     if selected['kind'] != 'all':
         found = dict(found, scenarios=status.narrow(book, found['scenarios'], selected))
     derived = status.board(book, found['scenarios'], guards=guards.entries_for(index, found['scenarios']),
@@ -143,7 +143,7 @@ def scene_board(context, active=None, scope=None, *, guide_tasks=False):
     derived['online_warning'] = reason
     for key, info in derived['items'].items():
         info['inflight_elsewhere'] = changes.flags('scenario', key)
-    derived.update(scope=selected, iteration=overview, inflight=changes, pending_count=pending_count)
+    derived.update(scope=selected, iteration=overview, inflight=changes)
     return found, derived
 
 
@@ -894,7 +894,7 @@ def wait(context, *, launch=None, run=None, timeout=1800):
     while True:
         with context.store.local() as db:
             if launch is None and run is None:
-                row = db.execute('SELECT id FROM launches WHERE checkout=? ORDER BY id DESC LIMIT 1', (context.checkout.id,)).fetchone()
+                row = db.execute("SELECT id FROM launches WHERE checkout=? AND kind IN ('run','distill') ORDER BY id DESC LIMIT 1", (context.checkout.id,)).fetchone()
                 if row is None:
                     return fail('launch-not-found', [dict(field='launch', problem='这个检出还没有启动记录')])
                 launch = row['id']
@@ -1125,12 +1125,14 @@ def cmd_draft(args):
                 return fail('invalid-arguments', [dict(field='here', problem='当前会话核对不指定启动参数')], 2)
             result = drafts.check_here(context, sops)
         else:
-            drafts.check_scope(review.read(context, strict=True), sops)
             result = daemon.call(context.project, 'POST', '/local/launch', dict(
                 kind='check', checkout=context.checkout.name, scope=sops, requested_by=config.require_operator(),
                 runner=args.runner, model=args.model, effort=args.effort))
     elif args.action == 'findings':
         result = drafts.findings(context, args.work)
+    elif args.action == 'annotate':
+        by = review.WRITER if drafts.launch_number() else config.require_operator()
+        result = drafts.annotate(context, args.target, args.text, by)
     elif args.action == 'annotations':
         result = dict(ok=True, annotations=review.annotations(review.read(context), sops, args.all))
     elif args.action == 'resolve':
@@ -1140,13 +1142,24 @@ def cmd_draft(args):
             dict(id=args.number, adopted=not args.reject, note=args.note)]
         result = drafts.resolve(context.store, items)
         result.update(drafts.progress(context))
-    elif args.action == 'show':
-        result = review.show(context, sops)
+    elif args.action in ('show', 'wait'):
+        import time
+        deadline = time.monotonic() + args.timeout if args.action == 'wait' and args.timeout else None
+        while True:
+            if args.action == 'wait' and not daemon.wait_restart(context.project)['running']:
+                raise daemon.DaemonUnavailable(f'看板守护进程没有运行：请运行 {context.project.serve_command()}')
+            result = review.show(context, sops)
+            if args.action == 'show' or not any(s['running'] or s['automatic'] for s in result['sops']):
+                break
+            if deadline and time.monotonic() >= deadline:
+                emit(dict(result, timeout=True))
+                return 3
+            time.sleep(max(0, min(2, deadline - time.monotonic())) if deadline else 2)
         if not args.json:
             for warning in result['warnings']:
                 print(warning)
             for section in result['sops']:
-                print(f"\n{section['title']} · 待审 {len(section['pending'])} 条 · {section['stage']}")
+                print(f"\n{section['title']} · 待审 {len(section['pending'])} 条 · {section['status_text']}")
                 doc = section['guide']
                 if doc:
                     print(doc['lead'])
@@ -1175,6 +1188,17 @@ def cmd_draft(args):
             if result['summary']:
                 print('暂不能同意：' + result['summary'])
             return 0
+    if args.action in ('submit', 'resolve', 'publish', 'findings') and not os.environ.get('SOP_BOARD_LAUNCH'):
+        try:
+            started = daemon.call(context.project, 'POST', '/local/advance', dict(checkout=context.checkout.name))
+            if 'launch' in started:
+                result.update(launch=started['launch'],
+                              next=f"看板正在{review.ACTIONS[started['step']]}，运行 sop-board draft wait 等它结束。")
+        except APIError as error:
+            if error.code == 'launch-running':
+                result['next'] = '看板正在准备审阅，运行 sop-board draft wait 等它结束。'
+        except (OSError, ValueError):
+            pass
     emit(result)
     return 0
 
@@ -1609,7 +1633,7 @@ def parser():
 
     draft = actions('draft', cmd_draft)
     for name, label in [('prepare', '准备编写材料'), ('guide', '准备编写说明'), ('check', '独立核对场景或说明'), ('annotations', '列出批注'),
-                        ('show', '查看审阅页'), ('approve', '以操作者署名同意待审场景')]:
+                        ('show', '查看审阅页'), ('wait', '等看板准备完审阅说明'), ('approve', '以操作者署名同意待审场景')]:
         p = action(draft, name, label)
         p.add_argument('--sop', action='append', default=[], help='SOP 文件名，可重复')
         if name == 'prepare':
@@ -1618,12 +1642,17 @@ def parser():
             p.add_argument('--here', action='store_true', default=False, help='在当前会话生成核对材料')
             for option in ('runner', 'model', 'effort'):
                 p.add_argument('--' + option, default=None)
+        elif name == 'wait':
+            p.add_argument('--timeout', type=int, default=1800, help='最长等待秒数，0 不限时')
         elif name == 'annotations':
             p.add_argument('--all', action='store_true', default=False, help='包含已处理的批注')
         elif name == 'approve':
             p.add_argument('scenarios', nargs='*', default=[], metavar='场景编号')
     for name, label in [('submit', '提交场景'), ('publish', '发布说明'), ('findings', '登记核对结果')]:
         action(draft, name, label).add_argument('--work', type=int, default=None)
+    p = action(draft, 'annotate', '指出场景或规则的问题')
+    p.add_argument('target')
+    p.add_argument('--text', required=True)
     p = action(draft, 'resolve', '处理批注')
     p.add_argument('number', nargs='?', type=int, default=None)
     p.add_argument('--file', default=None, help='批量处理结果 JSON 文件')

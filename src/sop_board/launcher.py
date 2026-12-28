@@ -1,6 +1,6 @@
 """无头会话启动器（守护进程侧）：用同一份 sop-board 技能在检出目录启动 claude -p 或 codex exec。
 
-会话经 CLI 准备、逐条裁决与提交，同一检出同时只运行一个启动。取得进展且仍有未裁决时接续，
+会话经 CLI 准备、逐条裁决与提交，验收与审阅准备可并行。取得进展且仍有未裁决时接续，
 最终结束时放弃尚未提交的运行并登记环境问题；尝试与接续时间保存在启动目录。
 启动器取得的会话编号就是独立执行的证据：Claude 由 --session-id 指定，Codex 取 thread.started。
 会话输出经随会话存活的转写进程（relay.py）写进日志，不经守护进程；sop-board restart 时会话照常运行，
@@ -83,7 +83,8 @@ class RecoveredProcess:
             if not self.exited:
                 os.kill(self.pid, sig)
 
-KINDS = ('run', 'distill', 'check')
+REVIEW = ('check', 'guide')
+KINDS = ('run', 'distill', *REVIEW)
 NOTE_FILE = 'note.md'
 NOTE_LIMIT = 4000
 LAST_LINE_LIMIT = 300   # 写进待人处理的日志末尾一行的最大字数
@@ -268,7 +269,7 @@ def agent_args(runner, args):
 
 
 def agent_for(project, kind, *, runner=None, model=None, effort=None):
-    configured = project.agents.get(kind) or project.agents.get('default') or dict(runner='codex')
+    configured = project.agents.get('check' if kind == 'guide' else kind) or project.agents.get('default') or dict(runner='codex')
     runner = runner or configured['runner']
     if runner != configured['runner']:
         configured = {}
@@ -291,10 +292,20 @@ def work_directory(project, checkout):
 
 def prompt_for(project, checkout, kind, scope, implementer, implemented_by=None, *, preflight=None, with_identities=None,
                environment=None):
-    if kind == 'check':
+    if kind in REVIEW:
         # 登录 shell 可能优先找到另一套安装。准备与登记都用启动看板的 Python。
         cli = [sys.executable, '-m', 'sop_board.cli', 'draft']
         target = ['--data', str(project.data.parent), '--project', project.name, '--checkout', checkout.name]
+        if kind == 'guide':
+            def command(action):
+                return shlex.join([*cli, action, *target])
+            prepare = shlex.join([*cli, 'guide', *target, '--sop=' + scope[0]])
+            return (f'运行下面的命令，读取输出指定的 prompt.md，按要求写说明，不改仓库文件。\n\n{prepare}\n\n'
+                    '下列命令替代 prompt.md 中对应的 sop-board 命令，保留工作编号和文件参数。\n'
+                    f'发布：{command("publish")} --work N\n'
+                    f'处理说明批注：{command("resolve")} --file 文件\n'
+                    f'指出场景或规则的问题：{command("annotate")} 目标 --text 说明\n'
+                    '无法登记时报告命令的问题并结束。')
         command = shlex.join([*cli, 'check', '--here', *target, *('--sop=' + name for name in scope)])
         submit = shlex.join([*cli, 'findings', *target])
         return (f'运行下面的命令，读取输出指定的 prompt.md，只依据指定材料独立核对。\n\n{command}\n\n'
@@ -322,9 +333,9 @@ def prompt_for(project, checkout, kind, scope, implementer, implemented_by=None,
     return text
 
 
-def running_launch(db, checkout):
-    """同一检出同时只运行一个启动。"""
-    running = db.execute("SELECT id FROM launches WHERE checkout=? AND status='running'", (checkout.id,)).fetchone()
+def running_launch(db, checkout, kind):
+    running = db.execute("SELECT id FROM launches WHERE checkout=? AND status='running' "
+                         "AND (kind IN ('check','guide'))=?", (checkout.id, kind in REVIEW)).fetchone()
     if running:
         raise APIError(409, 'launch-running', [dict(field='launch', problem=
             f"本分支已有运行中的启动 #{running['id']}；结束后再启动，或运行 sop-board launch stop --launch {running['id']}")])
@@ -336,6 +347,7 @@ class Launcher:
         self.processes = {}
         self.relays = {}
         self.pending = set()
+        self.advance_guard = threading.Lock()
         self.closing = threading.Event()
         self.adopted = []   # 本进程启动时认回的启动（restart 交接或看板被强杀后仍在运行的会话）
         self.guard = threading.RLock()
@@ -344,10 +356,50 @@ class Launcher:
             raise ValueError('SOP_BOARD_RETRY_DELAY 须为非负整数秒')
         self.retry_delay = int(delay)
 
+    def advance(self, checkout, sop=None):
+        from . import config, review
+        from .cli import Context
+        with self.advance_guard:
+            with self.store.local() as db:
+                running_launch(db, checkout, 'check')
+                if not sop and not db.execute("SELECT 1 FROM local_work WHERE checkout=? AND kind='draft' "
+                                              "AND status='submitted' AND json_extract(scope,'$[0]')='write'",
+                                              (checkout.id,)).fetchone():
+                    return
+            context = Context(self.project, self.store, checkout)
+            view = review.read(context, strict=True)
+            states = review.preparation(context, view, view.groups(), view.blockers(view.pending()))
+            for name, item in states.items():
+                if (sop and name != sop) or (not sop and not item['automatic']):
+                    continue
+                step = item.get('retry', item['status'])
+                if step not in review.ACTIONS:
+                    break
+                kind = 'guide' if step == 'writing-guide' else 'check'
+                batch = dict(sop=name, step=step, digest=item['digest'], reset=bool(sop))
+                launch = self.start(checkout, kind, [item['target']], requested_by=config.require_operator(), batch=batch)
+                return dict(launch=launch['id'], step=step)
+            if sop:
+                raise ValueError('这份说明现在没有可启动的工作，请刷新审阅页')
+
+    def resume_review(self, checkout_id):
+        from .checkouts import by_id
+        try:
+            if not self.wait_ready():
+                return
+            with self.store.local() as db:
+                checkout = by_id(db, checkout_id)
+            self.advance(checkout)
+        except APIError as error:
+            if error.code != 'launch-running':
+                print(f'审阅准备未启动：{error.code}', flush=True)
+        except (OSError, ValueError) as error:
+            print(f'审阅准备未启动：{error}', flush=True)
+
     def start(self, checkout, kind, scope, *, requested_by, implementer=None, implemented_by=None,
-              runner=None, model=None, effort=None, note=None, with_identities=None, environment=None):
+              runner=None, model=None, effort=None, note=None, with_identities=None, environment=None, batch=None):
         if kind not in KINDS:
-            raise ValueError('启动类型应为 run、check 或 distill')
+            raise ValueError('启动类型应为 run、distill、check 或 guide')
         self.project.reload()
         # 先选环境：多个环境没给、或名称未声明时不建启动记录、不启动会话。沉淀不选环境。
         target = self.project.choose_environment(environment) if kind == 'run' else None
@@ -358,7 +410,7 @@ class Launcher:
             note = note.strip()
         if not scope and kind != 'check':
             raise ValueError('须给出场景')
-        problem = runner_problem(runner, model, effort, kind='launch' if kind in ('run', 'check') else kind)
+        problem = runner_problem(runner, model, effort, kind='launch' if kind != 'distill' else kind)
         if problem:
             raise APIError(422, 'invalid-arguments', [problem])
         self.project.require()
@@ -369,7 +421,7 @@ class Launcher:
             extra_identities(self.project, with_identities)
         # 已有运行中的启动时先报 launch-running：它可能已准备了运行，范围检查会把那些场景当成别的运行占着的。
         with self.store.local() as db:
-            running_launch(db, checkout)
+            running_launch(db, checkout, kind)
         from .cli import Context
         context = Context(self.project, self.store, checkout)
         excluded = []
@@ -388,10 +440,20 @@ class Launcher:
             reports = probes.batch(self.gate.app.envs, checkout, [item['entry'] for item in candidates], ready_only=True,
                                    environment=target['name'], binding=None if target['local'] else target)
             preflight = dict(probes=reports, probe_skipped=probes.excluded(candidates, reports))
-        elif kind == 'check':
-            from . import drafts, review
-            refs = drafts.check_scope(review.read(context, strict=True), scope)
-            scope = list(dict.fromkeys(ref.split('#')[0] for ref in refs))
+        elif kind in REVIEW:
+            if not batch:
+                if kind == 'guide':
+                    raise ValueError('写说明请从审阅页启动')
+                from . import drafts, review
+                view = review.read(context, strict=True)
+                selected = drafts.check_scope(view, scope)
+                name = selected[0].split('#')[0]
+                scope = [name]
+                step = 'checking-scenes' if selected[0] in view.check else 'checking-guide'
+                owner = next((s for s, keys in view.groups().items() if any(
+                    selected[0] in review.refs(view.scenes[k]) for k in keys)), name)
+                batch = dict(sop=owner, step=step, reset=True,
+                             digest=review.batch_digest(view, owner, view.groups()[owner]))
         else:
             from .guards import validate_distill_scope
             validate_distill_scope(context, scope)
@@ -402,7 +464,7 @@ class Launcher:
             if self.closing.is_set():
                 raise APIError(409, 'restarting', [dict(field='launch', problem='看板正在停止或交接，等本机接口重新就绪后再启动')])
             with self.store.local_tx() as db:
-                running_launch(db, checkout)
+                running_launch(db, checkout, kind)
                 cursor = db.execute(
                     "INSERT INTO launches(checkout,kind,agent,scope,log,status,requested_by,started_at) VALUES (?,?,?,?,?,'running',?,?)",
                     (checkout.id, kind, agent['runner'], dumps(scope), '', requested_by, now()))
@@ -410,6 +472,8 @@ class Launcher:
             from . import workdirs
             directory = workdirs.create(directory, launch_id)
             log = directory / 'output.jsonl'
+            if batch:
+                (directory / 'review.json').write_text(dumps(batch), encoding='utf-8')
             if preflight is not None:
                 (directory / 'preflight.json').write_text(dumps(preflight) + '\n', encoding='utf-8')
             if note is not None:
@@ -424,6 +488,8 @@ class Launcher:
                             environment=target['name'] if target else None,
                             addresses=dict(target['addresses']) if external else {},
                             credentials=dict(target['credentials']) if external else {})
+            if batch:
+                settings['step'] = batch['step']
             attempts = [dict(new_attempt(1, agent, session, log), settings=settings)] if kind == 'run' else []
             self.spawn_attempt(launch_id, checkout, settings, prompt, log, session, attempts)
         result = self.read(launch_id)
@@ -448,6 +514,8 @@ class Launcher:
             env.pop(key, None)
         if session:
             env['SOP_BOARD_SESSION'] = session
+        if settings.get('step'):
+            env['SOP_BOARD_CHECK_STEP'] = settings['step']
         if settings.get('implementer'):
             env['SOP_BOARD_IMPLEMENTER'] = settings['implementer']
         elif settings.get('implemented_by'):
@@ -604,7 +672,7 @@ class Launcher:
         with self.guard:
             with self.store.local() as db:
                 row = dict(db.execute('SELECT * FROM launches WHERE id=?', (launch_id,)).fetchone())
-            if row['kind'] == 'run' and self.closing.is_set():
+            if self.closing.is_set() and row['status'] != 'stopped':
                 return
             if row['kind'] == 'run' and not row['log']:
                 from .workdirs import create
@@ -672,6 +740,9 @@ class Launcher:
                 self.start_retry(launch_id)
             elif cleanup:
                 threading.Thread(target=self.cleanup, args=(launch_id,), daemon=True, name=f'launch-cleanup-{launch_id}').start()
+
+        if row['kind'] in REVIEW and not self.closing.is_set():
+            threading.Thread(target=self.resume_review, args=(row['checkout'],), daemon=True).start()
 
     def recheck_exit(self, launch_id):
         while not self.closing.wait(2):
@@ -974,6 +1045,8 @@ class Launcher:
             adopted.append(dict(launch=row['id'], pid=current['pid']))
             print(f"已认回启动 #{row['id']}：会话进程 {row['pid']}", flush=True)
         self.adopted = adopted
+        for checkout in self.gate.app.checkouts():
+            threading.Thread(target=self.resume_review, args=(checkout.id,), daemon=True).start()
         return adopted
 
     def running(self):
@@ -986,17 +1059,15 @@ class Launcher:
 
     def shutdown(self, *, handover=False):
         """正常停止时结束全部会话；restart 交接时会话照常运行，由新守护进程认回。"""
+        with self.guard:
+            self.closing.set()
         if handover:
-            with self.guard:
-                self.closing.set()
             kept = self.running()
             for item in kept:
                 print(f"已保留启动 #{item['launch']}：会话进程 {item['pid']}", flush=True)
             return kept
         for launch_id in set(self.processes) | self.pending:
             self.stop(launch_id)
-        with self.guard:
-            self.closing.set()
         return []
 
 
@@ -1041,9 +1112,14 @@ def public(row, runs, *, local, attempts=None, store=None):
         item['attempts'] = [{key: attempt[key] for key in fields if key in attempt} for attempt in attempts]
         if finishing(attempts) and not attempts[-1]['cleanup'].get('problem'):
             item['finishing'] = True
-    if row['status'] == 'exited' and row['kind'] == 'check' and not any(
-            run['kind'] == 'draft' and run['status'] == 'submitted' for run in runs):
-        item.update(status='no-work', problem=f"启动 #{row['id']} 没有登记核对结果")
+    if row['kind'] in REVIEW:
+        actions = ('guide',) if row['kind'] == 'guide' else ('check', 'check-guide')
+        if row['status'] == 'exited' and not any(
+                r['kind'] == 'draft' and r['status'] == 'submitted' and json.loads(r['scope'])[0] in actions for r in runs):
+            reason = '没有发布说明' if row['kind'] == 'guide' else '没有登记核对结果'
+            item.update(status='no-work', problem=f"启动 #{row['id']} {reason}")
+        elif row['status'] == 'failed':
+            item['problem'] = f"启动 #{row['id']} 失败"
     elif row['status'] == 'exited' and not runs:
         item.update(status='no-work', problem=f"启动 #{row['id']} 未产生运行（或沉淀）")
     elif row['status'] == 'failed':
@@ -1066,7 +1142,7 @@ def public(row, runs, *, local, attempts=None, store=None):
             item['unsubmitted'] = unsubmitted
             details = []
             for run in unsubmitted:
-                label = {'run': '运行', 'draft': '核对', 'distill': '沉淀'}[run['kind']]
+                label = {'run': '运行', 'draft': '写说明' if row['kind'] == 'guide' else '核对', 'distill': '沉淀'}[run['kind']]
                 text = f"{label} #{run['id']} "
                 if run.get('abandoned_by') == 'sop-board':
                     text += '未提交，已由看板放弃（abandoned）'
@@ -1107,6 +1183,11 @@ def attach(app):
 
 def _register():
     from .server import json_response, route
+
+    @route('POST', '/local/advance', 'token')
+    def advance(app, request):
+        result = app.launcher.advance(app.checkout(request.json_field('checkout')))
+        return json_response(dict(ok=True, **(result or {})))
 
     @route('POST', '/local/launch', 'token')
     def launch(app, request):

@@ -312,7 +312,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | 访问级别 | 谁可以调用 | 用于 |
 | --- | --- | --- |
 | `lan` | 任何连接（`--lan` 时监听 0.0.0.0） | 查看工作台与页面、人工复测标注、答复问题、批注规则、场景或说明、同意场景或撤销自己的同意、上传用例或 SOP、查线上口径、提出口径存疑与署名决定、MCP 入口（§14） |
-| `local` | 只接受实际回环连接 | 审阅页的“开始核对”、工作台的“AI 重跑”“沉淀”按钮、设置和撤销处置、启动日志、把口径存疑标为已写回 |
+| `local` | 只接受实际回环连接 | 审阅页的“现在就准备”和“重试”、工作台的“AI 重跑”“沉淀”按钮、设置和撤销处置、启动日志、把口径存疑标为已写回 |
 | `token` | 回环连接 + `Authorization: Bearer <daemon.token>` | `/local/*`：CLI 调用的环境、浏览器、distill submit、launch |
 
 写入（POST/PUT/DELETE）有 `Origin` 头时须与 Host 同源；有正文时须为 `application/json`，正文上限 64 MiB。非回环访问返回 `403 local-only`。
@@ -372,7 +372,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | | `run submit --run N [--implementer X \| --implemented-by 操作者]` | 见 §5 |
 | | `run abandon --run N` | 放弃并释放浏览器租约，自动恢复本轮停着的服务（输出 `restored`、`service_events`）；已登记的结论保留；暂记裁决、结果行与证据留在运行目录，见 §5 |
 | | `run launch [--env 环境] [--scope …] [--implementer X \| --implemented-by 操作者] [--runner codex\|claude [--model 模型] [--effort 强度]] [--note 文字]` | 由守护进程启动无头执行会话；启动前共用范围核对；代理参数只影响此次启动及其接续（§5） |
-| | `run wait [--launch N \| --run N] [--timeout 1800]` | 等启动结束或运行离开 prepared；缺省为本检出最近一次启动；`0` 不限时 |
+| | `run wait [--launch N \| --run N] [--timeout 1800]` | 等启动结束或运行离开 prepared；缺省为本检出最近一次验收或沉淀启动；`0` 不限时 |
 | | `mark <键> pass\|fail\|blocked\|changed [--defect 链接] [--note 说明] [--env 环境] [--as 姓名]` | 人工复测：通过、不通过、阻塞、需求变更；缺陷链接与说明可选；复核的是当前指纹上最新一条 Agent 结果（不筛选），环境缺省取这条结果的环境，`--env` 改选，`--env ''` 不记环境，名称须已声明或在业务记录里出现过（`mark-invalid`）；待审拒绝 |
 | | `launch status` / `launch stop --launch N` | 最近 20 次启动，各带 `attempts` 与关联运行进度；停止发 SIGTERM 给进程组，被停止的启动不接续、不收尾 |
 | | `launch stats [--launch N]… [--since YYYY-MM-DD]` | 本机启动与逐场景耗时及结果统计；见 §5 |
@@ -392,6 +392,8 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | | `draft guide [--sop 文件]…`、`draft publish [--work N]` | 准备和发布审阅说明 |
 | | `draft check [--sop 文件]… [--runner …] [--model …] [--effort …]`、`draft check --here [--sop 文件]…`、`draft findings [--work N]` | 独立核对与登记 |
 | | `draft annotations [--sop 文件]… [--all]`、`draft resolve <编号> [--reject] --note 说明`、`draft resolve --file 文件` | 处理批注 |
+| | `draft wait [--sop 文件]… [--timeout 1800]` | 等看板准备完，超时退出 3，0 不限时 |
+| | `draft annotate 目标 --text 说明` | 给场景编号或规则引用加批注 |
 | | `draft show [--sop 文件]…`、`draft approve [场景编号…] [--sop 文件]…` | 审阅与同意 |
 | 其他 | `fixtures run <配方> [--param 名=值]... [--run N] [--scenario]`、`fixtures exec --reason … [--run] -- <命令>` | 环境取运行所选的环境，不带运行时为 `本机`；配方或临时写入在该环境不可用，或要用的凭据缺取值时返回 `fixtures-env`，见 §9 |
 | | `fixtures state [<名称>…] [--run N]` | 现在重新取得测试数据现状（只读）：点名时取这几项，带运行不点名时取与本轮入口、场景文件有关的几项，不带运行时取全部；见 §9“测试数据现状” |
@@ -548,7 +550,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 
 `run launch` 与工作台“AI 重跑”“沉淀”按钮都由守护进程启动无头会话：
 
-- 同一检出同时只有一个 running 的启动（`launch-running`）。
+- 同一检出可同时进行两类工作。验收和沉淀共用一个位置，核对和写说明共用另一个。各类同时最多一次启动，冲突时返回 `launch-running`。停止按启动编号操作，重启时分别认回。
 - **环境**：`run launch --env <名称>` 与工作台“AI 重跑”请求的 `environment` 按 §2“环境”的规则选定，`env-required`、`env-unknown` 在建启动记录之前返回。执行提示词的准备命令带 `--env <名称>`（命令的每个参数按 shell 规则引用），接续沿用；启动输出、`launch status` 与 `run wait` 的启动对象带 `environment`。所选环境不是 `本机` 时按 §2“注入”构造会话的环境变量：去掉继承的各入口地址变量与换了来源的凭据变量，注入按 `credentials` 换过来源的凭据（地址由会话从 `run.env` 取）；凭据来源在启动时固定，接续沿用。沉淀启动不选环境。
 - `run launch --with-identity <身份>`（可重复）：校验同上，写进启动会话的准备命令；只用于执行启动。
 - **本轮说明**：`run launch --note <文字>` 只用于执行启动，去掉首尾空白后非空、不超过 4000 字，否则 `invalid-arguments`；其他命令带 `--note` 同样拒绝（退出 2）。说明存在启动目录的 `note.md`，这次启动准备的运行在 `brief.md` 的「本轮说明（启动 #N）」一节列出，写明只对本轮有效、与产品备注冲突时以它为准。接续的会话取回同一个运行，沿用这份 brief。只对某一次启动有效的安排（例如本轮临时挪开了哪个账号的邮箱）写在这里，不写成产品备注。类型 `run` 或 `distill`，须有具体场景。`run launch` 缺省范围为 `pending`。
@@ -565,7 +567,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 - 会话输出由随会话存活的转写进程遮蔽后写进日志，不经守护进程：写入前流式遮蔽 §2 遮蔽清单里各变量的取值（来自转写进程与会话共用的环境变量），以及已保存的共享库密码、Notion 的密钥与令牌。读不出遮蔽清单时不保存会话输出，日志只有一行“遮蔽清单读取失败，未保存会话输出”。看板 `restart` 时会话继续运行，新守护进程按进程号与命令行认回，用零信号检查存活；取不到退出码时仍判定有无进展；不续跑时，产出了运行或沉淀记 `exited`，否则按 `no-work` 处理。`stop` 与 SIGTERM 照旧结束会话。
 - 会话准备运行时按提示词带 `--wait`，环境或身份被占着时排队（§5）。
 - `run launch` 在启动前与 `run prepare` 共用范围检查；范围不合格不产生启动记录。指定文件不合格时返回 `scenario-file-invalid`，附文件、字段及行号。`pending`/`all` 只从合格文件选场景，不因其他文件不合格拒绝；prepare 输出及 launch 输出的 `launch` 对象附 `invalid_files`（文件、字段、行号），brief.md 的“未纳入的不合格文件”要求执行会话转述。选出范围为空仍返回 `nothing-to-run`，problems 同时列出不合格文件。交给客户端的目录解析为真实路径。
-- `run wait` 每 2 秒轮询，结束时输出启动状态及其运行结果。各运行的 `result` 按现行字段从本机运行摘要整理：本机库不随业务记录库升级，升级前的运行摘要里留下的 `product_changed`、`allowed_open_fix` 不返回；升级前的运行摘要里没有 `environment` 时，取它关联的业务运行记录的环境（升级时记为 `本机`），工作台运行页同样如此。会话正常退出（`exited`）却没有产生运行、沉淀或核对结果时，启动公开状态为 `no-work`（未产生运行），本机输出附 `log_tail`；wait 返回 `launch-no-work`、退出码 1。失败的启动保持 `failed`，本机同样附 `log_tail`，wait 返回 `launch-failed`、退出码 1。`exited` 关联工作中存在 `prepared` 或 `abandoned` 时，输出 `unsubmitted` 列出工作编号、类型、状态，problem 写明未提交或已放弃，本机附日志末尾；wait 返回 `launch-unsubmitted`、退出码 1。`failed` 有这些工作时同样列明，错误码仍为 `launch-failed`。`run` 类型的启动按上面的“收尾”自动放弃 prepared 的运行，`unsubmitted` 中这些运行的状态为 `abandoned`，problem 写明“已由看板放弃”和待人处理编号（登记出错则给出原因）；已登记的裁决在各运行的 `result` 内照常返回。沉淀启动照旧不自动放弃或提交。其余已结束情况返回成功。
+- `run wait` 每 2 秒轮询，结束时输出启动状态及其运行结果。各运行的 `result` 按现行字段从本机运行摘要整理：本机库不随业务记录库升级，升级前的运行摘要里留下的 `product_changed`、`allowed_open_fix` 不返回；升级前的运行摘要里没有 `environment` 时，取它关联的业务运行记录的环境（升级时记为 `本机`），工作台运行页同样如此。会话正常退出（`exited`）却没有产生运行、沉淀、说明或核对结果时，启动公开状态为 `no-work`（未产生运行），本机输出附 `log_tail`；wait 返回 `launch-no-work`、退出码 1。失败的启动保持 `failed`，本机同样附 `log_tail`，wait 返回 `launch-failed`、退出码 1。`exited` 关联工作中存在 `prepared` 或 `abandoned` 时，输出 `unsubmitted` 列出工作编号、类型、状态，problem 写明未提交或已放弃，本机附日志末尾；wait 返回 `launch-unsubmitted`、退出码 1。`failed` 有这些工作时同样列明，错误码仍为 `launch-failed`。`run` 类型的启动按上面的“收尾”自动放弃 prepared 的运行，`unsubmitted` 中这些运行的状态为 `abandoned`，problem 写明“已由看板放弃”和待人处理编号（登记出错则给出原因）；已登记的裁决在各运行的 `result` 内照常返回。沉淀启动照旧不自动放弃或提交。其余已结束情况返回成功。
 
 ## 6. 浏览器代理
 
@@ -735,7 +737,7 @@ sops:
 
 #### 独立核对场景
 
-`draft check` 经守护进程启动类型为 `check` 的新会话，缺省核对本检出全部待核对规则，重复给 `--sop` 可限定文件。代理参数与 `run launch` 相同。用 `launch status`、`run wait --launch N`、`launch stop --launch N` 查看、等待或停止，正常退出却没有登记核对结果时为 `no-work`。
+`draft check` 经守护进程启动类型为 `check` 的新会话，一次启动只做一份 SOP，优先选有待核对规则的第一份，重复给 `--sop` 可限定选择范围。代理参数与 `run launch` 相同。用 `launch status`、`run wait --launch N`、`launch stop --launch N` 查看、等待或停止，正常退出却没有登记核对结果时为 `no-work`。
 
 核对会话运行 `draft check --here` 生成材料，输出 `{ok, work, directory, prompt, rules}`。准备和登记时都会查本检出的编写记录。本会话在本检出准备或提交过场景或说明编写，都会收到 `check-not-independent`，应改用 `draft check` 另起会话。取不到会话编号时照常办理。
 
@@ -765,7 +767,7 @@ sops:
 
 #### 写说明与核对说明
 
-`draft guide [--sop 文件]…` 为每份业务 SOP 准备一份说明。缺省取有待审场景，且说明未写、覆盖不全、有批注待处理或有单元待核对的 SOP。待审场景所引规则还没核对、场景或规则批注没处理时，返回 `draft-not-ready`。工作目录有 `prompt.md`、`sop.md`、`rules/`、`unspecified.md`（规则现行条文最近一次核对发现的未明事项）。有现行说明时还提供 `guide/<SOP 文件名>`。
+`draft guide [--sop 文件]…` 为每份业务 SOP 准备一份说明。缺省取有待审场景，且说明未写、覆盖不全、有批注待处理或说明引用失效的 SOP。待审场景所引规则还没核对、场景或规则批注没处理时，返回 `draft-not-ready`。工作目录有 `prompt.md`、`sop.md`、`rules/`、`notes.md`、`unspecified.md`（规则现行条文最近一次核对发现的未明事项）。有现行说明时还提供 `guide/<SOP 文件名>`。
 
 说明写在 `guide/` 下与 SOP 同名的 Markdown 文件中，只用以下格式。
 
@@ -783,10 +785,18 @@ sops:
 - `draft submit`、`draft publish`、`draft findings` 和 `draft resolve` 给出 `next`。`status --json` 的 `to_check` 仍只列待核对规则，`guides_to_write` 和 `guides_to_check` 分别列需要编写或核对说明的 SOP。
 
 
+#### 看板自动准备审阅
+
+- `draft submit`、`draft resolve`、`draft publish`、`draft findings` 成功后，未带 `SOP_BOARD_LAUNCH` 的会话请求守护进程推进一次。启动成功时返回编号 `launch`，`next` 提示用 `draft wait` 等待。看板没运行或请求失败不影响原命令。守护进程认回会话后逐个检出推进，核对或写说明结束后再推进。读取页面不会启动会话。
+- 每次只做一份。只在本检出提交过写场景工作的机器自动准备，仍有未提交的写场景工作时暂不自动核对场景。有不合格场景文件时停止准备。核对与写说明共用 `agents.check`，缺省依次取 `agents.default`、Codex。
+- 待审场景全能同意时为 `ready`。引用规则尚未核对时为 `checking-scenes`。所引规则、验证这些规则的场景有批注，说明有人提出疑问、归位或引用有问题时为 `session`，交给编写会话。说明缺失、有错、没覆盖待审场景或只剩独立核对的意见时为 `writing-guide`。说明还要核对时为 `checking-guide`。启动类型 `guide` 在新会话用 `draft guide` 取材料，`notes.md` 列出未处理的说明批注，用 `draft publish` 发布、`draft resolve` 登记处理。正常退出却没有提交说明工作时为 `no-work`。
+- 启动目录的 `review.json` 记录 SOP、步骤、是否重新计数和内容摘要。摘要取待审场景编号与指纹、所引规则口径和人写的批注编号与状态。同样内容最多核对场景 2 次、写说明 5 次、核对说明 5 次。到上限或被停止为 `stuck`。本机重试或显式启动 `draft check` 重新计数。
+- `draft wait` 等所选范围内没有可自动推进或正在运行的工作，输出同 `draft show`。`--json` 的 `sops[]` 含 `status`、`status_text`、`running`（启动编号或 null）。没有待审场景、但还有批注没处理的 SOP 也列出，状态为 `session`。看板未运行时报错。超时输出带 `timeout: true` 的 JSON，退出 3。
+
 #### 审阅与同意
 
 - `draft annotations [--sop 文件]… [--all]` 列出未处理的批注，`kind` 为 `rule`、`scenario` 或 `guide`。说明批注以 `文件名.md#guide` 为目标，`gap` 记录 `at`、原文 `unit` 和可空的 `scenario`。规则缺口的 `gap` 对象保留原句、错误实现、相关场景、抓不到的原因及建议改法。加 `--all` 包含已处理的。`draft resolve 12 --note "已把第三天换成第七天"` 登记采纳，未采纳加 `--reject` 并写明理由。批量用 `draft resolve --file 文件`，内容为 `[{"id":12,"adopted":true,"note":"已把第三天换成第七天"}]`。说明必填，整批校验通过才写入。
-- `draft show [--sop 文件]…` 与审阅页共用数据。按待审条数降序列出各 SOP 的标题、进度、结论与要点、要你定的问题和节标题。不能同意时归并原因，运行了看板时给出 `url`。`--json` 保留逐条原因 `blockers`、各份说明 `guide` 和可展开的场景 `scenes`。读不到线上分支、场景文件有误、引用不到规则时在页面顶部提示。
+- `draft show [--sop 文件]…` 与审阅页共用数据。按待审条数降序列出各 SOP 的标题、进度、结论与要点、要你定的问题和节标题。不能同意时归并原因，运行了看板时给出 `url`。`--json` 保留逐条原因 `blockers`、各份说明 `guide` 和可展开的场景 `scenes`。命令行保留逐条问题。页面按文件去重汇总格式问题，按条数提示引用问题，保留一行线上分支提示。
 - “怎么验”展开场景文件里的四要素原文。点选答案或写疑问会产生说明批注。未处理的批注和核对意见未被采纳的理由显示在原文下方。原文已移除的意见、处理统计、入口验证不了的句子及同意后又改过的场景在“核对记录”中。
 - `draft approve [编号…] [--sop 文件]…` 以本机操作者署名。待审场景至少引用一条规则，所有规则存在且为 `checked` 或 `online`，规则和场景的批注均已处理，归位合格。还须有现行说明覆盖，关联行、所在节的文字与图、结论都已核对，且该说明没有待处理批注。点名编号时一条不满足便整批拒绝。按 SOP 或缺省选全部待审场景时只同意合格项，文字输出归并原因，`--json` 返回 `approved`、`skipped`（逐条原因）、`summary` 和 `approved_by`。一条都没同意时退出 1。
 - 网页提交当前 SOP 的说明版本、合格场景编号及指纹。说明已更新或场景变化时提示刷新。命令行取现行版本，同意记录保留版本编号。在工作台的场景面板撤销自己的同意，撤销后重新推导状态，线上已有的编号仍为已同意。内网须署名，本机未填时取操作者。
@@ -892,7 +902,7 @@ fixtures:
 | --- | --- | --- |
 | `GET /` | lan | 跳转到 `/p/<项目>` |
 | `GET /p/<项目>/settings` | local | 一页清单，一行一件事：管什么、现在是什么、在这一行里改；验收入口、测试账号与造测试数据的办法只看。页首写明配置有没有问题与怎么改。保存后立即生效，无需重启。各行与接口见 §13。顶栏“设置”只在本机显示，内网直访返回 403 local-only，不带配置内容 |
-| `GET /p/<项目>?checkout=<名称>#<场景键>` | lan | 场景工作台。顶栏项目名旁写当前分支，本机有多个检出时改为切换（`checkout` 查询参数失效时使用缺省视图并提示，选项只写分支名，不在分支上时写“（无分支）”，写法相同的依次加（2）（3）；工作台、审阅、业务 SOP 与运行记录共用）。换到别的页面时地址带着所选分支，并在本浏览器按项目记住，打开没写 `checkout` 的地址时用上次选的；任何页面（含本机的环境占用、服务状态与设置）都不出现“检出”和检出名，只写分支名。左栏依次是：查看范围（`scope` 查询参数，有上线记录时显示“本迭代 n / 全部 n”两段切换，缺省本迭代；从上线记录进入 `release:<编号>` 时另显示“上线 #编号 ×”，点它回到本迭代；见 §1）；搜索（场景编号、标题与 `refs` 里的规则）与旁边的「筛选」菜单，里面是分支（`branch` 查询参数，选项为业务记录里出现过的分支）与环境（`environment` 查询参数，选项为声明的环境加上业务记录里出现过的环境），只有一个选项可选且未筛选的那一项不显示，两项都不显示时没有「筛选」；生效的筛选在搜索下方显示为“分支：X ×”“环境：Y ×”，点 × 清除；筛选后状态、徽标、计数与历史只用符合条件的结论推导，选项随工作台轮询更新，保留当前选择；状态筛选（含待沉淀、待人工复核与计数；有上线遗留时另有“已上线”；失败、待人工复核、未执行、通过、待审在计数为 0 时也显示）与 文件→节点→场景 树；不带 `#场景键` 时右栏是概况，显示声明的环境（名称、业务说明、是否由看板启停）、各状态与徽标计数、最近一次上线与本迭代的条数、别处在改的（按人、机器与分支列出，不写检出名）及与这里相交的规则与场景（§1“别处在改”；两边都改了的规则可在概况里展开对方那版与线上的那一版）、Agent 独立通过的人工确认率与复核覆盖，守护索引不合格时写明问题；右侧标题与徽标、状态与原因（旁边标出状态所取记录的分支、环境与时间）、场景相对上线记录的位置（上线遗留、已上线或口径变更）、别处也在改这条场景时对方的出处与可展开的各版内容、四要素、已沉淀的测试位置（内容改过时标“测试对应旧内容”）、最新结果与证据（截图、视频、文本，压缩包只提供下载；别的机器上的证据取不到时逐份写明名称、sha256 与产出机器）、复测标注（复核的是“最新结果与证据”里显示的那条 Agent 结果，提交时带上它的编号与场景指纹；环境缺省为这条结果的环境，可以改选或留空，使用者没动环境选择时页面不带 `environment`，由服务端从这条结果推导；页面停留期间场景内容变了，提交被拒并提示刷新后重新查看）、本机按钮（声明了多个环境时“AI 重跑”先选环境）、历史（每条标出分支、环境与时间；内网用“Agent 会话”指代执行者，人工复测仍写复测人。Agent 结果写明实现者：内网只显示 `--implemented-by` 声明的操作者，本机页面另显示 `--implementer` 声明的会话编号）。待审场景详情显示四要素、规则原文、批注及审阅页链接 |
+| `GET /p/<项目>?checkout=<名称>#<场景键>` | lan | 场景工作台。顶栏项目名旁写当前分支，本机有多个检出时改为切换（`checkout` 查询参数失效时使用缺省视图并提示，选项只写分支名，不在分支上时写“（无分支）”，写法相同的依次加（2）（3）；工作台、审阅、业务 SOP 与运行记录共用）。换到别的页面时地址带着所选分支，并在本浏览器按项目记住，打开没写 `checkout` 的地址时用上次选的，审阅页优先打开可同意份数最多的分支；任何页面（含本机的环境占用、服务状态与设置）都不出现“检出”和检出名，只写分支名。左栏依次是：查看范围（`scope` 查询参数，有上线记录时显示“本迭代 n / 全部 n”两段切换，缺省本迭代；从上线记录进入 `release:<编号>` 时另显示“上线 #编号 ×”，点它回到本迭代；见 §1）；搜索（场景编号、标题与 `refs` 里的规则）与旁边的「筛选」菜单，里面是分支（`branch` 查询参数，选项为业务记录里出现过的分支）与环境（`environment` 查询参数，选项为声明的环境加上业务记录里出现过的环境），只有一个选项可选且未筛选的那一项不显示，两项都不显示时没有「筛选」；生效的筛选在搜索下方显示为“分支：X ×”“环境：Y ×”，点 × 清除；筛选后状态、徽标、计数与历史只用符合条件的结论推导，选项随工作台轮询更新，保留当前选择；状态筛选（含待沉淀、待人工复核与计数；有上线遗留时另有“已上线”；失败、待人工复核、未执行、通过、待审在计数为 0 时也显示）与 文件→节点→场景 树；不带 `#场景键` 时右栏是概况，显示声明的环境（名称、业务说明、是否由看板启停）、各状态与徽标计数、最近一次上线与本迭代的条数、别处在改的（按人、机器与分支列出，不写检出名）及与这里相交的规则与场景（§1“别处在改”；两边都改了的规则可在概况里展开对方那版与线上的那一版）、Agent 独立通过的人工确认率与复核覆盖，守护索引不合格时写明问题；右侧标题与徽标、状态与原因（旁边标出状态所取记录的分支、环境与时间）、场景相对上线记录的位置（上线遗留、已上线或口径变更）、别处也在改这条场景时对方的出处与可展开的各版内容、四要素、已沉淀的测试位置（内容改过时标“测试对应旧内容”）、最新结果与证据（截图、视频、文本，压缩包只提供下载；别的机器上的证据取不到时逐份写明名称、sha256 与产出机器）、复测标注（复核的是“最新结果与证据”里显示的那条 Agent 结果，提交时带上它的编号与场景指纹；环境缺省为这条结果的环境，可以改选或留空，使用者没动环境选择时页面不带 `environment`，由服务端从这条结果推导；页面停留期间场景内容变了，提交被拒并提示刷新后重新查看）、本机按钮（声明了多个环境时“AI 重跑”先选环境）、历史（每条标出分支、环境与时间；内网用“Agent 会话”指代执行者，人工复测仍写复测人。Agent 结果写明实现者：内网只显示 `--implemented-by` 声明的操作者，本机页面另显示 `--implementer` 声明的会话编号）。待审场景详情显示四要素、规则原文、批注及审阅页链接 |
 | （左栏，工作台与业务 SOP 页共用） | | 缺省展开：工作台展开全部文件，场景不超过 40 条的文件连节点一起展开；业务 SOP 页只展开当前打开的文档。点名称与点箭头都是展开或收起。工作台在每个标签页、每个分支视图记住滚动位置，刷新后恢复；轮询与点击树中的场景保留树的展开状态与滚动位置。树中分组都已展开时按钮显示「全部收起」，否则显示「全部展开」；有筛选或搜索时只作用于当前显示的结果，不改记住的状态，清除后按记住的状态显示。「全部展开 / 全部收起」切换与手动展开收起一样按项目与页面记在浏览器 localStorage；「隐藏左栏」后右栏占满，左侧窄栏里的「显示左栏」恢复，隐藏状态两页共用。左栏右边缘的手柄拖拽调宽，范围 240px 到窗口宽度的 60%，双击恢复 360px；宽度记在 localStorage（`sop-board-sidebar-width`），两页共用、不分项目，刷新、轮询、隐藏再显示后保持，窗口变窄时按新边界显示。文件、节点与场景标题悬停显示全文。这些都只改本浏览器，不向看板写入 |
 | `GET /p/<项目>/runs[?checkout=]` | lan | 运行记录：一张表，每行一次执行（一次无头会话启动连同它产生的运行，或会话自己准备的一次运行或沉淀），新到旧先显示 20 条，「加载更早的 20 条」往后翻；点一行才取它的详情 |
 | `GET /p/<项目>/report[?checkout=&file=&branch=&environment=&scope=&download=1]` | lan | 报告预览（Markdown 渲染成标题、表格与列表，场景编号链接到工作台的场景详情）与 Markdown 下载；场景文件不存在为 404 `scenario-file-not-found` |
@@ -910,16 +920,16 @@ fixtures:
 | `GET /p/<项目>/notes` | lan | 产品备注：页首写全产品备注合计字数与上限；「等人处理」列出有不符报告的（先列报告，原文标“原文”）、运行提出未经人确认的（写明下发到哪天，或已超过 7 天、停止下发），其余按整个产品、入口、场景文件分组。每条写挂在哪里、来源与确认。本机每条有「确认」「改写」「删除」（删除前要求确认），署名取本机操作者；内网只读 |
 | `GET /p/<项目>/inbox` | lan | 上传用例/SOP、待答复问题 |
 | `GET /api/board[?checkout=]`、`/api/scenario?key=[&checkout=]`、`/api/annotations` | lan | 工作台数据；`/api/board` 与 `/api/scenario` 接受 `branch`、`environment` 查询参数（§1 的筛选），`/api/board` 另接受 `scope`（§1 的查看范围，缺省 `current`）并带 `scope`、`iteration`、`releases`、`inflight` 与 `doubts`（结构同 `status --json`；概况在有还没写回的口径存疑时写明等人决定与已决定待写回的条数（为 0 也写）并链接到线上口径页），场景项带 `refs`、`release`、`leftover`，别处也在改时另带 `inflight_elsewhere`，`counts` 含 `shipped`；`/api/scenario` 的 `state` 带 `release`、`leftover`，顶层带 `inflight_elsewhere`。响应带 `filters`、`branches`（业务记录里出现过的分支）与 `environments`（声明的环境 `[{name, about, local}]` 之后接上业务记录里出现过、本机没有声明的环境 `{name, about: null, local: false, declared: false}`）；`/api/board` 另带 `notes: {disputed, unconfirmed, expired}`（等人处理的产品备注条数，概况据此提示去备注页）；每个场景带 `distill`、`review` 徽标、`branch`、`environment` 与 `at`（状态所取记录的分支、环境与时间）和 `guard`（守护索引条目或 null），`counts` 含 `distill`、`review`，顶层 `guard_index` 为索引问题（没有时为 null），`stats` 含 `agent_confirm_rate`、`agent_review_coverage`（numerator、denominator、value）；只在本机响应中另有 `environment`（本检出的本机环境：状态与各服务的名称、业务说明、状态、可停，项目没有声明 `本机` 时为 null；`holder` 为在用环境的分支 `branches` 及在用的运行 `runs`（运行、分支与身份），`waiting` 为排队的等待者：分支、运行、会话与已等秒数；分支按显示写法，不在分支上为“（无分支）”），概况页据此显示“分支 X 的服务”和环境的占用与排队。`/api/scenario` 另有 `not_executed`（当前指纹上最近一次未执行：`run`、`by`、`at`、`finding`，没有为 null），历史每条带 `environment`，Agent 结果带 `stopped_services`（`[{name, about, text: "执行时 stock（库存查询与扣减）已停止"}]`），内网同样返回，变量名照常遮蔽 |
-| `GET /api/runs[?checkout=&before=]` | lan | 运行记录一页：`{ok, local, checkout, checkouts, items, next}`。`items` 新到旧至多 20 行，每行 `type` 为 `launch`（一次无头会话启动：类型、执行代理、环境、状态、退出码、是否有未提交、问题、会话次数与它产生的运行的编号和状态）或 `run`（会话自己准备的运行、沉淀或核对：类型、环境、状态、发起人），都带 `id`、开始与结束时间（本机时区）、场景数，以及合计的进度：`adjudicated`、`total`、`counts`（各裁决的条数）、`in_progress`、`unadjudicated`、`recorded`、`not_executed`、`voided`。说明核对带 `guide_check: true`，`findings` 列出判断行数 `checked`、不一致数 `problems` 和遗漏数 `missing`。`next` 为还有更早记录时下一页的 `before`，没有时为 null。`checkouts` 为本机各检出的名称、种类与分支，供页面切换分支 |
+| `GET /api/runs[?checkout=&before=]` | lan | 运行记录一页：`{ok, local, checkout, checkouts, items, next}`。`items` 新到旧至多 20 行，每行 `type` 为 `launch`（一次无头会话启动：类型、执行代理、环境、状态、退出码、是否有未提交、问题、会话次数与它产生的运行的编号和状态）或 `run`（会话自己准备的运行、沉淀、写说明或核对：类型、环境、状态、发起人），都带 `id`、开始与结束时间（本机时区）、场景数，以及合计的进度：`adjudicated`、`total`、`counts`（各裁决的条数）、`in_progress`、`unadjudicated`、`recorded`、`not_executed`、`voided`。说明核对带 `guide_check: true`，`findings` 列出判断行数 `checked`、不一致数 `problems` 和遗漏数 `missing`。`next` 为还有更早记录时下一页的 `before`，没有时为 null。`checkouts` 为本机各检出的名称、种类与分支，供页面切换分支 |
 | `GET /api/runs/detail?type=launch\|run&id=<编号>` | lan | 运行记录一行的详情 `{ok, type, item}`：启动另带各次会话（开始、结束、重试时间按本机时区）与它产生的每个运行；运行带范围、§5 的 `progress`（进行中的场景、已裁决与暂记）、尚未裁决的场景、已登记条数、未执行与作废的场景。会话编号、操作者、日志与服务停启只在本机返回。内网运行详情用 `executor_label: "Agent 会话"` 指代执行者，场景详情亦同。编号不合格为 422 `invalid-arguments`，不存在为 404 `launch-not-found` / `run-not-found` |
 | `GET /evidence/<sha256>/<文件名>` | lan | 证据下载；视频支持 Range；压缩包（含早先的 trace）在工作台只给下载链接。只有图片（png、jpeg、gif、webp）、视频与纯文本类（文本、Markdown、CSV、JSON、NDJSON、YAML）在页面里直接打开；HTML、SVG、XML 等其他类型一律按下载返回（`application/octet-stream`、`attachment`）；所有证据响应都带 `Content-Security-Policy: sandbox`，证据里的脚本不能以看板页面的权限运行 |
 | `POST /api/mark` | lan | 复测标注：`checkout` 取页面所看的视图，`verdict` 取 pass/fail/blocked/changed，`defect`、`note`、`by` 都可不填（本机缺省为操作者，内网不填记为未署名）；`fingerprint`（页面上的场景指纹）与 `result`（复核的那条 Agent 结果的编号，页面上没有 Agent 结果时为 null）必填，缺少或类型不对为 422 `mark-invalid`；指纹与场景当前内容不同，或 `result` 不是该场景当前指纹上的 Agent 结果时为 409 `mark-stale`，不登记。`of_result` 记 `result`；`environment` 不给时取这条结果的环境，给 null 或空文字时不记环境，给名称时须是 `environments` 里的一个（否则 422 `mark-invalid`） |
 | `POST /api/note/confirm`、`/api/note/edit`、`/api/note/remove` | local | 备注页的确认、改写、删除：`{id}`，改写另带 `text`；行为与输出同 `note confirm\|edit\|remove`，署名取本机操作者。缺编号或改写没有文字为 422 `invalid-arguments`，编号不存在或已删除为 404 `note-not-found`；内网请求为 403 `local-only` |
 | `POST /api/disposition/set`、`/api/disposition/clear` | local | 本机设置（`{keys: [场景键…], kind, reason}`）、撤销（`{keys: [场景键…]}`）。用 `checkout` 查询参数选视图。署名取操作者，请求无 `by`。校验与成功响应同 CLI；键不存在或视图已失效为 404，待审禁止设置或当前代码未在分支上为 409，种类及原因不合格为 422；内网请求为 403 `local-only` |
 | `POST /api/inbox`、`/api/answer`、`/api/annotate` | lan | 上传、答复、批注。批注用 `{checkout, target, text, by}`，目标是规则引用、场景编号或 `文件名.md#guide`（另带说明编号 `guide` 和单元 `at`），正文最多 4000 字；须有姓名（顶栏署名填一次，浏览器 localStorage 记住，各页面共用；批注在本机不填时为操作者） |
-| `GET /p/<项目>/review[?checkout=]`、`GET /api/review[?checkout=]` | lan | 可用 `sop` 参数定位当前说明，默认打开待审最多的一份。数据同 `draft show --json`。本机可启动核对，内网可查看核对进度 |
-| `GET /api/review/count[?checkout=]` | lan | 导航只取待审数 `{count}`，不解析规则和批注 |
-| `POST /api/check` | local | `{checkout, sop}` 启动核对会话 |
+| `GET /p/<项目>/review[?checkout=]`、`GET /api/review[?checkout=]` | lan | 指定检出时留在该分支。默认只展示可同意的说明，多份时按标题切换。没有时列出每份的状态。有个人批注的说明通过 `sop` 打开，不显示同意栏。已同意的收在“看过的”。准备中每 10 秒查询变化，填写批注时不刷新 |
+| `GET /api/review/count[?checkout=]` | lan | 返回 `{count, others: [{checkout, branch, count}]}`，只计可同意的说明份数。其他检出只返回非零项，由页面异步读取 |
+| `POST /api/check` | local | `{checkout, sop}` 现在就准备或重试，按当前需要启动一次核对或写说明 |
 | `POST /api/approve` | lan | `{checkout, scenarios, fingerprints, guide, by}`，guide 为页面显示的说明编号。场景必须属于这份现行说明，指纹映射以编号为键，版本或内容不同请刷新 |
 | `POST /api/unapprove` | lan | 撤销自己的同意：`checkout` 取页面所看的视图，`approval`（同意编号）或 `scenario`（场景编号）；`by` 须与同意人相同 |
 | `GET /p/<项目>/sop[?checkout=]`、`GET /api/sop[?checkout=]` | lan | 业务 SOP：场景目录下的 Markdown 按 1～3 级标题分节，左树右文；含“答复”小节的节标出已答复 / 待答复；别处也在改、内容与这里不同的规则小节带 `rule`（规则引用）与 `inflight_elsewhere`（出处），页面标出并可展开对方那版与线上的那一版；规则上有还没写回的口径存疑时带 `rule` 与 `doubts`（条数），页面标“疑”并链接到线上口径页的这条规则；文档带 `source_prompts`（这份业务 SOP 的资料提示，逐行文字；没有时为 `[]`，内网不带原因与本机命令，§9；`source_alert` 写有没有要处理的，只在本机的不算），资料还没写上、引用的原文改了或用到的资料有新的一版的规则小节带 `source_note`（一句说明），页面在文档上标“资料”、在规则上标“资”，打开后列出提示 |
@@ -1079,7 +1089,7 @@ fixtures:
 | `meta` | 本机库标识（`instance`，运行在业务记录库里的唯一性用它区分同一机器上重建过的项目）；本机状态格式由 SQLite 的 `user_version` 记录 |
 | `checkouts` | 名称、槽位（均唯一）、kind main/worktree、路径、adapter 返回的变量、移除时间 |
 | `local_work` | 运行与编写工作的本机部分：检出、会话、操作者、实现者、启动、目录、范围、分支、状态 prepared/submitted/abandoned、对应的业务记录编号、本机摘要（运行的 `result.environment` 是所选环境，准备时写入）；同一检出的 distill 只能有一个 prepared，run 可以有多个、按身份分开 |
-| `launches` | 无头启动：类型（run、distill、check）、runner、范围、会话、pid、日志、状态；同一检出只能有一个 running |
+| `launches` | 无头启动：类型（run、distill、check、guide）、runner、范围、会话、pid、日志、状态。同一检出验收与沉淀合计最多一个 running，核对与写说明合计最多一个 running |
 | `environments` | 各检出的本机环境（环境“本机”的 adapter）：状态、pid、端口、ready 变量、启动时的产品快照摘要、日志 |
 | `browser_instances` | 身份浏览器（各检出共用，记下最近一次交给的检出），表结构沿用：`port` 为 ego 任务空间编号（0 表示还没有）、`profile` 为 ego 资料编号、`state`（ready/exited）、租约持有者、`crashes`（30 分钟内的不可用记录）；pid、有无界面、退出码/信号、日志与崩溃报告各列不再使用（§6） |
 | `service_events` | 运行中服务的停启与自动恢复；提交时随运行记录写进 `work.services` |
@@ -1199,7 +1209,7 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 | 产品资料 `sources`、线上分支 `online`、业务规则和场景 `scenes` | `sources` 与 `notion`、`scenarios.online_branch`、`scenarios.repo` 与 `path` | 改。分支与目录从本机仓库里挑，也可以自己填；产品资料写明读到了什么。产品资料另有“写在 Notion 里的”一块：选用个人令牌还是登录，填令牌并检查，或填连接的 ID 与密钥、在浏览器里登录；断开 |
 | 代码仓库 `repos` | `repos`、`identities`、`snapshot_exclude` | 加、移除、按现在的 origin 重新登记、改快照排除 |
 | 验收环境 `environments` | `environments` | `本机` 的启停声明只看；别的环境可加、改、删 |
-| 谁来执行 `runner` | `agents.run`、`agents.distill`、`agents.check` | 分别设置验收场景、把通过的场景写成测试、核对场景及说明。现状列出三项生效的 AI，一致时合并显示。未单独配置的沿用 `agents.default`，再缺省为 Codex。配置里有 `author`、`draft` 或 `merge` 时，按提示删掉相应项 |
+| 谁来执行 `runner` | `agents.run`、`agents.distill`、`agents.check` | 分别设置验收场景、把通过的场景写成测试、核对场景与编写和核对说明。现状列出三项生效的 AI，一致时合并显示。未单独配置的沿用 `agents.default`，再缺省为 Codex。配置里有 `author`、`draft` 或 `merge` 时，按提示删掉相应项 |
 | 多久没结果算卡住 `stall` | `scenario_timeout` | 改，按分钟填 |
 | 验收入口 `entries`、测试账号 `accounts`、造测试数据的办法 `fixtures` | `entries`、各入口的 `identities` 与凭据变量名、`fixtures` | 只看，另给一句可以复制给会话的话 |
 | 共享记录库 `shared` | `shared_database` 与产品绑定 | 测试连接、加入或新建产品、改密码、断开 |

@@ -36,6 +36,6 @@ related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scena
 
 ## 后果
 
-- 每一轮多启动一次核对会话。
+- 每一轮多启动一次核对会话；写说明和核对说明由看板自动启动，见 decisions/2026-12-28-board-prepares-the-review.md。
 - 核对的会话也会看漏，“怎么验”让使用者随时能自己对照。
 - 业务记录库升到格式 16，同一产品的各台机器一起升级。已经同意过的场景不受影响；升级时还在待审的，要补写说明才能同意。
