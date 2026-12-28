@@ -28,7 +28,7 @@ VARIABLE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*\Z')
 SHARED_FIELDS = {'host', 'port', 'dbname', 'user', 'password'}
 ADAPTER_FIELDS = {'env', 'worktree', 'cleanup', 'ports', 'port_step', 'ready_timeout', 'services', 'service_timeout'}
 SERVICE_NAME = re.compile(r'[a-z][a-z0-9_-]{0,63}\Z')
-AGENT_KINDS = ('default', 'run', 'distill', 'merge', 'author', 'draft')
+AGENT_KINDS = ('default', 'run', 'distill', 'check')
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 
 
@@ -231,7 +231,7 @@ def validate_agents(value, problem):
     for kind, item in value.items():
         field = f'agents.{kind}'
         if kind not in AGENT_KINDS:
-            problem(field, '工作类型应为 ' + '、'.join(AGENT_KINDS))
+            problem(field, '这一项已经不用，删掉它' if kind in ('merge', 'author', 'draft') else '工作类型应为 ' + '、'.join(AGENT_KINDS))
             continue
         if not isinstance(item, dict) or item.get('runner') not in ('codex', 'claude'):
             problem(field + '.runner', '应为 codex 或 claude')

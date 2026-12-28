@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/sop_rules.py", "self:src/sop_board/authoring.py"]
 source: ["使用者发现（2026-12-07）"]
 tags: ["规则引用", "sop submit", "文件名", "校验"]
 verified: {"self": {"commit": "d0f2923d3c14a5fa0db704c1f66db1e1e8d0daf0", "date": "2026-12-07"}}
-related: ["rules/rule-references-and-merge-placement.md", "lessons/2026-12-05-check-new-validation-against-connected-product.md"]
+related: ["rules/rule-references-and-placement.md", "lessons/2026-12-05-check-new-validation-against-connected-product.md"]
 ---
 # 规则引用按场景目录里实有的 SOP 与编号核对，写法对不等于指对
 

@@ -41,11 +41,13 @@ NOT_EVIDENCE = ('页面结构与操作记录不算证据：Web 入口附截图�
 SHORT_TEXT = 300
 
 
-def session_id(explicit):
+def session_id(explicit, *, required=True):
     """执行者：--session，其次启动器注入的 SOP_BOARD_SESSION，再次 Codex 或 Claude Code 自己的会话编号。"""
     value = (explicit or os.environ.get('SOP_BOARD_SESSION') or os.environ.get('CODEX_THREAD_ID')
              or os.environ.get('CLAUDE_CODE_SESSION_ID'))
     if not value or not value.strip():
+        if not required:
+            return None
         reject(422, 'session-required', 'session', '取不到执行者会话编号：请用 --session <会话编号> 指定（Claude Code 用会话的 session_id）')
     return value.strip()
 
@@ -131,12 +133,12 @@ def scope_for(context, scenes, derived, requested):
         reject(422, 'scenario-not-found', 'scope', str(error))
     drafts = [k for k in keys if items[k]['state'] == 'draft']
     if drafts:
-        reject(409, 'draft-not-runnable', 'scope', '草稿场景确认后才能执行：' + '、'.join(drafts))
+        reject(409, 'draft-not-runnable', 'scope', '待审场景获得同意后才能执行：' + '、'.join(drafts))
     return [dict(scenario=key, reason=pending_reason(items[key])) for key in keys]
 
 
 def automatic(requested, info):
-    """自动范围选不选这条场景：草稿与有处置的都不选；pending 选待验且不是上线遗留的，shipped 只选上线遗留，all 全选。"""
+    """自动范围选不选这条场景：待审场景与有处置的都不选；pending 选待验且不是上线遗留的，shipped 只选上线遗留，all 全选。"""
     if info['state'] == 'draft' or info['disposition']:
         return False
     if requested == ['all']:
@@ -1530,7 +1532,7 @@ def mark(context, scene_key, verdict, *, by=None, defect=None, note=None, enviro
         reject(404, 'scenario-not-found', 'scenario', str(error))
     scene = found['scenarios'][key]
     if scene.get('status') == 'draft':
-        reject(409, 'draft-not-runnable', 'scenario', '草稿场景确认后才能复测')
+        reject(409, 'draft-not-runnable', 'scenario', '待审场景获得同意后才能复测')
     store = context.store
     from .checkouts import branch_of
     book = derived['book']

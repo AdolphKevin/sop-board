@@ -1,4 +1,4 @@
-/* Flow Board：浅色、克制的工作台样式。状态色只用于圆点、标签与横幅左缘。 */
+/* Flow Board：工作台样式。状态色只用于圆点、标签与横幅左缘。 */
 :root {
   --bg: #f4f5f7; --panel: #ffffff; --sunken: #f8f9fb; --line: #e4e6eb; --line-soft: #eef0f3;
   --text: #16181d; --text-2: #3b404a; --muted: #6b7280; --faint: #9aa1ad;
@@ -184,12 +184,9 @@ body.wide .workbench { flex: 1; min-height: 0; height: auto; }
 /* 上线遗留：已上线、现在不是通过、上线之后没有新结果。空心点，区别于 Agent 的通过。 */
 .shipped { --c: #0f766e; --b: #e6f6f4; }
 .guard { --c: var(--guarded); --b: var(--guarded-bg); } .old { --c: var(--warn); --b: var(--warn-bg); }
-/* 草稿审阅状态：待审（空心）、有批注、已同意 */
-.draft-pending { --c: var(--draft); --b: var(--draft-bg); } .draft-annotated { --c: var(--warn); --b: var(--warn-bg); }
-.draft-approved { --c: var(--pass); --b: var(--pass-bg); }
 .dot[class*=" "] { background: var(--c, var(--notrun)); }
 .dot.hollow { background: none; }
-.dot.draft-pending { background: none; border: 1.5px solid var(--draft); }
+.dot.draft { background: none; border: 1.5px solid var(--draft); }
 .dot.shipped { background: none; border: 1.5px solid var(--c); }
 .pill[class*=" "], .tag[class*=" "] { color: var(--c, var(--muted)); background: var(--b, var(--notrun-bg)); }
 
@@ -259,8 +256,7 @@ input.search { padding-left: 30px; background: var(--panel) url("data:image/svg+
 .group-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .group-label .count { margin-left: auto; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .group-label .progress { margin-left: auto; font-weight: 500; }
-.review-open { flex: none; padding: 0 8px; height: 22px; font-size: 12px; font-weight: 500; color: var(--accent); border-color: var(--accent-line); background: var(--panel); }
-.review-open:hover { background: var(--accent-soft); }
+
 .group.file > summary { padding: 7px 6px; font-weight: 600; }
 .group.file > summary:hover { background: var(--sunken); }
 .group.file > summary.selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
@@ -356,7 +352,7 @@ pre.text-evidence { margin: 0; max-height: 280px; overflow: auto; padding: 10px;
 label.check { display: flex; align-items: flex-start; gap: 8px; }
 label.check input { width: auto; margin-top: 5px; }
 
-/* 草稿审阅：单栏详情、路径、规则原文、检查清单、同意、文件与节点面板 */
+/* 待审场景详情 */
 .detail-grid.single { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
 /* 隐藏左栏后，详情内容用满让出的宽度；显示左栏时仍沿用原来的阅读宽度。 */
 .workbench.sidebar-hidden .detail-grid { max-width: none; }
@@ -366,23 +362,12 @@ label.check input { width: auto; margin-top: 5px; }
 .rule + .rule { margin-top: 8px; }
 .rule > summary { padding: 8px 12px; cursor: pointer; font-weight: 550; }
 .rule > .markdown { border: 0; border-top: 1px solid var(--line-soft); border-radius: 0; box-shadow: none; padding: 12px 16px; }
-ol.checklist { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
-.approvals { margin: 6px 0 10px; padding: 0; list-style: none; display: grid; gap: 6px; }
-.approvals li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.approve-card { display: grid; gap: 10px; }
-.approve-card > h3 { margin-bottom: 0; }
 .hint { margin: 0; font-size: 12.5px; color: var(--warn); }
 .notice { margin: 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--text-2); }
 .view-notice { flex: none; margin: 8px 16px; }
 .skip-list { margin: 0; padding-left: 18px; color: var(--warn); font-size: 12.5px; }
 code.command { font: 12.5px var(--mono); padding: 3px 8px; border-radius: 6px; background: var(--sunken); border: 1px solid var(--line); user-select: all; }
 .progress-line { font-weight: 550; }
-.node-list { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
-.link-row { width: 100%; justify-content: flex-start; gap: 10px; padding: 6px 10px; text-align: left; }
-.link-row .tag { margin-left: auto; }
-.scenario-card { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunken); }
-.scenario-card .block { box-shadow: none; padding: 10px 14px; }
-
 /* ---- 业务 SOP ---- */
 .doc-view { max-width: 920px; padding: 22px 32px 48px; display: grid; gap: 14px; }
 .markdown { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 26px; box-shadow: var(--shadow); line-height: 1.75; overflow-wrap: anywhere; }
@@ -519,3 +504,61 @@ ul.links { margin: 0; padding-left: 18px; }
 .block.source p + p { margin-top: 6px; }
 .block.source p.more { margin: 3px 0 0 14px; }
 pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4px; padding: 10px 12px; background: var(--notrun-bg); border-radius: 6px; font-size: 12.5px; }
+
+/* 审阅 */
+.review-page { margin: auto; max-width: 1380px; gap: 12px; overflow-wrap: anywhere; }
+.review-page h1, .review-group h2, .review-copy h3, .review-stats, .review-page .signed-as { margin: 0; }
+.review-stats, .review-copy > div { color: var(--text-2); }
+#review-message:empty { display: none; }
+#review-message:not(:empty) { background: var(--accent-soft); padding: 12px; border-radius: var(--radius); }
+.review-group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.review-group header { display: flex; align-items: center; flex-wrap: wrap; padding: 16px 22px; gap: 12px; }
+.review-group h2 { font-size: 18px; margin-right: auto; }
+.review-group > h2, .review-group > .review-scene, .review-group > .review-notes { margin: 16px 22px; }
+.review-group > .hint { padding: 0 22px 14px; }
+.review-rule { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); border-top: 1px solid var(--line); }
+.review-copy, .review-examples { padding: 18px 22px; min-width: 0; }
+.review-copy { border-right: 1px solid var(--line-soft); }
+.review-copy h3 { font-size: 15px; line-height: 1.8; margin-bottom: 8px; }
+.review-copy > div, .review-notes li { white-space: pre-wrap; line-height: 1.8; }
+.review-scene + .review-scene { border-top: 1px solid var(--line-soft); }
+.review-page summary { cursor: pointer; padding: 9px 0; }
+.review-page summary:hover, .review-comment > summary { color: var(--accent); }
+.review-scene summary { display: flex; align-items: baseline; gap: 8px; }
+.review-scene summary::before { content: '›'; color: var(--muted); }
+.review-scene[open] summary::before { transform: rotate(90deg); }
+.review-scene small { margin-left: auto; flex: none; max-width: 25%; font-size: 12px; }
+.review-scene dl { background: var(--sunken); margin: 4px 0 12px; padding: 12px 16px; border-radius: var(--radius-sm); }
+.review-scene dt { color: var(--muted); font-size: 12px; }
+.review-scene dd { margin: 0 0 8px; }
+.review-notes { list-style: none; padding: 0; }
+.review-notes li { background: var(--sunken); border-left: 3px solid var(--warn); padding: 8px 12px; margin-top: 8px; }
+.handled li { border-color: var(--line); }
+.handled summary, .review-notes small { color: var(--muted); }
+.review-comment, .handled { font-size: 13px; }
+@media (max-width: 780px) {
+  .page.review-page { padding: 16px 10px; }
+  .review-rule { grid-template-columns: minmax(0, 1fr); }
+  .review-copy, .review-examples, .review-group header { padding: 12px; }
+  .review-copy { border-right: 0; background: var(--sunken); }
+}
+
+.review-notes li summary, .review-notes .resolution { padding: 2px 0; }
+.review-notes p { margin: 4px 0; }
+.review-notes .resolution { color: var(--text-2); font-size: 13px; }
+.review-gaps { color: var(--warn); }
+.review-gaps li { color: var(--text); }
+.review-scene .tag { flex: none; }
+.review-group, .review-page > * { min-width: 0; }
+@media (max-width: 540px) {
+  body:has(.review-page) .top { flex-wrap: wrap; height: auto; padding: 6px 10px 0; gap: 6px; }
+  body:has(.review-page) .tabs { display: flex; flex-wrap: wrap; order: 5; flex: 1 0 100%; margin: 0; height: auto; }
+  body:has(.review-page) .tabs a { padding: 3px 6px; font-size: 12px; }
+  body:has(.review-page) .signer-label, body:has(.review-page) .signer-button .muted { display: none; }
+  body:has(.review-page) .project { max-width: 20vw; overflow: hidden; text-overflow: ellipsis; }
+  body:has(.review-page) .top-right { max-width: 100%; flex-wrap: wrap; }
+  .review-group header { gap: 8px; }
+  .review-scene summary { font-size: 13px; gap: 5px; }
+  .review-group h2 { flex-basis: 100%; }
+  .review-scene small { max-width: 30%; font-size: 11px; }
+}

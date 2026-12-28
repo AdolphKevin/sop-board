@@ -51,7 +51,7 @@ def connect(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     db.executescript('''CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, shop TEXT NOT NULL DEFAULT 'demo',
-                          paid REAL NOT NULL, delivered_days_ago INTEGER NOT NULL);
+                          paid REAL NOT NULL, delivered_days_ago INTEGER NOT NULL, ordered_days_ago INTEGER);
                         CREATE TABLE IF NOT EXISTS refunds(id INTEGER PRIMARY KEY, order_id TEXT NOT NULL UNIQUE, amount REAL NOT NULL,
                           status TEXT NOT NULL DEFAULT '已退款');
                         CREATE TABLE IF NOT EXISTS order_items(order_id TEXT PRIMARY KEY, sku TEXT NOT NULL, qty INTEGER NOT NULL);''')
@@ -201,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/orders':
             order = parse_qs(urlsplit(self.path).query).get('id', [''])[-1]
             return self.send(200, [dict(r) for r in db.execute(
-                'SELECT o.id, o.paid, i.sku, i.qty FROM orders o LEFT JOIN order_items i ON i.order_id=o.id WHERE o.id=?', (order,))])
+                'SELECT o.id, o.paid, o.ordered_days_ago, o.delivered_days_ago, i.sku, i.qty FROM orders o LEFT JOIN order_items i ON i.order_id=o.id WHERE o.id=?', (order,))])
         match = re.fullmatch(r'/api/stock/([A-Za-z0-9_-]+)', path)
         if match:
             try:
@@ -227,8 +227,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(302, '', headers=[('Location', '/login'),
                                                ('Set-Cookie', 'shop_session=; HttpOnly; Path=/; Max-Age=0')])
         if path == '/api/orders':
-            db.execute('INSERT OR REPLACE INTO orders(id, paid, delivered_days_ago) VALUES (?,?,?)',
-                       (data['id'], float(data['paid']), int(data['delivered_days_ago'])))
+            db.execute('INSERT OR REPLACE INTO orders(id, paid, delivered_days_ago, ordered_days_ago) VALUES (?,?,?,?)',
+                       (data['id'], float(data['paid']), int(data['delivered_days_ago']), data.get('ordered_days_ago')))
             db.commit()
             return self.send(201, {'id': data['id']})
         if path == '/api/refunds':

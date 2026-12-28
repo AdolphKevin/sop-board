@@ -17,7 +17,7 @@
 历史与状态分开选取：当前指纹上与状态同一组记录；旧内容上列出全部记录（含别的机器与检出的受阻、跳过，筛选时只列符合条件的），
 每条带着当时运行的分支、环境与产出机器。
 未执行记录（运行记录里的未执行清单）不参与推导，只显示在场景详情里。
-草稿场景另有审阅状态（draft_review）：annotated 有批注 / approved 已同意 / pending 待审；同意按 产品 + 场景 + 指纹 记录。
+
 上线登记（releases.py）不改变状态，只把场景分成两类：
 - 已上线：当前内容（编号 + 指纹）出现在某次上线记录里，归到带它上线的那一次（与上一次上线相比新增或改过时登记的那次）。
   其中现在不是通过、上线之后也没有新结果的是“上线遗留”，
@@ -32,10 +32,10 @@ import re
 
 from . import dispositions, releases
 
-LABELS = {'not-run': '未执行', 'pass': '通过', 'fail': '失败', 'blocked': '受阻', 'changed': '需求变更', 'skip': '跳过', 'draft': '草稿'}
+LABELS = {'not-run': '未执行', 'pass': '通过', 'fail': '失败', 'blocked': '受阻', 'changed': '需求变更', 'skip': '跳过', 'draft': '待审'}
 ORDER = ('fail', 'blocked', 'changed', 'not-run', 'pass', 'skip', 'draft')
 MANUAL = {'pass': '通过', 'fail': '不通过', 'blocked': '阻塞', 'changed': '需求变更'}
-DRAFT_REVIEW = {'pending': '待审', 'annotated': '有批注', 'approved': '已同意'}
+
 INDEPENDENCE = {'independent': '独立验收', 'self-check': '实现者自检', 'undeclared': '独立性未声明'}
 ELSEWHERE = {'blocked': '受阻', 'skip': '跳过', 'not-executed': '未执行'}
 NO_BRANCH = '（无分支）'
@@ -249,7 +249,7 @@ class Book:
 def derive(scene, records):
     """单个场景的状态。records 为当前指纹上参与推导的记录（新到旧）；带出状态所取记录的分支、环境与时间。"""
     if scene.get('status') == 'draft':
-        return dict(state='draft', reason='草稿，确认后才进入执行', branch=None, environment=None, at=None)
+        return dict(state='draft', reason='待审，同意后才进入执行', branch=None, environment=None, at=None)
     if not records:
         return dict(state='not-run', reason='当前内容还没有结果', branch=None, environment=None, at=None)
     latest = records[0]
@@ -263,30 +263,6 @@ def derive(scene, records):
         reason = latest.get('finding') or ''
     return dict(state=latest['status'], reason=reason, result=latest['id'], branch=latest['branch'],
                 environment=latest.get('environment'), at=latest['executed_at'])
-
-
-def draft_reviews(db, product, scenes):
-    """草稿场景的审阅状态：场景键 → {state, label, approvers, approvals}。
-
-    approvals 是当前指纹上未撤销的同意（按登记先后），approvers 是其中的同意人（去重）。db 是业务记录库。
-    """
-    drafts = {key: scene for key, scene in scenes.items() if scene.get('status') == 'draft'}
-    if not drafts:
-        return {}
-    # 场景的批注跟着场景编号走（target 为编号）；整份文件的批注（target 为 file）不算在单条场景上。
-    annotated = {row['target'] for row in db.execute(
-        "SELECT target FROM annotations WHERE product=? AND status='open' AND target<>'file'", (product,))}
-    active = {}
-    for row in db.execute('SELECT id, scenario, fingerprint, approved_by, approved_at FROM draft_approvals '
-                          'WHERE product=? AND revoked_at IS NULL ORDER BY id', (product,)):
-        active.setdefault((row['scenario'], row['fingerprint']), []).append(dict(row))
-    result = {}
-    for key, scene in drafts.items():
-        approvals = active.get((scene['id'], scene['fingerprint']), [])
-        state = 'annotated' if scene['id'] in annotated else 'approved' if approvals else 'pending'
-        result[key] = dict(state=state, label=DRAFT_REVIEW[state], approvals=approvals,
-                           approvers=list(dict.fromkeys(a['approved_by'] for a in approvals)))
-    return result
 
 
 def shipping(book, scene, info, results):
@@ -323,7 +299,7 @@ def scope_of(book, value):
 
 
 def narrow(book, scenes, scope):
-    """按范围取场景：本迭代是当前内容没上线过的（新增与口径变更，含草稿）；某次上线是当前内容由那次上线带上线的。"""
+    """按范围取场景：本迭代是当前内容没上线过的（新增与口径变更，含待审）；某次上线是当前内容由那次上线带上线的。"""
     if scope['kind'] == 'all':
         return scenes
     if scope['kind'] == 'current':
@@ -345,14 +321,12 @@ def iteration(book, scenes):
     return counts
 
 
-def board(book, scenes, *, guards=None, guard_index=None, reviews=None):
+def board(book, scenes, *, guards=None, guard_index=None):
     """全部场景的状态与计数。guards：场景键 → 守护索引条目（guards.entries_for）；guard_index：索引问题或 None。"""
-    reviews = reviews or {}
     guards = guards or {}
     items, counts = {}, {state: 0 for state in ORDER}
     counts['disposed'] = dict.fromkeys(dispositions.LABELS, 0)
     counts['shipped'] = 0
-    draft_counts = {state: 0 for state in DRAFT_REVIEW}
     distill = review = reserved = 0
     gaps = {}
     for scene_key, scene in scenes.items():
@@ -372,9 +346,6 @@ def board(book, scenes, *, guards=None, guard_index=None, reviews=None):
         if (info['state'] == 'blocked' and results and results[0].get('cause') == 'precondition' and results[0].get('gap')
                 and not disposition and not info['leftover']):
             gaps.setdefault(results[0]['gap'].strip(), []).append(scene_key)
-        if scene_key in reviews:
-            info['draft_review'] = reviews[scene_key]
-            draft_counts[reviews[scene_key]['state']] += 1
         if disposition:
             counts['disposed'][disposition['kind']] += 1
         elif info['leftover']:
@@ -390,7 +361,7 @@ def board(book, scenes, *, guards=None, guard_index=None, reviews=None):
             for item in book.hold_items(key, scene['fingerprint'])]
     held.sort(key=lambda item: (not item['suspect_defect'], item['key'], item['attention']))
     return dict(items=items, counts=counts, distill=distill, review=review, reserved=reserved, total=len(scenes),
-                draft_review=draft_counts, held=held, book=book, filters=dict(book.filters), branches=book.branches,
+                held=held, book=book, filters=dict(book.filters), branches=book.branches,
                 environments=book.environments, releases=book.releases.listing(),
                 guard_index=guard_index,
                 gaps=[dict(gap=gap, scenarios=sorted(keys)) for gap, keys in sorted(gaps.items(), key=lambda item: (-len(item[1]), item[0]))])

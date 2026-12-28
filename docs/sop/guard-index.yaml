@@ -12,7 +12,6 @@ metadata:
   requirement: "Flow Board 只记守护索引，回答“这个场景沉淀成了哪些测试”：独立通过的场景显示待沉淀；会话写测试并 distill submit，索引记下场景、指纹与测试位置，留作未提交改动；工作台显示已沉淀与测试位置，内容改过后标“测试对应旧内容”；测试由项目自己的 CI 运行，看板不运行测试，代码改动不改变场景状态"
   version: 2
   owner: "blur.yin"
-  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-fix-and-guard-reduced-to-facts.md"
       version: "2026-12-01"

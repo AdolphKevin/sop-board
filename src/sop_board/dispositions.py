@@ -51,7 +51,7 @@ def change(context, keys, *, clear=False, kind=None, reason=None):
         return dict(ok=True, branch=branch, cleared=cleared, unchanged=unchanged)
     drafts = [k for k in selected if scenes[k]['status'] == 'draft']
     if drafts:
-        reject(409, 'draft-not-runnable', 'keys', '草稿确认后才能设置处置：' + '、'.join(drafts))
+        reject(409, 'draft-not-runnable', 'keys', '待审场景获得同意后才能设置处置：' + '、'.join(drafts))
     by, at = config.require_operator(), now()
     with store.records_tx() as db:
         for key in selected:

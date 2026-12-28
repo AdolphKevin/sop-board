@@ -83,7 +83,7 @@ class RecoveredProcess:
             if not self.exited:
                 os.kill(self.pid, sig)
 
-KINDS = ('run', 'distill')
+KINDS = ('run', 'distill', 'check')
 NOTE_FILE = 'note.md'
 NOTE_LIMIT = 4000
 LAST_LINE_LIMIT = 300   # 写进待人处理的日志末尾一行的最大字数
@@ -291,6 +291,15 @@ def work_directory(project, checkout):
 
 def prompt_for(project, checkout, kind, scope, implementer, implemented_by=None, *, preflight=None, with_identities=None,
                environment=None):
+    if kind == 'check':
+        # 登录 shell 可能优先找到另一套安装。准备与登记都用启动看板的 Python。
+        cli = [sys.executable, '-m', 'sop_board.cli', 'draft']
+        target = ['--data', str(project.data.parent), '--project', project.name, '--checkout', checkout.name]
+        command = shlex.join([*cli, 'check', '--here', *target, *('--sop=' + name for name in scope)])
+        submit = shlex.join([*cli, 'findings', *target])
+        return (f'运行下面的命令，读取输出指定的 prompt.md，只依据指定材料独立核对。\n\n{command}\n\n'
+                f'登记时使用同一套程序，运行下列命令并加上 --work 和准备返回的编号。\n\n{submit}\n\n'
+                '无法登记时报告命令的问题并结束。')
     # 每个参数按 shell 规则引用：环境名或场景键里有 shell 字符时命令照原文传给 sop-board。
     if kind == 'run':
         argv = ['sop-board', 'run', 'prepare', '--env', environment, '--wait', '540', '--scope', *scope]
@@ -338,7 +347,7 @@ class Launcher:
     def start(self, checkout, kind, scope, *, requested_by, implementer=None, implemented_by=None,
               runner=None, model=None, effort=None, note=None, with_identities=None, environment=None):
         if kind not in KINDS:
-            raise ValueError('启动类型应为 run 或 distill')
+            raise ValueError('启动类型应为 run、check 或 distill')
         self.project.reload()
         # 先选环境：多个环境没给、或名称未声明时不建启动记录、不启动会话。沉淀不选环境。
         target = self.project.choose_environment(environment) if kind == 'run' else None
@@ -347,9 +356,9 @@ class Launcher:
             if kind != 'run' or not isinstance(note, str) or not note.strip() or len(note) > NOTE_LIMIT:
                 raise APIError(422, 'invalid-arguments', [dict(field='note', problem=f'本轮说明只用于 run launch，须为不超过 {NOTE_LIMIT} 字的非空文字')])
             note = note.strip()
-        if not scope:
+        if not scope and kind != 'check':
             raise ValueError('须给出场景')
-        problem = runner_problem(runner, model, effort, kind='launch' if kind == 'run' else kind)
+        problem = runner_problem(runner, model, effort, kind='launch' if kind in ('run', 'check') else kind)
         if problem:
             raise APIError(422, 'invalid-arguments', [problem])
         self.project.require()
@@ -379,6 +388,10 @@ class Launcher:
             reports = probes.batch(self.gate.app.envs, checkout, [item['entry'] for item in candidates], ready_only=True,
                                    environment=target['name'], binding=None if target['local'] else target)
             preflight = dict(probes=reports, probe_skipped=probes.excluded(candidates, reports))
+        elif kind == 'check':
+            from . import drafts, review
+            refs = drafts.check_scope(review.read(context, strict=True), scope)
+            scope = list(dict.fromkeys(ref.split('#')[0] for ref in refs))
         else:
             from .guards import validate_distill_scope
             validate_distill_scope(context, scope)
@@ -1028,7 +1041,10 @@ def public(row, runs, *, local, attempts=None, store=None):
         item['attempts'] = [{key: attempt[key] for key in fields if key in attempt} for attempt in attempts]
         if finishing(attempts) and not attempts[-1]['cleanup'].get('problem'):
             item['finishing'] = True
-    if row['status'] == 'exited' and not runs:
+    if row['status'] == 'exited' and row['kind'] == 'check' and not any(
+            run['kind'] == 'draft' and run['status'] == 'submitted' for run in runs):
+        item.update(status='no-work', problem=f"启动 #{row['id']} 没有登记核对结果")
+    elif row['status'] == 'exited' and not runs:
         item.update(status='no-work', problem=f"启动 #{row['id']} 未产生运行（或沉淀）")
     elif row['status'] == 'failed':
         item['problem'] = f"启动 #{row['id']} 失败" + ('' if runs else '，未产生运行（或沉淀）')
@@ -1050,7 +1066,8 @@ def public(row, runs, *, local, attempts=None, store=None):
             item['unsubmitted'] = unsubmitted
             details = []
             for run in unsubmitted:
-                text = f"{'运行' if run['kind'] == 'run' else '沉淀'} #{run['id']} "
+                label = {'run': '运行', 'draft': '核对', 'distill': '沉淀'}[run['kind']]
+                text = f"{label} #{run['id']} "
                 if run.get('abandoned_by') == 'sop-board':
                     text += '未提交，已由看板放弃（abandoned）'
                     text += (f"，待人处理 #{run['attention']}" if run.get('attention') else

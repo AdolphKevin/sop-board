@@ -41,8 +41,8 @@ GROUPS = {
              'rule': '查线上口径：线上分支上的业务规则、变更经过、谁正在改、验证它的场景',
              'doubt': '口径存疑：提出、查看、转达人的决定、写回后关闭'},
     '沉淀': {'distill': '把独立通过的场景沉淀为测试，登记进守护索引'},
-    '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'merge': '合并用例到场景文件', 'ask': '向测试同学提问',
-             'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '查看草稿、处理批注、同意与确认'},
+    '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'ask': '向测试同学提问',
+             'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '编写、核对与审阅场景'},
     '其他': {'fixtures': '前置数据配方与测试数据现状', 'identity': '身份使用计数',
              'attention': '待人处理', 'note': '产品备注', 'change': '运行中的临时改动', 'report': '导出报告与证据'},
 }
@@ -77,7 +77,7 @@ def common(parser):
     parser.add_argument('--data', help='项目数据目录所在的根目录（缺省 ~/.sop-board）')
     parser.add_argument('--checkout', '-c', help='检出名称（缺省按当前目录识别，main 为登记路径）')
     if not any(action.dest == 'json' for action in parser._actions):
-        parser.add_argument('--json', action='store_true', help='输出 JSON（除 status 与 source diff 外的命令总是输出 JSON）')
+        parser.add_argument('--json', action='store_true', help='输出 JSON（status、source diff、draft show 和 draft approve 用此选项查看结构化数据）')
     return parser
 
 
@@ -100,7 +100,7 @@ def scene_board(context, active=None, scope=None):
 
     scope 是查看范围（current、all、release:<上线编号>，见 status.scope_of）：给了本迭代或某次上线时，返回的场景与状态只含范围内的；
     不给时是全部，执行、标注与处置这些按场景编号操作的命令都不给。"""
-    from . import guards, inflight, online, sop_rules
+    from . import guards, inflight, online, sop_rules, review
     project, checkout = context.project, context.checkout
     directory = checkout.scenarios_dir(project, readable=True)
     found = scenarios.scan(directory, set(project.entries)) if directory else dict(files={}, scenarios={})
@@ -110,10 +110,6 @@ def scene_board(context, active=None, scope=None):
                             found['scenarios'] if directory and not scenarios.invalid_files(found) else None)
     view = status.viewer(context)
     index, problem = guards.read(context) if directory else ({}, None)
-    with context.store.records() as db:
-        book = status.Book(db, view, active)
-        reviews = status.draft_reviews(db, context.store.product, found['scenarios'])
-        registered, others = inflight.load(db, view)
     # 进行中的改动以线上分支为比较的底；没有声明线上分支时不登记，声明了但这次读不到时不动已登记的。
     can_compare = directory is not None and project.configured
     if can_compare:
@@ -122,22 +118,30 @@ def scene_board(context, active=None, scope=None):
         base, reason = None, None
         note = '项目配置不合格，保留已登记的分支改动' if directory and project.online_branch else None
     unreadable = base is None and bool(directory and project.online_branch)
+    rules = sop_rules.scan(directory)
+    with context.store.records() as db:
+        book = status.Book(db, view, active)
+        review.apply_approvals(db, context.store.product, found['scenarios'], base)
+        checks = review.checks(db, context.store.product, rules, base)
+        registered, others = inflight.load(db, view)
     others = inflight.live(others, base)
     # 本检出进行中的改动随内容同步到业务记录库，别处据此知道谁在改哪条规则与场景；有不合格的文件时先不动已登记的。
-    rules = sop_rules.scan(directory)
     mine = registered if unreadable else inflight.current(rules, found['scenarios'], base, view.branch)
     if can_compare and not unreadable and not scenarios.invalid_files(found) and inflight.stale(mine, registered, view.branch):
         inflight.sync(context.store, view, mine, registered, by=config.operator())
     changes = inflight.View(mine, others, found['scenarios'], rules, book.names, base=base, note=note, reason=reason)
     selected = status.scope_of(book, scope)
     overview = status.iteration(book, found['scenarios'])
+    pending_count = sum(scene['status'] == 'draft' for scene in found['scenarios'].values())
     if selected['kind'] != 'all':
         found = dict(found, scenarios=status.narrow(book, found['scenarios'], selected))
     derived = status.board(book, found['scenarios'], guards=guards.entries_for(index, found['scenarios']),
-                           guard_index=problem, reviews=reviews)
+                           guard_index=problem)
+    derived['to_check'] = [ref for ref, state in checks.items() if state == 'unchecked']
+    derived['online_warning'] = reason
     for key, info in derived['items'].items():
         info['inflight_elsewhere'] = changes.flags('scenario', key)
-    derived.update(scope=selected, iteration=overview, inflight=changes)
+    derived.update(scope=selected, iteration=overview, inflight=changes, pending_count=pending_count)
     return found, derived
 
 
@@ -175,7 +179,7 @@ def cmd_init(args):
             return fail('invalid-arguments', [dict(field='repos', problem=(
                 '登记新项目时不能同时绑定产品：先登记，在 config.yaml 写好 shared_database，再运行 sop-board init <项目> --join|--new'))], 2)
         data, identities = config.initialize(args.name, args.repos, args.data)
-        Store(config.Project(data))
+        Store(config.Project(data), new_product=True)
         emit(dict(ok=True, project=args.name, data=str(data), repositories=identities,
                   next=f'在 {data}/config.yaml 写好 scenarios、entries 与 environments（看板拉起的本机环境写 environments.本机.adapter，已经部署好的环境写入口地址），启动 sop-board serve 后运行 sop-board check；'
                        '多人共享验收记录时再写 shared_database 并运行 sop-board init <项目> 选择产品'))
@@ -283,7 +287,7 @@ def cmd_status(args):
                       filters=derived['filters'], counts=derived['counts'], distill=derived['distill'], review=derived['review'],
                       reserved=derived['reserved'], gaps=derived['gaps'], total=derived['total'],
                       disposed=dispositions.listed(derived['items']), held=derived['held'],
-                      draft_review=derived['draft_review'],
+                      to_check=derived['to_check'], unchecked=len(derived['to_check']),
                       queues={state: sorted(k for k, v in derived['items'].items()
                                             if v['state'] == state and not v['disposition'] and k not in leftover)
                               for state in ('fail', 'blocked', 'not-run')},
@@ -377,8 +381,8 @@ def cmd_status(args):
     for item in result['held']:
         suspect = '，疑似缺陷' if item['suspect_defect'] else ''
         print(f"  {item['key']} 卡住（{item['cause']}{suspect}，待人处理 #{item['attention']}）：{item['finding']}")
-    if counts['draft']:
-        print('草稿审阅：' + '；'.join(f"{status.DRAFT_REVIEW[s]} {n}" for s, n in result['draft_review'].items()))
+    if result['unchecked']:
+        print(f"待核对规则 {result['unchecked']} 条 " + '、'.join(result['to_check']))
     stale = [key for key, item in result['distilled'].items() if item['stale']]
     if stale:
         print('已沉淀、测试对应旧内容：' + '、'.join(stale))
@@ -1055,16 +1059,6 @@ def cmd_inbox(args):
     return 0
 
 
-def cmd_merge(args):
-    from . import authoring
-    context = load(args)
-    if args.action == 'prepare':
-        emit(authoring.merge_prepare(context, args.inbox or []))
-    else:
-        emit(authoring.merge_submit(context, args.work))
-    return 0
-
-
 def cmd_ask(args):
     from . import authoring
     context = load(args, require=False)
@@ -1111,24 +1105,74 @@ def cmd_source(args):
 
 
 def cmd_draft(args):
-    from . import authoring
-    if args.scenarios and args.action != 'approve':
-        return fail('invalid-arguments', [dict(field='scenarios', problem='只有 draft approve 接受场景编号')], 2)
+    from . import daemon, drafts, review
     context = load(args)
-    if args.action == 'annotations':
-        emit(dict(ok=True, annotations=authoring.annotations(context.store, file=args.target, include_resolved=args.all),
-                  drafts=authoring.review_files(context, args.target)))
-    elif args.action == 'resolve':
-        emit(authoring.resolve_annotation(context.store, int(args.target), reject_it=args.reject, note=args.note))
-    else:
-        if not args.target:
-            return fail('file-required', [dict(field='file', problem='请给出草稿文件名')], 2)
-        if args.action == 'approve':
-            result = authoring.approve(context, args.target, args.scenarios or None, by=config.require_operator())
-            result.pop('node')
-            emit(result)
+    sops = getattr(args, 'sop', [])
+    if args.action == 'prepare':
+        result = drafts.prepare(context, sops, args.inbox)
+    elif args.action == 'submit':
+        result = drafts.submit(context, args.work)
+    elif args.action == 'check':
+        if args.here:
+            if args.runner or args.model or args.effort:
+                return fail('invalid-arguments', [dict(field='here', problem='当前会话核对不指定启动参数')], 2)
+            result = drafts.check_here(context, sops)
         else:
-            emit(authoring.draft_confirm(context, args.target))
+            drafts.check_scope(review.read(context, strict=True), sops)
+            result = daemon.call(context.project, 'POST', '/local/launch', dict(
+                kind='check', checkout=context.checkout.name, scope=sops, requested_by=config.require_operator(),
+                runner=args.runner, model=args.model, effort=args.effort))
+    elif args.action == 'findings':
+        result = drafts.findings(context, args.work)
+    elif args.action == 'annotations':
+        result = dict(ok=True, annotations=review.annotations(review.read(context), sops, args.all))
+    elif args.action == 'resolve':
+        if args.file and (args.number or args.reject or args.note):
+            return fail('invalid-arguments', [dict(field='file', problem='批量处理只给 --file')], 2)
+        items = drafts.read_json(args.file, 'annotation-invalid') if args.file else [
+            dict(id=args.number, adopted=not args.reject, note=args.note)]
+        result = drafts.resolve(context.store, items)
+    elif args.action == 'show':
+        result = review.show(context, sops, details=False)
+        if not args.json:
+            print(f"待审 {len(result['pending'])} 条，待核对 {len(result['to_check'])} 条规则")
+            for section in result['sops']:
+                print(f"\n{section['sop']} · 待审 {len(section['pending'])} 条")
+                for rule in section['rules']:
+                    label = {'online': '线上一致', 'open': '有批注没处理', 'checked': '已核对', 'unchecked': '待核对'}
+                    print(f"  {rule['title']} · {label[rule['check']]}")
+                    for row in rule['scenarios']:
+                        badge = '新' if row['status'] == 'draft' else '改过' if row['changed'] else '已同意'
+                        print(f"    {badge}  {row['title']}  {row['id']}")
+                    for note in rule['annotations']:
+                        label = {'adopted': '已采纳', 'rejected': '没采纳', 'open': '待处理'}[note['status']]
+                        print(f"    #{note['id']} {label} {note['text']}" + (f" · {note['note']}" if note['note'] else ''))
+                    for text in rule['unspecified']:
+                        print('    SOP 没写明，等你定：' + text)
+                    if rule['unavailable']:
+                        print(f"    {len(rule['unavailable'])} 句在入口上验证不了")
+            for scene in result['missing']:
+                print(f"  {scene['id']}  {scene['title']}")
+            if result['summary']:
+                print('暂不能同意：' + result['summary'])
+            for message in [*result['invalid_files'], result['online_warning'], result['url']]:
+                if message:
+                    print(message)
+            return 0
+    else:
+        try:
+            result = review.approve(context, args.scenarios, sops, by=config.require_operator())
+        except APIError as error:
+            if args.json or error.code not in ('draft-not-ready', 'placement-invalid'):
+                raise
+            print(error.code, error.details.get('summary') or error.problems[0]['problem'])
+            return 1
+        if not args.json:
+            print(f"{result['approved_by']} 已同意 {len(result['approved'])} 条：" + '、'.join(result['approved']))
+            if result['summary']:
+                print('暂不能同意：' + result['summary'])
+            return 0
+    emit(result)
     return 0
 
 
@@ -1379,7 +1423,7 @@ def parser():
     p.add_argument('--project', '-p')
     p.add_argument('--data', help='项目数据目录所在的根目录（缺省 ~/.sop-board）')
     p.add_argument('--port', type=int, default=8787)
-    p.add_argument('--lan', action='store_true', help='同时在内网地址上开放（内网只能查看、复测标注、答复、批注与同意草稿、上传、查线上口径、提出与署名决定口径存疑，并开放 MCP 入口）')
+    p.add_argument('--lan', action='store_true', help='同时在内网地址上开放（内网只能查看、复测标注、答复、批注与同意场景、上传、查线上口径、提出与署名决定口径存疑，并开放 MCP 入口）')
     p.add_argument('--after-pid', type=int, help=argparse.SUPPRESS)  # restart 由旧守护进程启动新进程时使用
     p.set_defaults(handler=cmd_serve)
 
@@ -1492,12 +1536,6 @@ def parser():
     p.add_argument('--as', dest='as_name', metavar='姓名', help='别人上传时写他的姓名')
     p.set_defaults(handler=cmd_inbox)
 
-    p = common(sub.add_parser('merge'))
-    p.add_argument('action', choices=('prepare', 'submit'))
-    p.add_argument('--inbox', type=int, action='append', help='prepare：收件箱编号（可重复；缺省为全部待合并用例）')
-    p.add_argument('--work', type=int)
-    p.set_defaults(handler=cmd_merge)
-
     p = common(sub.add_parser('ask'))
     p.add_argument('--about', required=True, help='inbox:<编号>、场景编号或场景文件名')
     p.add_argument('--text', required=True)
@@ -1566,14 +1604,28 @@ def parser():
     p.add_argument('--note', help='写到了哪里')
     p.add_argument('--as', dest='as_name', metavar='姓名')
 
-    p = common(sub.add_parser('draft'))
-    p.add_argument('action', choices=('annotations', 'resolve', 'approve', 'confirm'))
-    p.add_argument('target', nargs='?', help='annotations：场景文件名（可省）；resolve：批注编号；approve / confirm：草稿文件名')
-    p.add_argument('scenarios', nargs='*', metavar='场景编号', help='approve：以操作者署名同意指定场景，缺省为文件内待审场景')
-    p.add_argument('--all', action='store_true', help='annotations：包含已处理的批注')
-    p.add_argument('--reject', action='store_true', help='resolve：不采纳')
-    p.add_argument('--note')
-    p.set_defaults(handler=cmd_draft)
+    draft = actions('draft', cmd_draft)
+    for name, label in [('prepare', '准备编写材料'), ('check', '独立核对规则与场景'), ('annotations', '列出批注'),
+                        ('show', '查看审阅页'), ('approve', '以操作者署名同意待审场景')]:
+        p = action(draft, name, label)
+        p.add_argument('--sop', action='append', default=[], help='SOP 文件名，可重复')
+        if name == 'prepare':
+            p.add_argument('--inbox', type=int, action='append', default=[], help='待合并用例的收件箱编号，可重复')
+        elif name == 'check':
+            p.add_argument('--here', action='store_true', default=False, help='在当前会话生成核对材料')
+            for option in ('runner', 'model', 'effort'):
+                p.add_argument('--' + option, default=None)
+        elif name == 'annotations':
+            p.add_argument('--all', action='store_true', default=False, help='包含已处理的批注')
+        elif name == 'approve':
+            p.add_argument('scenarios', nargs='*', default=[], metavar='场景编号')
+    for name, label in [('submit', '提交场景'), ('findings', '登记核对结果')]:
+        action(draft, name, label).add_argument('--work', type=int, default=None)
+    p = action(draft, 'resolve', '处理批注')
+    p.add_argument('number', nargs='?', type=int, default=None)
+    p.add_argument('--file', default=None, help='批量处理结果 JSON 文件')
+    p.add_argument('--reject', action='store_true', default=False, help='不采纳')
+    p.add_argument('--note', default=None)
 
     p = common(sub.add_parser('fixtures'))
     p.add_argument('action', choices=('run', 'exec', 'state'),

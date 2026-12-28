@@ -54,12 +54,11 @@ def show(context, key, found, derived):
     scene, info = found['scenarios'][key], derived['items'][key]
     item = summary(book, key, scene, info)
     item.update(reason=info['reason'],
-                badges=dict(distill=info['distill'], review=info['review'], reservation=info['reservation'],
-                            draft_review=info.get('draft_review', {}).get('state')),
+                badges=dict(distill=info['distill'], review=info['review'], reservation=info['reservation']),
                 guard=info['guard'],
                 other_dispositions=book.other_dispositions(key),
                 held=[item for item in derived['held'] if item['key'] == key])
-    return dict(ok=True, checkout=context.checkout.name, branch=book.viewer.branch, filters=derived['filters'], scenario=item,
+    return dict(ok=True, online_warning=derived.get('online_warning'), checkout=context.checkout.name, branch=book.viewer.branch, filters=derived['filters'], scenario=item,
                 history=history(book, scene))
 
 
@@ -82,5 +81,5 @@ def listing(context, found, derived, *, state=None, file=None, since=None, ref=N
         if since is not None and not any(status.instant(row['executed_at']) >= since for row in book.history(scene)):
             continue
         items.append(summary(book, key, scene, info))
-    return dict(ok=True, checkout=context.checkout.name, branch=book.viewer.branch, filters=derived['filters'],
+    return dict(ok=True, online_warning=derived.get('online_warning'), checkout=context.checkout.name, branch=book.viewer.branch, filters=derived['filters'],
                 scope=derived['scope'], scenarios=items)

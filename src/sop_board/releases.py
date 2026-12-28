@@ -111,7 +111,7 @@ def _text(value, field, limit, *, required):
 def _at_ref(context, ref):
     """场景仓库里 ref 那个提交上的场景与 SOP 规则：(found, derived, rules, commit)。
     用 git archive 取出那个提交的场景目录来读，校验与状态推导和读检出时一样；不切分支、不动工作区。"""
-    from . import scenarios, status
+    from . import online, review, scenarios, status
     project, checkout = context.project, context.checkout
     root = checkout.paths.get(project.scenario_repo)
     if root is None:
@@ -130,11 +130,13 @@ def _at_ref(context, ref):
     with tempfile.TemporaryDirectory(prefix='sop-board-release-') as temporary:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(temporary, filter='data')
-        found = scenarios.scan(Path(temporary) / directory, set(project.entries))
+        found = scenarios.scan(Path(temporary) / directory, set(project.entries), historical=True)
         rules = sop_rules.scan(Path(temporary) / directory)
+    base, _, reason = online.baseline(project, root)
     with context.store.records() as db:
+        review.apply_approvals(db, context.store.product, found['scenarios'], base)
         book = status.Book(db, status.viewer(context))
-    return found, status.board(book, found['scenarios']), rules, commit
+    return found, dict(status.board(book, found['scenarios']), online_warning=reason), rules, commit
 
 
 def add(context, name, *, note=None, human_accepted=False, branch=None, ref=None):
@@ -196,7 +198,7 @@ def add(context, name, *, note=None, human_accepted=False, branch=None, ref=None
                 source=dict(ref=ref, commit=commit) if ref else None, total=len(scenes), shipped=len(changes),
                 new=sum(kind == 'new' for kind in changes.values()), changed=sum(kind == 'changed' for kind in changes.values()),
                 states=counts, without_pass=sum(count for state, count in counts.items() if state != 'pass'), rules=rule_counts,
-                drafts=sorted(key for key, scene in found['scenarios'].items() if scene['status'] == 'draft'))
+                online_warning=derived.get("online_warning"), drafts=sorted(key for key, scene in found['scenarios'].items() if scene['status'] == 'draft'))
 
 
 def left_behind(db, release):

@@ -24,4 +24,3 @@ related: ["decisions/2026-11-10-v10-rewrite.md"]
 
 ## 后果
 - 换浏览器或清掉本地存储后，展开状态、隐藏与宽度回到缺省。
-- 草稿文件与节点行右侧的「审阅」按钮不参与展开收起，见 decisions/2026-11-12-draft-review-in-workbench.md。

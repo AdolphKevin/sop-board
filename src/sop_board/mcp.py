@@ -277,7 +277,7 @@ TOOLS = (
                      '想知道一条口径或一块功能有没有被验证过时用它。',
          properties=dict(query=text_property('在场景编号、标题、功能区与预期里找的词，多个词都要出现'),
                          rule=text_property('只列引用这条规则的场景（规则引用）'),
-                         state=text_property('只列这个状态的场景', enum=['pass', 'fail', 'blocked', 'changed', 'not-run', 'skip', 'draft', 'shipped']),
+                         state=text_property('只列这个状态的场景', enum=['pass', 'fail', 'blocked', 'changed', 'not-run', 'skip', 'shipped']),
                          limit=dict(type='integer', description='最多列出几条，缺省 20，最多 50', minimum=1, maximum=50)),
          required=[]),
     dict(name='get_scenario', title='取一条线上的场景', handler=get_scenario, read_only=True,

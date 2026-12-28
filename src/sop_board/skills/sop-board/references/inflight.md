@@ -4,7 +4,7 @@
 
 ## 动笔前
 
-写 SOP、生成草稿、合并用例之前运行 `sop-board inflight list [--branch <分支>] [--kind rule|scenario]`（`sop prepare` 与 `merge prepare` 把同样的内容连原文放进材料的 inflight.json）：
+写 SOP、写场景之前运行 `sop-board inflight list [--branch <分支>] [--kind rule|scenario]`（`sop prepare` 与 `draft prepare` 把同样的内容连原文放进材料的 inflight.json）：
 
 - `changes`：别处的每一处改动。`kind`（rule、scenario）、`target`（规则引用 `<SOP 文件>.md#R<n>` 或场景编号）、`change`（新增、改动）、机器、检出、分支与改的人。`here` 为 false 的是本检出还没有的编号：新规则与新场景的编号避开它们。
 - `both`：两边都改了的规则与场景。

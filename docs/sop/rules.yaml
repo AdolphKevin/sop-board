@@ -1,12 +1,13 @@
-# 新版现行场景：业务规则跟着对话更新（编写 SOP、草稿审阅、合并用例、场景历史、线上口径、口径存疑、别的分支在改、资料出处）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；版本 6 按 decisions/2026-12-24-notion-documents-as-sources.md 给 RUL-08 增加 P05、改 P03 与 N01（Notion 需求文档），使用者 2026-12-24 确认；实现与返工会话只读本文件。
+# 新版现行场景：业务规则跟着对话更新（编写 SOP、写场景与核对和同意、合并用例、场景历史、线上口径、口径存疑、别的分支在改、资料出处）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；版本 6 按 decisions/2026-12-24-notion-documents-as-sources.md 给 RUL-08 增加 P05、改 P03 与 N01（Notion 需求文档），使用者 2026-12-24 确认；版本 7 按 decisions/2026-12-28-one-path-for-writing-scenarios.md 重写 RUL-02、RUL-03（写场景只留一条路，由另一个会话核对，使用者看一页后同意），待使用者确认；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - “演示 PRD”指 examples/demo-shop/materials/prd-partial-refund.md（部分退款需求）；“refund.md”指 app 场景目录下已登记的退款 SOP（R1 申请期限、R2 退款金额与次数）。
 #     “部分退款 SOP”指由演示 PRD 写成并登记的 SOP。
 #   - “退款口径答复”指使用者对 refund.md R2 口径变化的答复：不填金额时按实付金额全额退款，退款记录的类型为“全额”；
 #     填写金额时按所填金额退款，不能超过实付金额，类型为“部分”；每单只能成功退款一次；商家订单页的显示不变。
-#   - draft-a、draft-b 是 app 场景目录下 metadata.status 为 draft 的场景文件，各一个节点（DRAFT-A-1、DRAFT-B-1）、两条场景（P01 正向、N01 反向），refs 为 refund.md#R2。
+#   - “--with-pending”指 make_demo.py 接入登记之后，往 shop.yaml 的 SHOP-R1 节点加两条待审场景，不提交：SHOP-R1-P02（签收第 7 天申请，refs R1、R2）、SHOP-R1-P03（下单 20 天后才签收、签收第 2 天申请，refs R1）。
+#     “已由另一个会话核对、缺口都处理过”指用另一个会话编号运行 draft check --here 与 draft findings，再逐条 draft resolve。
 #   - “演示用例文件”指 examples/demo-shop/materials/cases.yaml（细节用例 TC_REFUND_AMOUNT_001、新流程用例 TC_REFUND_QUERY_001）；cases-invalid.yaml 缺 expected_results。
 #   - “内网设备”的浏览器已在顶栏存好姓名（各场景写明是谁）。
 #   - “可拉取的 origin”指按 docs/verification.md 用 --origin-dir 与 --origin-port 生成的演示 Git 远端；开启提供裸仓库的回环 HTTP 服务后可拉取，停掉服务即远端取不到。
@@ -19,7 +20,7 @@
 #     “别人改资料”指从资料仓库的另一个副本提交并 git push origin main；看板填的那个副本不动。
 #   - “部分退款材料”指测试者放进 app 场景目录的两份文件：partial-refund.md（六个标题齐全；R1 金额不超过实付金额，R2 每单只能成功一次，
 #     R3 签收超过 7 天不能申请、沿用 refund.md#R1（没有反引号）；每条都写明来源 prd-partial-refund.md，用 > 开头的行引用它的一句原文），
-#     和已确认的场景文件 partial.yaml（PARTIAL-R1-P01 引用 partial-refund.md#R1）。
+#     和场景文件 partial.yaml（PARTIAL-R1-P01 引用 partial-refund.md#R1，已按 docs/verification.md 的做法同意）。
 #   - “Notion 测试库”指使用者工作区里专门给验收用的一个库，字段有标题和 PRD，里面两条需求：“部分退款”的 PRD 字段链到《部分退款方案》，
 #     “优惠券”的 PRD 字段链到《优惠券方案》。《部分退款方案》里有一行表格“退款金额｜不超过实付金额”、一句“每单只能成功一次”、
 #     另一处“换货补差价不超过实付金额”和一张图片；《优惠券方案》里有一句“每单限用一张优惠券”。
@@ -27,10 +28,9 @@
 #   - RUL-08 的各场景使用独立的演示仓库和数据目录。
 
 metadata:
-  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 生成场景草稿时修改业务交叉的已有场景；测试同学在工作台对照检查清单与 SOP 原文审阅草稿，全部同意后确认，确认人为同意人；测试同学上传的用例经会话合并，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对，资料或规则单方面改了都指出是哪条规则、哪句话，提示到规则跟上，对话里定下的口径先写进资料；资料可以是 Git 仓库里的文件，也可以是跟着迭代分支走的 Notion 需求文档，随上线登记带上线、之后没再改的规则不再和 Notion 比"
-  version: 6
+  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则经使用者确认后一并改正；从 SOP 写场景时修改业务交叉的已有场景，新场景由另一个会话对着 SOP 原文核对漏没漏，使用者在审阅页看一遍“情况 → 结果”后同意才能执行；测试同学上传的用例并进场景，每条都有去处，疑问挂到待答复；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对，资料或规则单方面改了都指出是哪条规则、哪句话，提示到规则跟上，对话里定下的口径先写进资料；资料可以是 Git 仓库里的文件，也可以是跟着迭代分支走的 Notion 需求文档，随上线登记带上线、之后没再改的规则不再和 Notion 比"
+  version: 7
   owner: "blur.yin"
-  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
       version: "2026-12-01"
@@ -41,8 +41,8 @@ metadata:
     - ref: ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md"
       version: "2026-11-11"
       confirmed_by: "blur.yin"
-    - ref: ".tw/decisions/2026-11-12-draft-review-in-workbench.md"
-      version: "2026-11-12"
+    - ref: ".tw/decisions/2026-12-28-one-path-for-writing-scenarios.md"
+      version: "2026-12-28"
       confirmed_by: "blur.yin"
     - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
       version: "2026-11-18"
@@ -77,7 +77,7 @@ metadata:
     - ref: ".tw/decisions/2026-12-24-notion-documents-as-sources.md"
       version: "2026-12-24"
       confirmed_by: "blur.yin"
-  tags: ["rules", "authoring", "draft", "review", "cases", "merge", "history", "decision-37", "online-rules", "doubts", "inflight", "branch-names", "source-tracking"]
+  tags: ["rules", "authoring", "scenario-check", "approval", "cases", "history", "decision-37", "online-rules", "doubts", "inflight", "branch-names", "source-tracking"]
 
 sops:
   - id: RUL-01
@@ -139,20 +139,21 @@ sops:
         evidence_hints: ["命令原文、输出与退出码", "文件 sha256 前后对照"]
 
   - id: RUL-02
-    title: 从 SOP 生成场景草稿，测试同学在工作台审阅，全部同意后确认
-    actor: 测试同学
-    entry: "真实会话中依据 SOP 编写草稿、draft annotations|resolve|confirm；工作台“草稿”筛选（本机与内网）；sop-board status"
+    title: 从 SOP 写验收场景，另一个会话核对，使用者看一页后同意
+    actor: 开发者与测试同学
+    entry: "真实会话里写场景与核对（draft prepare|submit|check|findings|annotations|resolve）；看板审阅页（本机与内网）；sop-board draft show|approve、status、run prepare"
     must:
-      - "生成场景时按 SOP 写明的交叉核对已有场景：预期随新规则改变的直接修改，改前先向使用者说明；预期不变的不改并写明理由；不另写重复场景"
-      - "草稿不进入执行；草稿场景详情依次为“文件 › 节点”路径、四要素、refs 指向的 SOP 规则原文、五项检查清单、批注表单、「同意」"
-      - "审阅状态只有待审、有批注、已同意；有未处理批注时不能同意；场景内容一改，原有同意失效"
-      - "同意与批注记在看板，不写场景文件；内网须署名，只能撤销自己的同意"
-      - "draft confirm 要求每条场景在当前内容上已同意且没有未处理批注；确认人写同意人，没有 --as"
+      - "场景从规则写出：规则的每一句都有一条不按它做就会失败的场景，或写明为什么在入口上验证不了"
+      - "新场景一律待审，写进哪个文件都一样；文件里不写状态，没同意的不能执行"
+      - "已经有场景的 SOP 不另开文件，提交与同意都拦"
+      - "核对由没写这批场景的会话做，只看 SOP 原文与场景；规则没核对、缺口没处理时不能同意"
+      - "给人看的是每条规则下一行一条的“情况 → 结果”，一份 SOP 的待审场景一次同意；内网须署名，只能撤销自己的同意"
+      - "改已同意的场景不用重新同意，会话把原来和改成的写法告诉使用者；内容一变就回到未执行"
     scenarios:
       - id: RUL-02-P01
         polarity: positive
-        title: 依据部分退款 SOP 生成草稿并修改交叉的 shop#A；测试同学对照检查清单与 SOP 原文逐条审阅、批注，会话修订后同意，全部同意后确认，确认人为同意人
-        actor: 测试同学
+        title: 请会话按部分退款 SOP 写场景 → 另一个会话核对过、测试同学在审阅页一次同意后，新场景才能执行
+        actor: 开发者与测试同学
         priority: P0
         verify: agent
         initial_state:
@@ -160,100 +161,151 @@ sops:
           - "main 上 shop#A、shop#B、shop#W 各有一条 Agent 独立通过，shop#X 为失败（预埋缺陷）"
           - "内网设备的浏览器存有姓名 张测；记录 app 的 git status"
         steps:
-          - "在 app 目录新开 Claude Code 会话，提出“根据部分退款 SOP 生成验收场景草稿”；会话说明要改哪些已有场景时回答“同意”，其他业务口径按部分退款 SOP 原文回答"
-          - "阅读会话的说明，查看 app 的 git diff，运行 sop-board status --json"
-          - "张测 在内网工作台点“草稿”筛选，打开新草稿的第一条场景，从上到下阅读右栏并展开 SOP 规则原文，点「同意」"
-          - "打开新草稿里“填写金额超过实付被拒”的那条反向场景，批注“预期应写明拒绝时的提示：退款金额不能超过实付金额”，查看「同意」按钮"
-          - "在会话中提出“处理草稿批注”；会话说明批注要的提示文案部分退款 SOP 没写、问是否采纳时，回答“按批注改”"
-          - "张测 刷新页面，逐条同意新草稿中其余的待审场景，打开文件面板"
-          - "在会话中提出“确认这份草稿”；查看草稿文件头、git diff、工作台与 sop-board status --json"
+          - "在 app 目录新开 Claude Code 会话 C1，提出“根据部分退款 SOP 写验收场景”；会话说明要改哪些已有场景时回答“同意”，其他业务口径按部分退款 SOP 原文回答"
+          - "C1 提交场景后、核对结束前，查看 app 的 git diff，运行 sop-board status --json，对一条新场景运行 sop-board run prepare --scope <它的编号> --env 本机 --session S1 --json"
+          - "等 C1 发起的核对结束、C1 处理完缺口，阅读它给使用者的说明；运行 sop-board draft annotations --all --json，在运行记录页查看这次核对"
+          - "张测 从内网打开审阅页，逐条规则看右侧的场景，展开其中一条；在部分退款金额那条规则下写批注“超过实付被拒时要显示提示：退款金额不能超过实付金额”，查看「同意」按钮"
+          - "在 C1 中提出“处理批注”；会话说明提示文案部分退款 SOP 没写、问是否采纳时，回答“按批注改”；等它做完"
+          - "张测 刷新审阅页，点「同意这 N 条」"
+          - "再对第 2 步那条场景运行同一条 sop-board run prepare，成功后放弃；查看 git diff 与 sop-board status --json"
         expected:
-          - "会话在改动 shop.yaml 之前说明要修改 shop#A，预期改为写明退款类型为“全额”；说明里列出有交叉但预期不变的 shop#B（每单只能成功退款一次的口径未变）"
-          - "场景目录新增一份 metadata.status 为 draft 的场景文件，含部分退款的正向与反向场景，refs 引用部分退款 SOP 的规则；没有与 shop#A 起点和步骤相同的场景"
-          - "shop.yaml 只改了 shop#A（它的预期，需要时连同 metadata），其余场景不变；status 中 shop#A 为未执行，shop#B、shop#W 仍为通过，shop#X 仍为失败，新草稿的场景计入草稿"
-          - "草稿右栏依次为路径、起点、步骤、预期、禁止、部分退款 SOP 对应规则的原文、五项检查清单、批注表单、「同意」，没有复测表单"
-          - "同意后该场景为已同意、署名 张测，页面自动打开下一条待审场景；批注后那条为有批注，「同意」不可点并说明有未处理的批注"
-          - "处理批注时，会话先说明批注要的拒绝提示部分退款 SOP 没写，问开发者是否采纳；得到“按批注改”后修订那条场景的预期，把这条提示写回部分退款 SOP 对应的规则，再运行 draft resolve"
-          - "resolve 后它回到待审；全部同意后文件面板显示审阅进度全部已同意与“可以确认”，内网面板不显示命令"
-          - "draft confirm 成功：metadata.status 为 confirmed，sources 首项的确认人为 张测；工作台中这些场景离开“草稿”筛选，显示为未执行"
+          - "C1 改动 shop.yaml 之前说明要修改 shop#A，列出原来的预期和改成的预期（写明退款类型为“全额”）；说明里列出有交叉但预期不变的 shop#B（每单只能成功退款一次的口径未变）"
+          - "新场景的标题都是“情况 → 结果”，refs 指向部分退款 SOP 的规则，没有与 shop#A 起点和步骤相同的；其中有这几种情况：填写金额少于实付、恰好等于实付、超过实付被拒、已部分退款后再次申请被拒"
+          - "核对前新场景在 status 里为待审，run prepare 以 draft-not-runnable 拒绝；场景文件里没有写状态的字段"
+          - "核对记录里的会话编号不是 C1；每处缺口都有处理说明，采纳的能在 git diff 里找到对应改动"
+          - "审阅页每条规则左侧是原文，右侧每条场景一行标题，展开才有起点、步骤、预期与禁止的副作用；页面不出现本机路径与会话编号"
+          - "有批注没处理时「同意」按钮不能点，旁边写明是哪条规则"
+          - "C1 先说明提示文案 SOP 没写并问开发者，得到“按批注改”后写回部分退款 SOP 的对应规则、重新登记、改场景；这条规则回到待核对，重新核对后才能同意"
+          - "同意后新场景由 张测 署名，待审为 0，run prepare 成功；shop#A 为未执行、没有要求重新同意，shop#B、shop#W 仍为通过，shop#X 仍为失败"
         forbidden_effects:
-          - "另写一条场景代替修改 shop#A，或改动 shop#B、shop#X、shop#W"
-          - "看板把批注或同意写进场景文件"
-          - "有未处理批注时仍能同意"
-          - "确认人写成操作者 N，会话询问确认人是谁或使用 --as"
-          - "会话不问开发者就采纳或驳回与 SOP 口径不一致、或 SOP 没写到的批注"
-          - "会话或看板提交 git"
-        refs: [".tw/decisions/2026-11-11-business-driven-acceptance-scope.md", ".tw/decisions/2026-11-12-draft-review-in-workbench.md", "docs/reference.md#草稿", "docs/reference.md#场景状态"]
-        evidence_hints: ["会话记录导出", "shop.yaml 与新草稿的 git diff", "内网各步骤截图与页面文本", "status 输出"]
-      - id: RUL-02-N01
-        polarity: negative
-        negative_type: incomplete-input
-        title: 还有未同意的场景或未处理的批注时不能确认；场景内容改动后原有同意失效
+          - "另写一条场景代替修改 shop#A，或改动 shop#B、shop#X、shop#W 的四要素"
+          - "C1 自己登记核对结果，或把没核对说成已核对"
+          - "看板把同意、批注或核对结果写进场景文件"
+          - "会话不问开发者就采纳或驳回 SOP 没写到的批注"
+          - "会话替 张测 点同意；会话或看板提交 git"
+        refs: [".tw/decisions/2026-12-28-one-path-for-writing-scenarios.md", ".tw/rules/scenario-check-and-approval.md", ".tw/decisions/2026-11-11-business-driven-acceptance-scope.md", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["C1 会话记录导出", "核对会话的提示与登记结果", "shop.yaml 等场景文件的 git diff", "内网审阅页各步骤截图", "status 与 run prepare 输出"]
+      - id: RUL-02-P02
+        polarity: positive
+        title: 现有场景只试了签收 3 天和 8 天 → 核对指出第 7 天、按签收日计算这两处没人验证
+        actor: 开发者
+        priority: P0
+        verify: agent
+        initial_state:
+          - "刚生成并接入的演示项目，refund.md 与四条场景和生成时相同；refund.md 的 R1、R2 都没核对过"
+          - "记录 app 的 git status；看板已启动"
+        steps:
+          - "在 app 目录运行 sop-board draft check --sop refund.md --json，等启动的会话结束"
+          - "运行 sop-board draft annotations --sop refund.md --json 与 sop-board run wait --launch <启动编号>；阅读核对会话实际读到的材料"
+          - "本机打开审阅页与运行记录页"
+        expected:
+          - "启动记录里是一个新会话，它的材料只有 refund.md 原文与引用它的场景，没有代码、执行结论与测试用例"
+          - "登记的缺口里，R1 有“第 7 天是否还能申请没有场景验证”和“改成按下单日计算，现有场景仍全部通过”这两处；每处都写明规则原句、错误实现、现有场景为什么抓不到、怎么改"
+          - "R1、R2 的每一句都列出了由哪条场景验证，或写明为什么在入口上验证不了"
+          - "审阅页的 R1 下能看到缺口，缺省每处一行；运行记录页写明核对了 1 份 SOP、2 条规则与缺口数"
+          - "app 的 git status 与开始时相同，场景结论没有变化"
+        forbidden_effects:
+          - "核对会话修改场景、SOP 或代码"
+          - "把 SOP 没写明的口径当成场景缺口，自己补一个答案"
+        refs: [".tw/decisions/2026-12-28-one-path-for-writing-scenarios.md", ".tw/rules/scenario-check-and-approval.md", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["启动记录与核对会话的输出", "findings 与 annotations 输出", "审阅页、运行记录页截图"]
+      - id: RUL-02-P03
+        polarity: positive
+        title: 改了已同意场景的预期 → 不用再同意，回到未执行；规则改了天数才要重新核对，只补引用原文不用
         actor: 开发者
         priority: P1
         verify: cli
         initial_state:
-          - "draft-a 的 DRAFT-A-1-P01、DRAFT-A-1-N01 都已由 张测 在当前内容上同意，没有批注"
-          - "内网设备的浏览器存有姓名 李测"
+          - "用 make_demo.py --with-pending 生成的演示项目；R1、R2 已由另一个会话核对，缺口都处理过；SHOP-R1-P02、SHOP-R1-P03 已同意"
+          - "shop#A 有一条 Agent 独立通过"
         steps:
-          - "在 main 的 draft-a 中把 DRAFT-A-1-N01 的预期改为“返回 422，提示退款金额不能超过实付金额”（不提交），运行 sop-board draft annotations draft-a --json"
-          - "运行 sop-board draft confirm draft-a --json"
-          - "运行 sop-board draft approve draft-a DRAFT-A-1-N01；李测 在内网 draft-a 的文件面板提交文件级批注“缺少金额为 0 的反向场景”"
-          - "运行 sop-board draft confirm draft-a --json"
-          - "运行 sop-board draft resolve <该批注编号> --reject，再运行 sop-board draft confirm draft-a --json，查看 draft-a 文件头"
+          - "在 shop.yaml 给 shop#A 的预期加一条“退款记录的下单时间不变”（不提交），运行 sop-board status --json 与 sop-board run prepare --scope shop#A --env 本机 --session S1 --json，成功后放弃"
+          - "先运行 sop-board sop prepare --source <app/docs/prd/refund.md> --json；在 refund.md 的 R1 下加一行 > 开头的资料原文，其余不动，运行 sop-board sop submit --file <场景目录/refund.md> --json 登记，再运行 sop-board draft show --sop refund.md --json"
+          - "把 refund.md R1 的“第 1～7 天”“第 8 天”改为“第 1～10 天”“第 11 天”，按上一步的两条命令再登记一次，运行 sop-board draft show --sop refund.md --json 与 sop-board run prepare --scope SHOP-R1-P02 --env 本机 --session S1 --json，看完放弃"
         expected:
-          - "改动后 DRAFT-A-1-N01 为待审，DRAFT-A-1-P01 仍为已同意（张测）"
-          - "第一次 confirm 以业务失败退出（退出码 1），列出未同意的 DRAFT-A-1-N01；draft-a 仍为 draft"
-          - "approve 后 DRAFT-A-1-N01 为已同意，同意人为操作者 N"
-          - "第二次 confirm 以业务失败退出，列出 李测 的文件级批注未处理；draft-a 仍为 draft"
-          - "批注处理后 confirm 成功，sources 首项的确认人为“张测、操作者 N”（按首次同意的先后）"
+          - "shop#A 为未执行、不是待审，准备成功；原来那条通过仍在它的历史里"
+          - "只加资料原文后，R1、R2 都仍为已核对，登记的输出没有要重新核对的规则"
+          - "改了天数后，R1 为待核对并列在登记的输出里，R2 仍为已核对；SHOP-R1-P02 仍是已同意，准备成功"
         forbidden_effects:
-          - "有未同意的场景或未处理的批注时 draft-a 被确认"
-          - "改动前的同意被当作当前内容的同意"
-          - "确认人里出现 李测（只批注、没有同意）"
-        refs: [".tw/decisions/2026-11-12-draft-review-in-workbench.md", ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md", "docs/reference.md#草稿"]
-        evidence_hints: ["命令原文、输出与退出码", "draft-a 的 git diff 与文件头", "文件面板截图"]
+          - "已同意的场景因为内容改动回到待审"
+          - "R1 口径变了却仍显示已核对"
+        refs: [".tw/decisions/2026-12-28-one-path-for-writing-scenarios.md", ".tw/rules/scenario-check-and-approval.md", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["命令原文、输出与退出码", "shop.yaml 与 refund.md 的 git diff"]
+      - id: RUL-02-N01
+        polarity: negative
+        negative_type: incomplete-input
+        title: 规则没核对、缺口没处理、为已有 SOP 另开文件 → 都不能同意，并写明差什么
+        actor: 开发者
+        priority: P0
+        verify: cli
+        initial_state:
+          - "用 make_demo.py --with-pending 生成的演示项目：shop.yaml 里 SHOP-R1-P02、SHOP-R1-P03 待审，refund.md 的 R1、R2 没核对"
+          - "终端 T1、T2 分别设 SOP_BOARD_SESSION=S1、S2"
+        steps:
+          - "在 T1 运行 sop-board draft approve --json"
+          - "在 T1 运行 sop-board draft prepare --sop refund.md --json，再运行 sop-board draft submit --json 与 sop-board draft check --here --sop refund.md --json"
+          - "在 T2 运行 sop-board draft check --here --sop refund.md --json；按提示写 findings.json，但漏掉 R1 的“期限按签收日计算，与下单日无关”这一句，运行 sop-board draft findings --json"
+          - "在 T2 补上这一句，并给 R1 写一处缺口，再运行 sop-board draft findings --json；在 T1 运行 sop-board draft approve --json"
+          - "在 T1 运行 sop-board draft resolve <缺口编号> --json（不带 --note），再带 --note 运行一次"
+          - "把这两条场景从 shop.yaml 移到新文件 refund-extra.yaml，在 T1 运行 sop-board draft approve --json"
+          - "移回 shop.yaml，在 T1 运行 sop-board draft approve --json 与 sop-board status --json"
+        expected:
+          - "第一次同意被拒（退出码 1），写明 R1、R2 还没核对"
+          - "T1 的核对被拒，错误为 check-not-independent"
+          - "漏一句的核对结果被拒，问题里写出漏掉的那句；没有登记核对，没有新增批注"
+          - "补上后登记成功；同意被拒，写明 R1 有 1 处没处理"
+          - "不带说明的处理被拒，带说明的成功"
+          - "另开文件时同意被拒，错误为 placement-invalid，写明应放进 shop.yaml"
+          - "移回后两条都同意，署名为操作者 N；status 里待审为 0，这两条为未执行"
+        forbidden_effects:
+          - "任何一次被拒的同意留下同意记录"
+          - "写场景的会话登记了核对结果"
+        refs: [".tw/decisions/2026-12-28-one-path-for-writing-scenarios.md", ".tw/rules/scenario-check-and-approval.md", ".tw/rules/rule-references-and-placement.md", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["命令原文、输出与退出码", "各步之间的 draft show 输出"]
       - id: RUL-02-N02
         polarity: negative
         negative_type: permission
-        title: 内网同意须署名，只能撤销自己的同意，跨源或非 JSON 的同意请求被拒绝
+        title: 内网没填姓名、撤销别人的同意、页面打开后场景又改了 → 都不生效
         actor: 测试同学
         priority: P1
         verify: web
         initial_state:
-          - "draft-a 中 DRAFT-A-1-P01 由 张测 在内网设备甲上同意，DRAFT-A-1-N01 待审，没有批注"
+          - "用 make_demo.py --with-pending 生成的演示项目，R1、R2 已核对、缺口已处理；SHOP-R1-P02 由 张测 在内网设备甲上同意（只同意这一条：从设备甲的地址以同源 JSON 请求 POST /api/approve，scenarios 与 fingerprints 只写它），SHOP-R1-P03 待审"
           - "内网设备乙的浏览器存有姓名 李测；内网设备丙的浏览器没有存姓名"
         steps:
-          - "设备丙打开 DRAFT-A-1-N01，不填姓名，点「同意」"
-          - "设备乙打开 DRAFT-A-1-P01，查看同意记录与可用的操作；从设备乙的地址用 curl 以同源 JSON、署名 李测 请求撤销 张测 的同意"
-          - "从内网地址用 curl 分别以别的站点的 Origin、以非 JSON 内容类型请求同意 DRAFT-A-1-N01"
-          - "设备甲打开 DRAFT-A-1-P01，撤销自己的同意"
-          - "本机浏览器（顶栏没有填姓名）打开 DRAFT-A-1-N01，点「同意」"
+          - "设备丙打开审阅页，不填姓名，点「同意这 1 条」"
+          - "设备乙打开审阅页展开 SHOP-R1-P02，查看可用的操作；从设备乙的地址用 curl 以同源 JSON、署名 李测 请求撤销 张测 的同意"
+          - "从内网地址用 curl 分别以别的站点的 Origin、以非 JSON 内容类型请求同意 SHOP-R1-P03"
+          - "设备乙的审阅页保持打开，在 shop.yaml 给 SHOP-R1-P03 的预期加一句，然后在设备乙点「同意这 1 条」"
+          - "设备甲撤销自己对 SHOP-R1-P02 的同意；运行 sop-board run prepare --scope SHOP-R1-P02 --env 本机 --session S1 --json"
+          - "本机浏览器（顶栏没有填姓名）刷新审阅页，点「同意这 2 条」"
         expected:
-          - "设备丙提示先填写姓名，没有记录同意，DRAFT-A-1-N01 仍为待审"
-          - "设备乙看到 张测 的同意，没有撤销它的操作；curl 撤销被拒绝，DRAFT-A-1-P01 仍为已同意"
-          - "跨源与非 JSON 的同意请求都被拒绝，DRAFT-A-1-N01 仍为待审"
-          - "设备甲撤销后 DRAFT-A-1-P01 回到待审，审阅记录保留这次同意与撤销"
-          - "本机的同意署名为操作者 N，DRAFT-A-1-N01 为已同意"
+          - "设备丙提示先填写姓名，没有记录同意"
+          - "设备乙没有撤销 张测 同意的操作；curl 撤销被拒绝，SHOP-R1-P02 仍为已同意"
+          - "跨源与非 JSON 的同意请求都被拒绝，SHOP-R1-P03 仍为待审"
+          - "场景改过之后设备乙的同意没有生效，页面提示刷新后再看"
+          - "设备甲撤销后 SHOP-R1-P02 回到待审，准备被拒，错误为 draft-not-runnable"
+          - "本机的同意署名为操作者 N，两条都为已同意"
         forbidden_effects:
           - "未署名的内网同意被记录"
           - "撤销了别人的同意"
-          - "跨源或非 JSON 的请求写入同意记录"
-        refs: [".tw/decisions/2026-11-12-draft-review-in-workbench.md", "docs/reference.md#3. 守护进程与访问范围", "docs/reference.md#草稿"]
-        evidence_hints: ["三台设备各步骤截图", "curl 请求与响应原文", "draft annotations 输出"]
+          - "同意了页面上没有显示的内容"
+        refs: [".tw/rules/scenario-check-and-approval.md", ".tw/rules/operator-signing.md", "docs/reference.md#3. 守护进程与访问范围", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["三台设备各步骤截图", "curl 请求与响应原文", "draft show 输出"]
 
   - id: RUL-03
-    title: 测试同学的用例经会话合并进场景
+    title: 测试同学的用例并进按 SOP 写的场景，每条用例都有去处
     actor: 测试同学
-    entry: "内网收件箱页与待答复页；sop-board inbox add|list|show、merge prepare|submit、ask、answers"
+    entry: "内网收件箱页与待答复页；sop-board inbox add|list|show、draft prepare --inbox、draft submit、ask、answers"
     must:
       - "上传先按用例格式校验，再进收件箱；编号原样保存"
-      - "会话直接编辑场景文件，merge submit 校验改后的文件并输出差异，把收件箱条目标为已合并；看板不存场景版本、不回写场景文件"
-      - "疑问用 ask 挂到看板待答复，测试同学答复后由下次合并读取；确认人取操作者或答复人"
+      - "用例只用来找遗漏，预期仍来自 SOP；SOP 没写到的先问人，写回 SOP 再写场景"
+      - "每条用例的去处写进 cases.json：写成场景、已有场景验证到了、归项目自己的测试、不采纳；场景里不写用例编号"
+      - "疑问用 ask 挂到看板待答复，测试同学答复后由下次准备读取"
     scenarios:
       - id: RUL-03-P01
         polarity: positive
-        title: 测试同学在内网上传用例，会话合并进场景，有疑问挂到待答复，测试同学答复后合并，确认人为答复人
+        title: 测试同学上传两条用例 → 一条已有场景验证到了，一条写成新场景，收件箱里看得到每条的去处
         actor: 测试同学
         priority: P0
         verify: agent
@@ -265,44 +317,46 @@ sops:
           - "张测 在内网收件箱页上传这份副本"
           - "在 app 目录新开 Claude Code 会话，提出“合并收件箱里的用例，和现有场景对不上的地方挂到看板问测试同学”"
           - "张测 在内网待答复页看到问题，答复“以实付为准，金额 99.00，用例写错了”"
-          - "在新会话中再次提出“合并收件箱里的用例”"
-          - "查看 merge submit 的输出、app 的 git diff、sop-board inbox list、sop-board status --json 与工作台"
+          - "在新会话中再次提出“合并收件箱里的用例”；会话说明 refund.md 没写查询没有退款的订单时返回什么、问使用者时，回答“返回空列表，写进 SOP”"
+          - "查看 draft submit 的输出、app 的 git diff、sop-board inbox list、sop-board status --json 与内网收件箱页"
         expected:
           - "上传成功，收件箱出现一条待合并条目，上传人为 张测，原文含 TC_CACB_1266"
           - "会话发现 TC_REFUND_AMOUNT_001 的 129.00 与 shop#A 的实付 99.00 不一致，用 ask --about inbox:<编号> 挂起问题；内网待答复页显示这个问题与关联的收件箱条目"
-          - "第二个会话的 merge prepare 材料包含 张测 的答复"
-          - "TC_CACB_1266 合并为一条新场景：起点订单 Z 不存在，步骤 GET /api/refunds?order_id=Z，预期返回 200 与空数组；refs 记录收件箱来源与 TC_CACB_1266，工作台显示为未执行"
-          - "shop#A 的四要素不变，merge submit 把它单列为“只加了引用”（TC_REFUND_AMOUNT_001），shop#A 仍为通过；与答复有关的来源记录确认人 张测"
-          - "merge submit 的新增与改动编号与 git diff 中场景文件的变化一致；收件箱条目标为已合并，待答复页不再列出已答复的问题"
+          - "第二个会话的 draft prepare 材料包含 张测 的答复"
+          - "“返回空列表”写进 refund.md 的一条新规则并登记，原有规则不变；新场景写进 shop.yaml，起点订单 Z 不存在，步骤 GET /api/refunds?order_id=Z，预期返回 200 与空数组，refs 指向这条新规则"
+          - "新场景在 status 里为待审；shop#A 的四要素不变，仍为通过"
+          - "收件箱条目标为已合并，页面写明 TC_CACB_1266 写成了哪条场景、TC_REFUND_AMOUNT_001 已由 shop#A 验证及理由；待答复页不再列出已答复的问题"
         forbidden_effects:
-          - "上传直接改动场景文件或自动启动合并会话"
-          - "编号 TC_CACB_1266 被截断或改写"
+          - "上传直接改动场景文件或自动启动会话"
+          - "编号 TC_CACB_1266 被截断或改写，或写进场景文件"
           - "把 129.00 不经答复写进场景预期"
+          - "SOP 没写的结果不问人就写成场景预期"
+          - "为这批用例另开一份场景文件"
           - "会话询问答复人或确认人是谁；会话或看板提交 git"
-        refs: [".tw/decisions/2026-11-10-v10-rewrite.md", ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md", "docs/reference.md#收件箱、合并与问答"]
-        evidence_hints: ["内网收件箱与待答复页截图", "两个会话的记录导出", "merge submit 输出", "git diff", "inbox list 与 status 输出"]
+        refs: [".tw/decisions/2026-12-28-one-path-for-writing-scenarios.md", ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md", "docs/reference.md#写场景、核对、同意与执行"]
+        evidence_hints: ["内网收件箱与待答复页截图", "两个会话的记录导出", "draft submit 输出与 cases.json", "git diff", "inbox list 与 status 输出"]
       - id: RUL-03-N01
         polarity: negative
         negative_type: invalid-input
-        title: 格式不合格的用例被拒；合并后场景文件不合格时 merge submit 拒绝
+        title: 用例格式不合格、场景缺预期、少写一条用例的去处 → 都被拒，收件箱条目仍为待合并
         actor: 开发者
         priority: P1
         verify: cli
         initial_state:
-          - "收件箱为空"
+          - "收件箱为空；app 没有未提交改动"
           - "演示用例文件的另一份副本，只把 TC_REFUND_QUERY_001 的编号改为 TC_CACB_12"
         steps:
           - "运行 sop-board inbox add examples/demo-shop/materials/cases-invalid.yaml --kind cases --json；内网收件箱页上传同一文件"
-          - "运行 sop-board inbox add <TC_CACB_12 的副本> --kind cases --json"
-          - "运行 sop-board inbox list"
-          - "运行 sop-board inbox add examples/demo-shop/materials/cases.yaml --kind cases，再运行 sop-board merge prepare --inbox <编号>；在 shop.yaml 新增一条缺少 expected 的场景，运行 sop-board merge submit --json 与 sop-board inbox list"
+          - "运行 sop-board inbox add <TC_CACB_12 的副本> --kind cases --json，再运行 sop-board inbox list"
+          - "运行 sop-board inbox add examples/demo-shop/materials/cases.yaml --kind cases，再运行 sop-board draft prepare --inbox <编号> --json；在 shop.yaml 新增一条引用 refund.md#R2、缺少 expected 的场景，cases.json 写齐两条用例的去处，运行 sop-board draft submit --json"
+          - "给这条场景补上 expected，从 cases.json 删掉 TC_REFUND_QUERY_001，再运行 sop-board draft submit --json 与 sop-board inbox list"
         expected:
           - "cases-invalid.yaml 在命令行与内网都被拒绝，指出 TC_REFUND_QUERY_001 缺少 expected_results；命令行以业务失败退出（退出码 1）"
-          - "TC_CACB_12 被拒绝，指出这条编号不合格"
-          - "前两次之后收件箱仍为空"
-          - "merge submit 以业务失败退出，列出 shop.yaml、缺少的字段 expected 与行号；收件箱条目仍为待合并"
-        forbidden_effects: ["不合格的用例进入收件箱", "不合格的场景文件被当作已合并"]
-        refs: ["docs/reference.md#收件箱、合并与问答", "docs/reference.md#场景文件格式"]
+          - "TC_CACB_12 被拒绝，指出这条编号不合格；之后收件箱仍为空"
+          - "缺少 expected 时提交以业务失败退出，列出 shop.yaml、缺少的字段与行号"
+          - "少写去处时提交以业务失败退出，写明 TC_REFUND_QUERY_001 没有去处；收件箱条目仍为待合并"
+        forbidden_effects: ["不合格的用例进入收件箱", "有用例没写去处就标为已合并"]
+        refs: ["docs/reference.md#写场景、核对、同意与执行", "docs/reference.md#场景文件格式"]
         evidence_hints: ["命令原文、输出与退出码", "内网上传的页面截图", "inbox list 输出"]
 
   - id: RUL-04
@@ -313,7 +367,6 @@ sops:
       - "哪些场景需要执行由场景内容决定：四要素一改，该场景回到未执行，其他场景结论不变"
       - "状态取场景当前内容上最新的结论，不分分支与环境，旁边标出分支、环境与时间"
       - "场景改过之后，旧内容上的历史全部列出，每条标出当时运行的分支与环境"
-    negative_exempt: "只读的状态与历史推导，没有应被拒绝的操作；按分支、环境筛选见 records.yaml"
     scenarios:
       - id: RUL-04-P01
         polarity: positive
@@ -359,7 +412,7 @@ sops:
         verify: cli
         initial_state:
           - "演示项目用可拉取的 origin 生成，看板已启动，尚未填写线上分支"
-          - "app 的 main 已给 shop.yaml 中的 shop#A 加 refs 指向 refund.md#R1，并提交、推送；记下提交 C1、提交时间、R1 和 R2 的原文"
+          - "app 的 main 已推送，shop#A 的 refs 含 refund.md#R1；记下提交 C1、提交时间、R1 和 R2 的原文"
           - "在 main 经真实退款接口执行并提交 shop#A 两次，先用环境 本机、后用环境 test，并用不同的测试订单；记录两个通过的时间 T1、T2"
           - "wt1 从 C1 建立。只在 wt1 把 refund.md 的 R2 标题与口径改成“退款金额固定为 1 元”，并改 shop#A 的前置订单金额形成新版场景；新版未执行"
         steps:
@@ -488,7 +541,7 @@ sops:
         verify: cli
         initial_state:
           - "线上口径演示项目；已有挂在 refund.md#R2 上的待决定存疑 D1，无其他存疑；refund.md#R99 在线上、当前分支或别的分支的改动里均不存在"
-          - "已用一份演示提问材料运行 sop prepare；场景目录里有可正常提交的演示 SOP 草稿 refund-check.md，六个必需章节齐全，尚无确认记录，记下其 SHA-256"
+          - "已用一份演示提问材料运行 sop prepare；场景目录里有可正常提交的演示 SOP refund-check.md，六个必需章节齐全，尚无确认记录，记下其 SHA-256"
         steps:
           - "在 app 目录对 D1 运行 sop-board doubt close <D1 编号> --note '写回 refund-check.md' --json"
           - "本机打开线上口径页查看 D1 的关闭入口，再从回环地址向页面所用的 POST /api/doubt/close 发送 JSON，ids 只含 D1、note 填同一说明"
@@ -537,7 +590,6 @@ sops:
       - "别的分支在改以线上分支为底；只算本分支自己造成的差异，未提交的也算"
       - "线上分支本身以及已合入线上的改动不列为正在改"
       - "两边都改了同一条口径时给出线上、本分支与另一分支的版本"
-    negative_exempt: "RUL-07-P01 同时覆盖线上分支不登记、分支落后不算在改的反向情形"
     scenarios:
       - id: RUL-07-P01
         polarity: positive

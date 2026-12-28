@@ -3,12 +3,12 @@ title: "接入、点名范围和未确认口径由使用者决定，接入只写
 scope: ["self:src/sop_board/guide.md", "self:src/sop_board/skills/sop-board/**", "self:src/sop_board/prompts/**"]
 source: ["使用者确认（2026-12-08，独立验收第 1–9 批返工）", "self:docs/sop/onboarding.yaml", "self:docs/sop/local-environment.yaml", "self:docs/sop/rules.yaml"]
 status: "accepted"
-tags: ["接入", "init", "项目名", "点名场景", "草稿批注", "收件箱", "停下问使用者", "AGENTS.md"]
+tags: ["接入", "init", "项目名", "点名场景", "场景批注", "收件箱", "停下问使用者", "AGENTS.md"]
 related: ["decisions/2026-12-01-acceptance-environments.md", "decisions/2026-11-11-business-driven-acceptance-scope.md", "rules/operator-signing.md", "rules/rule-doubts-decided-by-people.md"]
 ---
 # 接入、点名范围和未确认口径由使用者决定，接入只写看板数据
 
-独立验收中，会话以 origin 推定项目名、把找不到的单个场景改成一组范围，并自行驳回超出 SOP 的草稿批注。
+独立验收中，会话以 origin 推定项目名、把找不到的单个场景改成一组范围，并自行驳回超出 SOP 的场景批注。
 
 使用者于 2026-12-08 确认：接入会话先取得开发者确认的项目名、全部仓库、验收环境、已部署环境的入口地址和身份账号资料，再运行 init。接入产生的配置和适配写在看板数据目录；产品仓库约定交给开发者，由开发者决定是否写进自己的 AGENTS.md。
 

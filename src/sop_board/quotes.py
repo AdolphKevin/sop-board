@@ -69,7 +69,7 @@ def marks(text):
     return [line.lstrip()[1:].strip() for line, quoted in lined(text) if quoted and worded(line)]
 
 
-def lined(text):
+def lined(text, *, include_code=True):
     """[(一行, 是不是引用)]。"""
     result, fence = [], None
     for line in text.split('\n'):
@@ -82,7 +82,8 @@ def lined(text):
         else:
             result.append((line, line.lstrip().startswith('>')))
             continue
-        result.append((line, False))
+        if include_code:
+            result.append((line, False))
     return result
 
 
@@ -92,11 +93,10 @@ def pieces(quote):
     return [piece for piece in found if worded(piece)]
 
 
-def mark(text):
-    """一条规则的样子 {body, quotes}：自己的话与引用的原文各一份摘要，据此看出改的是哪一边。
-    只改引用别的规则的写法、写明出自哪份资料的那一行或排版时不变。"""
+def own_lines(text, *, include_code=True):
+    """规则自己的话，去掉引用与紧邻引用的出处说明。"""
     own, above = [], None
-    for line, quoted in lined(text):
+    for line, quoted in lined(text, include_code=include_code):
         if quoted:
             if above is not None and LEAD_IN.match(own[above]):
                 del own[above:]
@@ -104,7 +104,13 @@ def mark(text):
         else:
             own.append(line)
             above = len(own) - 1 if line.strip() else above
-    return dict(body=sop_rules.meaning('\n'.join(own))[:16],
+    return own
+
+
+def mark(text):
+    """一条规则的样子 {body, quotes}：自己的话与引用的原文各一份摘要，据此看出改的是哪一边。
+    只改引用别的规则的写法、写明出自哪份资料的那一行或排版时不变。"""
+    return dict(body=sop_rules.meaning('\n'.join(own_lines(text)))[:16],
                 quotes=sorted({hashlib.sha256('…'.join(pieces(quote)).encode()).hexdigest()[:16] for quote in marks(text)}))
 
 

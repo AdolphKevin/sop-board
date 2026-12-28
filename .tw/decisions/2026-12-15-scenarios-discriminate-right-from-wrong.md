@@ -1,11 +1,11 @@
 ---
 title: "验收场景按能否区分正确与错误的实现来选例子，不靠增加场景和工序提高覆盖"
-scope: ["self:docs/sop-guide.md", "self:src/sop_board/skills/sop-board/references/draft.md", "self:src/sop_board/prompts/author-sop.md", "self:src/sop_board/authoring.py"]
+scope: ["self:docs/sop-guide.md", "self:src/sop_board/prompts/draft.md", "self:src/sop_board/prompts/check.md", "self:src/sop_board/prompts/author-sop.md", "self:src/sop_board/authoring.py"]
 source: ["用户确认（2026-12-15）"]
 verified: {"self": {"commit": "b0bf65ddf7c441fd6ed657970f2e2a229fa2cffc", "date": "2026-12-15"}}
 status: "accepted"
 tags: ["场景选择", "选例子", "区分对错", "覆盖", "未覆盖范围", "模型判断", "检查清单", "草稿", "场景数量"]
-related: ["decisions/2026-11-12-draft-review-in-workbench.md"]
+related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md"]
 ---
 # 验收场景按能否区分正确与错误的实现来选例子，不靠增加场景和工序提高覆盖
 
@@ -13,7 +13,7 @@ related: ["decisions/2026-11-12-draft-review-in-workbench.md"]
 
 决定（用户确认，2026-12-15）：验收场景不是越多越好，场景的价值在于能把正确的实现和错误的实现区分开。
 
-- 写场景和审阅时各问一句：实现不按这条规则做（用默认值、沿用上一次的状态，或只看另一个输入）时，这条场景还会通过吗？会通过就换一个例子，不另加场景。写在指南“选能区分对错的例子”一节，起草步骤（draft.md 第 3 步）引用它，审阅检查清单第 1 项改为“场景是否忠实于 SOP 规则，且实现不按规则做时会失败”，仍是五项。
+- 写场景和审阅时各问一句：实现不按这条规则做（用默认值、沿用上一次的状态，或只看另一个输入）时，这条场景还会通过吗？会通过就换一个例子，不另加场景。写在指南“选能区分对错的例子”一节，写场景的提示词引用它；审阅时由没有参与编写的会话对每条规则问这个问题（使用者 2026-12-28，decisions/2026-12-28-one-path-for-writing-scenarios.md）。
 - 结果由模型判断时，在同一条场景里连续发送两三条同类、说法不同的输入，不另写场景。
 - 依赖模型判断或实现难度不是放进未覆盖范围的理由，SOP 写法规则与随包提示词 author-sop.md 同步写明。
 
@@ -23,6 +23,6 @@ related: ["decisions/2026-11-12-draft-review-in-workbench.md"]
 - 放宽每个需求约 20 条场景的上限、多写场景：条数不是问题，这次 17 条都选在了区分不出对错的位置。
 
 ## 后果
-- 场景条数不变，变的是选哪个例子；不新增命令、工序或场景字段。
+- 场景条数不变，变的是选哪个例子；不新增场景字段。2026-12-28 加了一步核对，同时去掉了确认命令和单独的合并流程：只问作者自己时，作者没想到的错误实现仍然漏掉。
 - 这个问题依赖作者想得到可能的错误实现，不保证所有缺陷都能被场景抓住；它针对的是“例子选在对错实现结果相同的位置”这一类遗漏。
 - 已确认的场景不因这次改动自动改写；之后改到相关规则或补缺陷场景时，按同一个问题重选例子。

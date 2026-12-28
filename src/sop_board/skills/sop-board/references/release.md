@@ -9,7 +9,7 @@
 
 使用者说某个分支已经上线时：
 
-1. 定下读哪份场景：当前检出就是上线的那份代码时直接登记；已经在别的分支上工作时用 `--ref <上线的那个提交>`（如 `origin/main` 或发版标签，先 `git fetch`），不要切分支，也不要在带着未上线场景的分支上不带 `--ref` 登记，否则那些场景会被记成已上线。不带 `--ref` 时运行 `sop-board status --json`，`invalid_files` 为空才能登记；`counts.draft` 的草稿不进上线记录，告诉使用者有几条。
+1. 定下读哪份场景：当前检出就是上线的那份代码时直接登记；已经在别的分支上工作时用 `--ref <上线的那个提交>`（如 `origin/main` 或发版标签，先 `git fetch`），不要切分支，也不要在带着未上线场景的分支上不带 `--ref` 登记，否则那些场景会被记成已上线。不带 `--ref` 时运行 `sop-board status --json`，`invalid_files` 为空才能登记；`counts.draft` 的待审场景不进上线记录，告诉使用者有几条。
 2. 问清两件事（使用者已经说了的不问）：这次上线的名称；是否整体经人工验收。
 3. `sop-board release add <名称> [--ref <上线的那个提交>] [--human-accepted] [--branch <上线的分支>] [--note <说明>]`。上线的分支已合并或删除时用 `--branch` 写它的名字，记下那条分支上登记的处置；给了 `--ref` 而不写 `--branch` 时分支取 ref 去掉 `origin/`。
 4. 转述输出：`shipped`（这次带上线的场景条数，其中 `new` 新增、`changed` 口径变更）、`states`（这些场景上线时各状态的条数）、`without_pass`（其中不是通过的条数）与 `rules`（SOP 规则的 `new`、`changed`、`removed`）。`total` 与 `rules.total` 是上线时全部的条数，只作附注，不要把它们当作这次上线的状态转述。

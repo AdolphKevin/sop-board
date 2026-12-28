@@ -1,0 +1,34 @@
+metadata:
+  requirement: 按签收日期判断退款期限
+  version: 1
+  owner: 演示负责人
+  sources:
+    - {ref: refund.md, version: 1, confirmed_by: 演示负责人}
+sops:
+  - id: SHOP-R1
+    title: 买家申请退款
+    actor: 买家
+    entry: 退款接口 POST /api/refunds
+    scenarios:
+      - id: SHOP-R1-P02
+        title: 签收第 7 天申请 → 退回实付的 45.50 元
+        polarity: positive
+        actor: 买家
+        priority: P0
+        verify: api
+        refs: ["refund.md#R1", "refund.md#R2"]
+        initial_state: ["订单 E 实付 45.50 元，已签收 7 天，没有退款记录"]
+        steps: ["POST /api/refunds，order_id 为订单 E，不填金额", "GET /api/refunds?order_id=订单 E"]
+        expected: ["返回 201，状态已退款，金额 45.50 元", "查询只有一条订单 E 的退款，金额 45.50 元"]
+        forbidden_effects: ["提示已超过退款申请期限", "多退或少退"]
+      - id: SHOP-R1-P03
+        title: 下单 20 天后才签收，签收第 2 天申请 → 照常退款
+        polarity: positive
+        actor: 买家
+        priority: P0
+        verify: api
+        refs: ["refund.md#R1"]
+        initial_state: ["订单 F 实付 60 元，22 天前下单，2 天前签收，没有退款记录"]
+        steps: ["GET /api/orders?id=订单 F 核对下单和签收时间", "POST /api/refunds，order_id 为订单 F，不填金额"]
+        expected: ["订单显示下单距今 22 天、签收距今 2 天", "退款接口返回 201，状态已退款，金额 60.00 元"]
+        forbidden_effects: ["按下单日判定超过退款申请期限"]

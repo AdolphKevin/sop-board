@@ -2,7 +2,6 @@ metadata:
   requirement: "演示商城退款：签收 7 天内（含第 7 天）可申请，退款金额等于实付，每单只退一次；商家在订单页看到退款状态"
   version: 1
   owner: "演示负责人"
-  status: confirmed
   sources:
     - {ref: "docs/prd/refund.md", version: "演示 v1", confirmed_by: "演示负责人"}
 sops:
@@ -13,7 +12,8 @@ sops:
     scenarios:
       - id: SHOP-R1-P01
         polarity: positive
-        title: 签收 3 天的订单申请退款成功，金额等于实付
+        title: 签收 3 天后申请退款 → 退回实付的 99.00 元
+        refs: ["refund.md#R1", "refund.md#R2"]
         actor: 买家
         priority: P0
         verify: api
@@ -24,7 +24,8 @@ sops:
       - id: SHOP-R1-N01
         polarity: negative
         negative_type: stale-input
-        title: 签收 8 天的订单申请退款被拒绝
+        title: 签收 8 天后申请退款 → 提示已超过退款申请期限
+        refs: ["refund.md#R1"]
         actor: 买家
         priority: P0
         verify: api
@@ -35,7 +36,8 @@ sops:
       - id: SHOP-R1-N02
         polarity: negative
         negative_type: duplicate
-        title: 已退款订单再次申请被拒绝
+        title: 已退款订单再次申请 → 提示该订单已退款
+        refs: ["refund.md#R2"]
         actor: 买家
         priority: P1
         verify: api
@@ -47,11 +49,11 @@ sops:
     title: 商家查看退款状态
     actor: 商家
     entry: 订单页 /orders
-    negative_exempt: 只读页面；未登录跳转登录页由 SHOP-W1-P01 的前置覆盖
     scenarios:
       - id: SHOP-W1-P01
         polarity: positive
-        title: 商家在订单页看到已退款订单的状态
+        title: 商家查看已退款订单 → 订单页显示已退款
+        refs: ["refund.md#R2"]
         actor: 商家
         priority: P0
         verify: web

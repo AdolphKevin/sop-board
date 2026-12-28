@@ -9,8 +9,8 @@
 //   有筛选或搜索时只作用于当前显示的结果。左栏可隐藏，隐藏状态记在 localStorage，两页共用。
 //   左栏右边缘的手柄可拖拽调宽（240px 到窗口宽度的 60%，双击恢复 360px），宽度记在 localStorage，两页共用、不分项目。
 //   文件、节点与场景标题悬停显示全文。
-// - 草稿审阅（工作台“草稿”筛选）：草稿场景详情依次为 文件 › 节点 路径、四要素、SOP 规则原文、检查清单、批注、「同意」；
-//   草稿文件与节点行的「审阅」打开文件面板或节点面板。同意后自动打开同一文件中下一条待审场景。
+// - 审阅按规则对照待审场景，在当前分支批注与同意。
+
 // - 业务 SOP：左栏 文档→章节→问题 树，右栏显示所选一节；待确认问题按“答复”小节标出已答复 / 待答复。
 (() => {
   const config = JSON.parse(document.getElementById('board-config').textContent);
@@ -121,7 +121,7 @@
 
   // ---- 占用：有没做完的工作或在跑的环境时，仓库和共享库改不了，点开就说清楚 ----
 
-  const WORK_KINDS = {run: ['次验收', '做完'], distill: ['次沉淀测试', '做完'], merge: ['次合并用例', '做完'], author: ['份业务 SOP', '写完'], draft: ['份场景草稿', '写完']};
+  const WORK_KINDS = {run: ['次验收', '做完'], distill: ['次沉淀测试', '做完'], author: ['份业务 SOP', '写完'], draft: ['次写场景', '写完'], check: ['次核对场景', '做完']};
   function occupantsText(occupants) {
     const count = new Map();
     for (const item of occupants) {
@@ -562,7 +562,7 @@
   const agentText = agent => [RUNNERS[agent.runner] || agent.runner, agent.model, agent.effort ? `推理强度${EFFORTS[agent.effort] || agent.effort}` : null].filter(Boolean).join(' · ');
 
   function runnerForm(close) {
-    const parts = [['run', '验收场景'], ['distill', '把通过的场景写成测试']].map(([kind, title]) => {
+    const parts = [['run', '验收场景'], ['distill', '把通过的场景写成测试'], ['check', '核对场景有没有写漏']].map(([kind, title]) => {
       const now = agentOf(kind), at = key => `agents.${kind}.${key}`;
       const runner = choiceInput(Object.entries(RUNNERS), now.runner), model = textInput(now.model, {placeholder: '不填就用它自己的默认'});
       const effort = choiceInput([['', '用它自己的默认'], ...Object.entries(EFFORTS)], now.effort);
@@ -648,8 +648,12 @@
       now: () => { const names = Object.keys(settingsPart('repositories').repos || {}); return names.length && [el('b', {}, `${names.length} 个`), `：${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}`]; }},
     environments: {title: '验收环境', why: 'AI 在哪套环境里验收。“本机”由看板启动，别的环境只填访问地址。', missing: '还没有', view: environmentsView, edit: true,
       now: () => { const all = Object.entries(settingsPart('environment').environments || {}); return all.length && all.flatMap(([name, item], i) => [i ? '；' : '', el('b', {}, name), item?.about ? '，' + item.about : '']); }},
-    runner: {title: '谁来执行', why: '在看板上点“启动”时，用哪个 AI 去验收、去沉淀测试。', form: runnerForm,
-      now: () => { const [run, distill] = ['run', 'distill'].map(kind => agentText(agentOf(kind))); return run === distill ? [el('b', {}, run), '，验收和沉淀都用它'] : [el('b', {}, run), ' 验收，', el('b', {}, distill), ' 沉淀测试']; }},
+    runner: {title: '谁来执行', why: '选择验收场景、沉淀测试和核对场景时使用的 AI。', form: runnerForm,
+      now: () => {
+        const [run, distill, check] = ['run', 'distill', 'check'].map(kind => agentText(agentOf(kind)));
+        return run === distill && run === check ? [el('b', {}, run), '，验收、沉淀和核对都用它']
+          : [el('b', {}, run), ' 验收，', el('b', {}, distill), ' 沉淀测试，', el('b', {}, check), ' 核对场景'];
+      }},
     stall: {title: '多久没结果算卡住', why: 'AI 做一条场景超过这个时间还没结果，看板就提醒它。不会中断它。',
       now: () => el('b', {}, `${Math.round((settingsPart('environment').scenario_timeout || 900) / 6) / 10} 分钟`),
       form: close => { const input = numberInput(Math.round((settingsPart('environment').scenario_timeout || 900) / 6) / 10, {min: 0.1, max: 1440, step: 'any', required: true});
@@ -881,6 +885,7 @@
     host.replaceChildren(el('button', {class: 'signer-button', type: 'button', title: '修改署名', onclick: openSigner},
       el('span', {class: 'signer-label'}, '署名'), el('strong', {}, name || '未填写'),
       !storedName() && name ? el('span', {class: 'muted'}, '（本机操作者）') : null));
+    for (const button of document.querySelectorAll('[data-revoke]')) button.hidden = button.dataset.owner !== name;
     for (const line of document.querySelectorAll('[data-signer]')) fillSignerLine(line);
   }
 
@@ -1059,12 +1064,11 @@
   // ---- 工作台 ----
 
   const LABELS = {'fail': '失败', 'blocked': '受阻', 'changed': '需求变更', 'distill': '待沉淀', 'review': '待人工复核',
-    'not-run': '未执行', 'pass': '通过', 'skip': '跳过', 'draft': '草稿'};
+    'not-run': '未执行', 'pass': '通过', 'skip': '跳过', 'draft': '待审'};
   const VERDICTS = [['pass', '通过'], ['fail', '不通过'], ['blocked', '阻塞'], ['changed', '需求变更']];
   const BADGES = ['review', 'distill'];
   const DISPOSITIONS = {human: '由人验收', shelved: '已搁置'};
-  // selected：右栏打开的场景键；panel：右栏打开的草稿文件面板（node 为空）或节点面板。
-  const board = {data: null, signature: '', options: '', scopes: '', filter: null, search: '', selected: null, panel: null};
+  const board = {data: null, signature: '', options: '', scopes: '', filter: null, search: '', selected: null};
   // 上线遗留：已上线、现在不是通过、上线之后没有新结果，而且本分支没有处置。单列为“已上线”，不算在各状态里。
   const leftoverOf = item => (item.leftover && !item.disposition ? item.leftover : null);
 
@@ -1113,9 +1117,10 @@
       fillScope(data);
     }
     const signature = JSON.stringify([data.counts, data.files.map(f => [f.name, f.invalid, f.nodes]),
-      Object.entries(data.items).map(([k, v]) => [k, v.state, v.distill, v.review, v.title, v.draft_review, v.disposition,
+      Object.entries(data.items).map(([k, v]) => [k, v.state, v.distill, v.review, v.title, v.disposition,
         v.leftover?.label, v.release?.id, v.release?.changed]), data.stats, scopes]);
     const first = !board.signature;
+    reviewCount(data.pending_count);
     const viewChanged = !first && data.checkout !== board.data.checkout;
     board.data = data;
     if (!viewChanged && signature === board.signature) return;
@@ -1123,84 +1128,18 @@
     if (first || viewChanged) fillCheckouts(data.checkouts, data.checkout);
     if (viewChanged) {
       board.selected = null;
-      board.panel = null;
     }
     renderFilters();
     renderTree();
     if (viewChanged) {
       $('#detail').replaceChildren();
       showWorkbenchLocation();
-    } else if (!first && !board.selected && !board.panel) renderOverview();
+    } else if (!first && !board.selected) renderOverview();
   }
 
-  // ---- 草稿审阅：进度、「审阅」按钮与面板地址 ----
-
-  const isDraftFile = name => board.data.files.some(f => f.name === name && f.status === 'draft' && !f.invalid);
-
-  function draftKeys(fileName, nodeId = null) {
-    const file = board.data.files.find(f => f.name === fileName);
-    if (!file || file.invalid) return [];
-    return file.nodes.filter(node => !nodeId || node.id === nodeId)
-      .flatMap(node => node.scenarios).filter(key => board.data.items[key]);
-  }
-
-  function draftProgress(fileName, nodeId = null) {
-    const keys = draftKeys(fileName, nodeId);
-    const count = state => keys.filter(key => board.data.items[key].draft_review?.state === state).length;
-    return {total: keys.length, pending: count('pending'), annotated: count('annotated'), approved: count('approved')};
-  }
-
-  const progressText = p => `待审 ${p.pending}、有批注 ${p.annotated}、已同意 ${p.approved}`;
-  const progressTag = p => el('span', {class: 'tag progress ' + (p.total && p.approved === p.total ? 'pass' : 'draft'),
-    title: progressText(p)}, `已同意 ${p.approved}/${p.total}`);
-
-  // 「审阅」按钮在分组标题行里：阻止默认动作，点它不会展开或收起分组。
-  function reviewTools(fileName, nodeId = null) {
-    return [progressTag(draftProgress(fileName, nodeId)),
-      el('button', {type: 'button', class: 'review-open',
-        title: nodeId ? '打开节点面板：本组场景的四要素与同意' : '打开文件面板：需求说明、来源、审阅进度与文件级批注',
-        onclick: event => { event.preventDefault(); event.stopPropagation(); openPanel(fileName, nodeId); }}, '审阅')];
-  }
-
-  const panelHash = (file, node) => 'review:' + file + (node ? '#' + node : '');
   const setHash = value => {
     if (decodeURIComponent(location.hash.slice(1)) !== value) history.replaceState(null, '', '#' + encodeURIComponent(value).replace(/%23/g, '#'));
   };
-
-  function parsePanel(hash) {
-    if (!hash.startsWith('review:')) return null;
-    const rest = hash.slice('review:'.length);
-    const index = rest.indexOf('#');
-    return index < 0 ? {file: rest, node: null} : {file: rest.slice(0, index), node: rest.slice(index + 1)};
-  }
-
-  function markPanel() {
-    const current = board.panel ? panelHash(board.panel.file, board.panel.node) : null;
-    for (const summary of $('#tree').querySelectorAll('summary[data-panel]')) summary.classList.toggle('selected', summary.dataset.panel === current);
-  }
-
-  function openPanel(file, node = null, {notice = null} = {}) {
-    $('#tree').querySelector('.scenario.selected')?.classList.remove('selected');
-    board.selected = null;
-    board.panel = {file, node};
-    markPanel();
-    setHash(panelHash(file, node));
-    loadPanel({notice});
-  }
-
-  function nextPending(file, currentKey) {
-    const keys = draftKeys(file);
-    const index = keys.indexOf(currentKey);
-    const order = keys.slice(index + 1).concat(keys.slice(0, Math.max(index, 0)));
-    return order.find(key => board.data.items[key]?.draft_review?.state === 'pending') || null;
-  }
-
-  // 内网须署名；本机不填时由看板以本机操作者署名。
-  function approverName(message) {
-    const by = storedName() || null;
-    if (!config.local && !by) { message.textContent = '请先填写姓名（右上角“署名”）再操作'; openSigner(); return undefined; }
-    return by;
-  }
 
   function matches(key, item) {
     if (BADGES.includes(board.filter)) {
@@ -1210,7 +1149,7 @@
     } else if (board.filter === 'shipped') {
       if (!leftoverOf(item)) return false;
     } else if (board.filter && (item.disposition || leftoverOf(item) || item.state !== board.filter)) return false;
-    // 搜索也匹配 refs：按规则（refund.md#R3）或来源（inbox:12、缺陷单号）找场景。
+    // 搜索也匹配 refs：按规则（refund.md#R3）找场景。
     const text = board.search.trim().toLowerCase();
     return !text || key.toLowerCase().includes(text) || item.title.toLowerCase().includes(text)
       || (item.refs || []).some(ref => ref.toLowerCase().includes(text));
@@ -1221,7 +1160,7 @@
     const chip = (name, label, count) => el('button', {type: 'button', class: 'filter' + (board.filter === name ? ' active' : ''),
       onclick: () => { board.filter = board.filter === name ? null : name; renderFilters(); renderTree(); }},
       name ? el('span', {class: `dot ${name}`}) : null, label, el('span', {class: 'count'}, count));
-    const always = ['fail', 'review', 'not-run', 'pass'];
+    const always = ['fail', 'review', 'not-run', 'pass', 'draft'];
     $('#filters').replaceChildren(chip(null, '全部', board.data.total),
       ...config.states.concat(BADGES).filter(name => counts[name] || always.includes(name) || board.filter === name)
         .map(name => chip(name, LABELS[name] || name, counts[name] || 0)),
@@ -1229,12 +1168,10 @@
       chip('human', '由人验收', counts.disposed.human), chip('shelved', '搁置', counts.disposed.shelved));
   }
 
-  // 草稿场景的状态点按审阅状态（待审、有批注、已同意）显示；标题、编号悬停显示全文，状态点悬停显示状态与原因。
   function scenarioRow(key, item) {
-    const draft = item.draft_review, leftover = leftoverOf(item);
-    const dot = draft ? `draft-${draft.state}` : leftover ? 'shipped' : item.state;
-    const hint = draft ? `草稿 · ${draft.label}` + (draft.approvers?.length ? `（${draft.approvers.join('、')}）` : '')
-      : leftover ? `${leftover.label}（上线 #${leftover.release} ${leftover.name}，${leftover.at}）；现在的状态：${item.label}`
+    const leftover = leftoverOf(item);
+    const dot = leftover ? 'shipped' : item.state;
+    const hint = leftover ? `${leftover.label}（上线 #${leftover.release} ${leftover.name}，${leftover.at}）；现在的状态：${item.label}`
       : item.label + (item.reason ? '：' + item.reason : '');
     return el('div', {class: 'row scenario selectable' + (board.selected === key ? ' selected' : ''), role: 'treeitem', tabindex: 0,
       'data-key': key, onclick: () => select(key), onkeydown: event => {
@@ -1270,7 +1207,6 @@
           continue;
         }
         let fileCount = 0;
-        const draft = file.status === 'draft';
         // 场景少的文件缺省展开节点；大文件缺省只列节点，像目录一样逐个展开。
         const smallFile = file.nodes.reduce((sum, node) => sum + node.scenarios.length, 0) <= 40;
         const nodes = file.nodes.map(node => {
@@ -1280,23 +1216,19 @@
           const details = group(`n:${file.name}#${node.id}`, smallFile, filtering,
             el('span', {class: 'group-label'}, el('span', {class: 'nid', title: node.id}, node.id),
               el('span', {class: 'ntitle', title: node.title}, node.title),
-              draft ? reviewTools(file.name, node.id) : el('span', {class: 'count'}, keys.length)),
+              el('span', {class: 'count'}, keys.length)),
             el('div', {class: 'rows'}, keys.map(key => scenarioRow(key, board.data.items[key]))), 'group node');
-          if (draft) details.querySelector('summary').dataset.panel = panelHash(file.name, node.id);
           return details;
         }).filter(Boolean);
         if (!nodes.length) continue;
         const details = group('f:' + file.name, true, filtering,
           el('span', {class: 'group-label'}, el('span', {class: 'fname', title: file.name}, file.name),
-            draft ? el('span', {class: 'tag draft'}, '草稿') : null,
-            draft ? reviewTools(file.name) : el('span', {class: 'count'}, fileCount)),
+            el('span', {class: 'count'}, fileCount)),
           el('div', {class: 'nodes'}, nodes), 'group file');
-        if (draft) details.querySelector('summary').dataset.panel = panelHash(file.name, null);
         files.push(details);
       }
       tree.replaceChildren(...(files.length ? files : [el('p', {class: 'muted pad'}, '没有符合条件的场景')]));
     });
-    markPanel();
   }
 
   function reveal(key, {initial = false} = {}) {
@@ -1313,8 +1245,6 @@
     const tree = $('#tree');
     tree.querySelector('.scenario.selected')?.classList.remove('selected');
     board.selected = key;
-    board.panel = null;
-    markPanel();
     const row = tree.querySelector(`[data-key="${CSS.escape(key)}"]`);
     row?.classList.add('selected');
     if (fromHash && !(row && shown(row))) reveal(key, {initial});
@@ -1532,18 +1462,17 @@
     return card;
   }
 
-  // ---- 草稿审阅：场景详情、批注、同意 ----
+  // ---- 待审场景的详情与批注 ----
 
   const NOTE_STATUS = {open: '待处理', adopted: '已采纳', rejected: '未采纳'};
 
   function noteItem(note) {
-    return el('li', {}, el('div', {}, note.target === 'file' ? el('span', {class: 'chip'}, '整个文件') : null, ' ', note.text),
+    return el('li', {}, el('div', {}, el('span', {class: 'chip'}, note.target), ' ', note.text),
       el('div', {class: 'muted small'}, `#${note.id} · ${note.author} · ${note.created_at} · ${NOTE_STATUS[note.status] || note.status}` +
         (note.note ? ` · 处理说明：${note.note}` : '')));
   }
 
-  // 批注表单：target 为场景编号或 'file'。提交后刷新左栏（审阅状态随之变化）与当前右栏。
-  function annotationForm({checkout, file, target, placeholder, refresh}) {
+  function annotationForm({checkout, target, placeholder, refresh}) {
     const text = el('textarea', {name: 'text', rows: 4, placeholder, required: true});
     const message = el('p', {class: 'message'});
     const signer = el('p', {class: 'signed-as', 'data-signer': ''});
@@ -1553,7 +1482,7 @@
       if (!displayName()) { message.textContent = '请先填写姓名（右上角“署名”）'; openSigner(); return; }
       if (!text.value.trim()) return;
       try {
-        await post('/api/annotate', {checkout, file, target, text: text.value.trim(), by: displayName()});
+        await post('/api/annotate', {checkout, target, text: text.value.trim(), by: displayName()});
         await loadBoard();
         await refresh();
       } catch (error) { message.textContent = '提交失败：' + error.message; }
@@ -1564,51 +1493,9 @@
     const list = data.annotations?.length ? el('ul', {class: 'notes'}, data.annotations.map(noteItem))
       : el('p', {class: 'muted small'}, '还没有批注');
     return el('div', {class: 'card'}, el('h3', {}, '批注'),
-      el('p', {class: 'muted small'}, '对照检查清单发现问题时写批注，开发者的会话按批注修订场景；有未处理的批注时不能同意。'), list,
-      annotationForm({checkout: data.checkout, file: data.scene.file, target: data.scene.id,
+      el('p', {class: 'muted small'}, '请写明需要修订的地方。'), list,
+      annotationForm({checkout: data.checkout, target: data.scene.id,
         placeholder: '写明哪一条要怎样改，例如：预期缺少具体金额', refresh: () => loadDetail(data.key, {keep: true})}));
-  }
-
-  // 同意记录：只有自己的同意带“撤销”。
-  function approvalList(approvals, checkout, refresh, message) {
-    const me = displayName();
-    if (!approvals.length) return el('p', {class: 'muted small'}, '当前内容还没有人同意');
-    return el('ul', {class: 'approvals'}, approvals.map(a => el('li', {},
-      el('span', {class: 'pill draft-approved'}, '同意'), el('strong', {}, a.by), el('span', {class: 'muted small'}, a.at),
-      a.by === me ? el('button', {type: 'button', class: 'link', onclick: async () => {
-        try { await post('/api/unapprove', {checkout, approval: a.id, by: storedName() || null}); await loadBoard(); await refresh(); }
-        catch (error) { message.textContent = '撤销失败：' + error.message; }
-      }}, '撤销我的同意') : null)));
-  }
-
-  function approveCard(data, notice) {
-    const review = data.draft;
-    const active = review.approvals.filter(a => a.active);
-    const mine = active.some(a => a.by === displayName());
-    const blocked = review.state === 'annotated';
-    const message = el('p', {class: 'message'}, notice || '');
-    const signer = el('p', {class: 'signed-as', 'data-signer': ''});
-    fillSignerLine(signer);
-    const refresh = () => loadDetail(data.key, {keep: true});
-    const button = el('button', {type: 'button', class: 'primary block', disabled: blocked || mine, onclick: async () => {
-      const by = approverName(message);
-      if (by === undefined) return;
-      button.disabled = true;
-      message.textContent = '提交中…';
-      try {
-        const result = await post('/api/approve', {checkout: data.checkout, file: data.scene.file, scenario: data.scene.id,
-          fingerprint: data.scene.fingerprint, by});
-        await loadBoard();
-        const next = nextPending(data.scene.file, data.key);
-        const done = `已同意 ${data.scene.id}（${result.approved_by}）`;
-        if (next) select(next, {fromHash: true, notice: `${done}，已打开 ${data.scene.file} 的下一条待审场景`});
-        else await loadDetail(data.key, {keep: true, notice: `${done}；${data.scene.file} 没有待审场景`});
-      } catch (error) { message.textContent = '同意失败：' + error.message; button.disabled = blocked || mine; }
-    }}, mine ? '你已同意' : '同意');
-    return el('div', {class: 'card approve-card'}, el('h3', {}, '同意'),
-      approvalList(active, data.checkout, refresh, message),
-      blocked ? el('p', {class: 'hint'}, '有未处理的批注，暂时不能同意：等开发者的会话按批注修订或说明不采纳后再审阅。') : null,
-      signer, button, message);
   }
 
   function rulesBlock(rules) {
@@ -1618,50 +1505,14 @@
     return section('SOP 规则原文', items.length ? items : el('p', {class: 'muted'}, '场景没有 refs，无法对照 SOP 规则原文'));
   }
 
-  function checklistBlock(items) {
-    return section('审阅检查清单', el('ol', {class: 'checklist'}, items.map(text => el('li', {}, text))),
-      el('p', {class: 'muted small'}, '逐项核对：有问题写批注；都没有问题时点「同意」。'));
-  }
-
-  function reviewHistory(data) {
-    const events = data.draft.approvals.map(a => ({at: a.at, node: el('li', {class: 'event'}, el('div', {class: 'event-head'},
-      pill(a.active ? 'draft-approved' : 'skip', a.active ? '同意' : a.revoked_at ? '已撤销的同意' : '旧内容上的同意（已失效）'),
-      el('span', {class: 'muted'}, a.at), el('span', {class: 'muted'}, a.by)),
-      a.revoked_at ? el('p', {class: 'muted small'}, `撤销于 ${a.revoked_at}`) : null)}))
-      .concat(data.annotations.map(note => ({at: note.created_at, node: el('li', {class: 'event'}, el('div', {class: 'event-head'},
-        pill(note.status === 'open' ? 'draft-annotated' : 'skip', note.target === 'file' ? '文件级批注' : '批注'),
-        el('span', {class: 'muted'}, note.created_at), el('span', {class: 'muted'}, `${note.author} · ${NOTE_STATUS[note.status] || note.status}`)),
-        el('p', {}, note.text))})))
-      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-    return el('details', {class: 'block history'}, el('summary', {}, el('h3', {}, '审阅记录'), el('span', {class: 'muted'}, `${events.length} 条`)),
-      events.length ? el('ul', {class: 'timeline'}, events.map(e => e.node)) : el('p', {class: 'muted'}, '没有记录'));
-  }
-
-  // 草稿场景详情：路径（点哪一级打开哪一级的面板）、四要素、SOP 规则原文、检查清单、批注、同意、审阅记录；没有复测表单。
-  function draftDetail(data, notice) {
-    const scene = data.scene, review = data.draft;
-    const reason = review.state === 'approved' ? `同意人：${review.approvers.join('、')}`
-      : review.state === 'annotated' ? '有未处理的批注' : '当前内容还没有人同意';
+  function draftDetail(data) {
+    const scene = data.scene;
     return el('div', {class: 'detail-grid single'}, el('div', {class: 'main'},
-      el('nav', {class: 'crumbs', 'aria-label': '草稿路径'},
-        el('button', {type: 'button', class: 'crumb', title: '打开文件面板', onclick: () => openPanel(scene.file)}, scene.file),
-        el('span', {}, '›'),
-        el('button', {type: 'button', class: 'crumb', title: '打开节点面板', onclick: () => openPanel(scene.file, scene.node)},
-          `${scene.node} ${scene.node_title || ''}`)),
+      el('div', {class: 'crumbs'}, scene.file, ' › ', scene.node_title),
       el('h1', {}, scene.title),
-      el('div', {class: 'meta'}, el('span', {class: 'sid big'}, data.key),
-        el('span', {class: 'chip'}, scene.priority), el('span', {class: 'chip'}, '入口 ' + scene.verify),
-        el('span', {class: 'chip'}, scene.polarity === 'positive' ? '正向' : '反向' + (scene.negative_type ? ' · ' + scene.negative_type : '')),
-        el('span', {class: 'chip'}, '角色 ' + scene.actor), pill('draft', '草稿')),
-      el('div', {class: `banner draft-${review.state}`}, pill(`draft-${review.state}`, review.label), el('span', {class: 'reason'}, reason),
-        el('span', {class: 'muted small'}, '草稿确认后才进入执行')),
-      inflightBlock(data.inflight_elsewhere, data.key),
-      ...contentSections(scene),
-      rulesBlock(data.rules),
-      checklistBlock(data.checklist),
-      annotationCard(data),
-      approveCard(data, notice),
-      reviewHistory(data)));
+      el('div', {class: 'meta'}, data.key, pill('draft', '待审'), scene.actor, scene.verify,
+        el('a', {href: '/p/' + encodeURIComponent(config.project) + '/review?' + query()}, '去审阅页')),
+      inflightBlock(data.inflight_elsewhere, data.key), ...contentSections(scene), rulesBlock(data.rules), annotationCard(data)));
   }
 
   function contentSections(scene) {
@@ -1669,100 +1520,6 @@
       section('步骤', numbered(scene.steps, 'steps')),
       section('预期', numbered(scene.expected, 'expected')),
       section('禁止', numbered(scene.forbidden_effects, 'forbidden'))];
-  }
-
-  // ---- 草稿审阅：文件面板与节点面板 ----
-
-  async function loadPanel({keep = false, notice = null} = {}) {
-    const panel = board.panel;
-    if (!panel) return;
-    const pane = $('#detail');
-    let data;
-    try { data = await api('/api/draft?' + query({file: panel.file})); }
-    catch (error) {
-      if (board.panel === panel) pane.replaceChildren(el('div', {class: 'empty'}, el('p', {class: 'finding'}, error.message)));
-      return;
-    }
-    if (board.panel !== panel || data.checkout !== board.data.checkout) return;
-    const top = pane.scrollTop;
-    pane.replaceChildren(el('div', {class: 'detail-grid single'}, el('div', {class: 'main'},
-      panel.node ? nodePanel(data, panel.node, notice) : filePanel(data, notice))));
-    pane.scrollTop = keep ? top : 0;
-  }
-
-  const countOf = (rows, state) => rows.filter(row => row.review === state).length;
-  const rowsProgress = rows => ({total: rows.length, pending: countOf(rows, 'pending'), annotated: countOf(rows, 'annotated'), approved: countOf(rows, 'approved')});
-
-  function filePanel(data, notice) {
-    const p = data.progress;
-    const fileOpen = data.open_annotations.filter(a => a.target === 'file').length;
-    const blockers = [p.pending ? `待审 ${p.pending} 条` : null, p.annotated ? `有批注 ${p.annotated} 条` : null,
-      fileOpen ? `文件级批注未处理 ${fileOpen} 条` : null].filter(Boolean);
-    const refresh = () => loadPanel({keep: true});
-    return [
-      el('div', {class: 'crumbs'}, el('span', {}, data.file)),
-      el('h1', {}, data.file, ' ', pill('draft', '草稿')),
-      notice ? el('p', {class: 'notice'}, notice) : null,
-      section('需求说明', el('p', {}, data.requirement || '—'), el('p', {class: 'muted small'}, `版本 ${data.version ?? '—'}`)),
-      section('来源', data.sources?.length ? el('ul', {class: 'plain'}, data.sources.map(s =>
-        el('li', {}, `${s.ref}（版本 ${s.version}，确认人 ${s.confirmed_by}）`))) : el('p', {class: 'muted'}, '无')),
-      section('审阅进度', el('p', {class: 'progress-line'}, `${progressText(p)}（共 ${data.total} 条）`),
-        el('ul', {class: 'node-list'}, data.nodes.map(node => el('li', {},
-          el('button', {type: 'button', class: 'link-row', onclick: () => openPanel(data.file, node.id)},
-            el('span', {class: 'nid'}, node.id), el('span', {class: 'ntitle'}, node.title), progressTag(rowsProgress(node.scenarios))))))),
-      data.ready
-        ? el('div', {class: 'banner draft-approved'}, pill('draft-approved', '可以确认'),
-          el('span', {class: 'reason'}, '全部场景已同意，没有未处理的批注；由开发者的会话运行确认命令。'),
-          config.local && data.command ? el('code', {class: 'command'}, data.command) : null)
-        : el('div', {class: 'banner draft'}, pill('draft', '还不能确认'), el('span', {class: 'reason'}, blockers.join('；'))),
-      el('div', {class: 'card'}, el('h3', {}, '文件级批注'),
-        el('p', {class: 'muted small'}, '针对整个文件的意见（例如漏掉的场景）。文件级批注不影响单条场景的同意，但处理完之前不能确认。'),
-        data.annotations.length ? el('ul', {class: 'notes'}, data.annotations.map(noteItem)) : el('p', {class: 'muted small'}, '还没有文件级批注'),
-        annotationForm({checkout: data.checkout, file: data.file, target: 'file', placeholder: '写明整个文件缺什么或要怎样改', refresh})),
-    ];
-  }
-
-  function nodePanel(data, nodeId, notice) {
-    const node = data.nodes.find(n => n.id === nodeId);
-    if (!node) return [el('p', {class: 'finding'}, `${data.file} 中没有节点 ${nodeId}`)];
-    const pending = node.scenarios.filter(s => s.review === 'pending');
-    const annotated = node.scenarios.filter(s => s.review === 'annotated');
-    const message = el('p', {class: 'message'}, notice || '');
-    const signer = el('p', {class: 'signed-as', 'data-signer': ''});
-    fillSignerLine(signer);
-    const refresh = () => loadPanel({keep: true});
-    const button = el('button', {type: 'button', class: 'primary block', disabled: !pending.length, onclick: async () => {
-      const by = approverName(message);
-      if (by === undefined) return;
-      button.disabled = true;
-      message.textContent = '提交中…';
-      try {
-        const result = await post('/api/approve', {checkout: data.checkout, file: data.file, node: node.id, by,
-          fingerprints: Object.fromEntries(node.scenarios.map(s => [s.id, s.fingerprint]))});
-        const text = [result.approved.length ? `已同意 ${result.approved.join('、')}（${result.approved_by}）` : '没有新同意的场景',
-          ...result.skipped.map(s => `跳过 ${s.scenario}：${s.reason}`)].join('；');
-        await loadBoard();
-        await loadPanel({keep: true, notice: text});
-      } catch (error) { message.textContent = '同意失败：' + error.message; button.disabled = false; }
-    }}, pending.length ? `同意本组 ${pending.length} 条待审场景` : '本组没有待审场景');
-    return [
-      el('nav', {class: 'crumbs', 'aria-label': '草稿路径'},
-        el('button', {type: 'button', class: 'crumb', title: '打开文件面板', onclick: () => openPanel(data.file)}, data.file),
-        el('span', {}, '›'), el('span', {}, node.id)),
-      el('h1', {}, `${node.id} ${node.title}`),
-      el('div', {class: 'meta'}, el('span', {class: 'chip'}, '角色 ' + node.actor), el('span', {class: 'chip'}, '入口 ' + node.entry),
-        progressTag(rowsProgress(node.scenarios))),
-      el('div', {class: 'card approve-card'}, el('h3', {}, '同意本组'),
-        el('p', {class: 'muted small'}, '逐条读完下面每条场景的四要素后再同意；同意逐条记录，可以逐条撤销自己的同意。'),
-        annotated.length ? el('ul', {class: 'skip-list'}, annotated.map(s => el('li', {}, `将跳过 ${s.id}：有未处理的批注`))) : null,
-        signer, button, message),
-      ...node.scenarios.map(scene => el('article', {class: 'scenario-card'},
-        el('div', {class: 'event-head'}, pill(`draft-${scene.review}`, scene.label),
-          el('button', {type: 'button', class: 'crumb', title: '打开场景详情（批注、规则原文与检查清单）', onclick: () => select(scene.key, {fromHash: true})}, scene.id),
-          el('strong', {}, scene.title)),
-        approvalList(scene.approvals, data.checkout, refresh, message),
-        ...contentSections(scene))),
-    ];
   }
 
   function localCard(data) {
@@ -1894,7 +1651,7 @@
     const current = data.history.filter(h => h.current);
     const top = pane.scrollTop;
     if (scene.draft) {
-      pane.replaceChildren(draftDetail(data, notice));
+      pane.replaceChildren(draftDetail(data));
       const disposition = dispositionCard(data);
       if (disposition) pane.append(disposition);
       pane.scrollTop = keep ? top : 0;
@@ -1914,6 +1671,8 @@
         data.state.distill ? el('span', {class: 'tag distill'}, '待沉淀') : null,
         data.state.guard ? el('span', {class: 'tag guard'}, '已沉淀') : null,
         data.state.guard?.stale ? el('span', {class: 'tag old'}, '测试对应旧内容') : null),
+      data.approval ? el('button', {type: 'button', 'data-owner': data.approval.approved_by,
+        'data-revoke': data.approval.id, hidden: data.approval.approved_by !== displayName()}, '撤销我的同意') : null,
       releaseNote(data),
       filterText(data.filters) ? el('p', {class: 'muted'}, `筛选：${filterText(data.filters)}（状态与历史只用符合条件的结论）`) : null,
       heldNote(data),
@@ -2031,9 +1790,7 @@
 
   function showWorkbenchLocation({restoreScroll = false} = {}) {
     const key = decodeURIComponent(location.hash.slice(1));
-    const panel = parsePanel(key);
-    if (panel && isDraftFile(panel.file)) openPanel(panel.file, panel.node);
-    else if (key && board.data.items[key]) select(key, {fromHash: !restoreScroll, initial: true});
+    if (key && board.data.items[key]) select(key, {fromHash: !restoreScroll, initial: true});
     else renderOverview();
   }
 
@@ -2056,10 +1813,7 @@
     window.addEventListener('pagehide', saveScroll);
     window.addEventListener('hashchange', () => {
       const next = decodeURIComponent(location.hash.slice(1));
-      const target = parsePanel(next);
-      if (target) {
-        if (isDraftFile(target.file) && !(board.panel && board.panel.file === target.file && board.panel.node === target.node)) openPanel(target.file, target.node);
-      } else if (next && next !== board.selected && board.data.items[next]) select(next, {fromHash: true});
+      if (next && next !== board.selected && board.data.items[next]) select(next, {fromHash: true});
     });
     setInterval(() => loadBoard().catch(() => {}), 15000);
   }
@@ -2294,6 +2048,10 @@
     const running = item.type === 'run' ? item.status === 'prepared' : item.status === 'running';
     if (item.in_progress) parts.push(`进行中 ${item.in_progress}`);
     if (item.unadjudicated) parts.push(`${running ? '待裁决' : '未裁决'} ${item.unadjudicated}`);
+    if (item.kind === 'check' || item.kind === 'draft') {
+      const result = item.findings;
+      return result ? `缺口 ${result.gaps} 处，标题 ${result.titles} 条，没写明 ${result.unspecified} 条` : '';
+    }
     if (item.kind === 'distill' && !parts.length) return item.status === 'submitted' ? '已登记守护索引' : '';
     return parts.join(' · ') || (item.total ? `已裁决 0/${item.total}` : '');
   }
@@ -2304,15 +2062,15 @@
     const executor = executorLabel(run);
     const [cls, label] = RUN_STATE[run.status] || ['skip', run.status];
     return el('div', {class: 'run-block'},
-      el('div', {}, el('strong', {}, `${run.kind === 'run' ? '运行' : '沉淀'} #${run.id}`), ' ', pill(cls, label),
+      el('div', {}, el('strong', {}, `${run.kind === 'run' ? '运行' : run.kind === 'draft' ? '核对' : '沉淀'} #${run.id}`), ' ', pill(cls, label),
         run.environment ? el('span', {class: 'muted'}, ` 环境 ${run.environment}`) : null,
         el('span', {class: 'muted'}, ` ${minute(run.started_at)}${run.ended_at ? ' ～ ' + minute(run.ended_at) : ''}`),
         executor ? el('span', {class: 'muted mono'}, ' ', executor) : null),
-      el('div', {class: 'mono small'}, `场景（${run.scope.length}）：` + run.scope.join('、')),
+      el('div', {class: 'mono small'}, (run.kind === 'draft' ? '规则' : '场景') + `（${run.scope.length}）：` + run.scope.join('、')),
       p ? el('div', {}, `已裁决 ${p.adjudicated}/${p.total} · 已登记 ${p.registered} · 本机暂记 ${p.local}`) : null,
       p?.in_progress?.length ? el('div', {}, '进行中：' + p.in_progress.map(x => `${x.scenario}（${minute(x.started_at)} 开始）`).join('；')) : null,
       run.unadjudicated?.length ? el('div', {}, '尚未裁决：' + run.unadjudicated.join('、')) : null,
-      el('div', {}, `登记 ${run.recorded}` + (run.voided.length ? `；内容变化未登记 ${run.voided.join('、')}` : '')
+      run.kind === 'draft' ? el('div', {}, runResult(run)) : el('div', {}, `登记 ${run.recorded}` + (run.voided.length ? `；内容变化未登记 ${run.voided.join('、')}` : '')
         + (run.not_executed.length ? `；未执行 ${run.not_executed.join('、')}` : '')),
       run.service_events?.length ? el('ul', {class: 'service-events'}, run.service_events.map(e => el('li', {class: 'muted'},
         `${minute(e.at)} ${e.operator} ${SERVICE_ACTIONS[e.action] || e.action} ${e.service}` + (e.ok ? '' : '（未完成）')
@@ -2371,10 +2129,10 @@
             onkeydown: event => { if (event.key === 'Enter') toggle(); }},
           el('td', {class: 'mono nowrap'}, (item.type === 'launch' ? '启动 #' : (item.kind === 'run' ? '运行 #' : '沉淀 #')) + item.id),
           el('td', {class: 'nowrap'}, pill(cls, label + (item.type === 'launch' && item.exit_code !== null && item.exit_code !== undefined && item.status !== 'exited' ? `（退出码 ${item.exit_code}）` : ''))),
-          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : '回归沉淀',
+          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.kind === 'check' ? '场景核对' : '回归沉淀',
             item.agent ? el('span', {class: 'muted'}, ' · ' + item.agent) : null,
             item.environment ? el('div', {class: 'muted small'}, '环境 ' + item.environment) : null),
-          el('td', {class: 'nowrap'}, `${item.scenarios} 条`),
+          el('td', {class: 'nowrap'}, item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),
           el('td', {class: 'grow'}, runResult(item),
             item.problem ? el('div', {class: 'finding small clamp'}, item.problem) : null),
           el('td', {class: 'nowrap'}, minute(item.started_at)),
@@ -2589,11 +2347,67 @@
     }
   }
 
+  function reviewCount(count) {
+    const link = $('.tabs a[href$="/review"]') || $('.tabs a[href*="/review?"]');
+    if (!link) return;
+    link.textContent = count ? '审阅 ' + count : '审阅';
+    if (checkoutName()) link.search = new URLSearchParams({checkout: checkoutName()});
+  }
+
+  async function startReview() {
+    fillCheckouts(config.checkouts, config.checkout);
+    reviewCount(config.pending);
+    const message = $('#review-message');
+    message.textContent = sessionStorage.getItem('review-result') || '';
+    sessionStorage.removeItem('review-result');
+    const send = async (button, path, body) => {
+      button.disabled = true;
+      try {
+        const result = await post(path, {checkout: config.checkout, by: displayName(), ...body});
+        if (result.approved) sessionStorage.setItem('review-result',
+          '已同意 ' + result.approved.length + ' 条。' + result.skipped.map(s => s.scenario + ' ' + s.reason).join('；'));
+        location.reload();
+      } catch (error) {
+        button.disabled = false;
+        message.textContent = error.message;
+        message.scrollIntoView({block: 'center'});
+        if (!displayName()) openSigner();
+      }
+    };
+    for (const button of document.querySelectorAll('[data-approve]')) {
+      const fingerprints = JSON.parse(button.dataset.fingerprints);
+      button.onclick = () => send(button, '/api/approve', {scenarios: Object.keys(fingerprints), fingerprints});
+    }
+    for (const button of document.querySelectorAll('[data-check]')) {
+      button.onclick = () => send(button, '/api/check', {sop: button.dataset.check});
+    }
+    for (const form of document.querySelectorAll('form[data-target]')) form.onsubmit = event => {
+      event.preventDefault();
+      send(form.querySelector('[type=submit]'), '/api/annotate', {target: form.dataset.target, text: form.elements.namedItem('text').value});
+    };
+    if (config.checking.length) setInterval(async () => {
+      if (Array.from(document.querySelectorAll('textarea')).some(field => field.value)) return;
+      const data = await api('/api/review?' + query());
+      if (!data.checking.length) location.reload();
+    }, 10000);
+  }
+
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-revoke]');
+    if (!button) return;
+    try {
+      await post('/api/unapprove', {approval: Number(button.dataset.revoke), by: displayName(), checkout: checkoutName() || undefined});
+      location.reload();
+    } catch (error) { button.after(el('span', {class: 'hint'}, error.message)); }
+  });
+  if (!['review', 'workbench'].includes(config.page)) {
+    api('/api/review/count?' + query()).then(data => reviewCount(data.count)).catch(() => {});
+  }
   renderSigner();
   setupSidebar();
   setupTreeToggle();
   setupClamp();
-  const start = {workbench: startWorkbench, sop: startSop, runs: startRuns, inbox: startInbox, settings: startSettings,
+  const start = {review: startReview, workbench: startWorkbench, sop: startSop, runs: startRuns, inbox: startInbox, settings: startSettings,
     notes: startNotes, releases: startReleases, attention: startAttention, rules: startRules}[config.page];
   if (start) start().catch(error => $('main').prepend(el('p', {class: 'error-bar'}, error.message)));
 })();

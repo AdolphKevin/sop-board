@@ -2,7 +2,6 @@ metadata:
   requirement: "演示商城下单与库存：下单先扣减库存，成功后才生成订单；库存查询不可用时下单返回明确的降级提示，不生成订单"
   version: 1
   owner: "演示负责人"
-  status: confirmed
   sources:
     - {ref: "docs/sop/stock.md", version: "演示 v1", confirmed_by: "演示负责人"}
 sops:
@@ -13,7 +12,7 @@ sops:
     scenarios:
       - id: STOCK-O1-P01
         polarity: positive
-        title: 有库存时下单成功并扣减库存
+        title: 有库存时购买 1 件 → 下单成功且库存减少 1 件
         actor: 买家
         priority: P0
         verify: api
@@ -25,7 +24,7 @@ sops:
       - id: STOCK-O1-N01
         polarity: negative
         negative_type: disconnect
-        title: 库存查询不可用时下单返回降级提示，不生成订单
+        title: 库存查询不可用时下单 → 提示库存服务暂不可用且不生成订单
         actor: 买家
         priority: P0
         verify: api

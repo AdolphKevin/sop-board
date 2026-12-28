@@ -7,7 +7,7 @@ tags: ["上线", "上线登记", "上线记录", "release", "release add", "已�
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/disposition-keeps-results.md", "rules/scenario-identity-by-id.md", "rules/inflight-changes-across-checkouts.md"]
 ---
 # 上线记录是事实，不改变状态：已上线、本迭代与上线遗留由它推导
-分支上线时登记一次上线记录（`release add`，本机命令与本机看板；内网只能查看）：保存当时检出里每条已确认场景的那一版（编号、指纹、所在文件与节点、标题与内容、当时的状态与所取的结论、上线分支上的处置）与每条 SOP 规则的原文。草稿不进上线记录。登记与删除（`release remove`）都不改变任何场景的状态与历史；场景目录有不合格的文件时拒绝登记，上线记录须包含全部已确认的场景。
+分支上线时登记一次上线记录（`release add`，本机命令与本机看板；内网只能查看）：保存当时检出里每条已同意场景的那一版（编号、指纹、所在文件与节点、标题与内容、当时的状态与所取的结论、上线分支上的处置）与每条 SOP 规则的原文。待审场景不进上线记录。登记与删除（`release remove`）都不改变任何场景的状态与历史；场景目录有不合格的文件时拒绝登记，上线记录须包含全部已同意的场景。
 
 状态推导（`status.shipping`）用上线记录把场景分开，先后只比较统一序号：
 

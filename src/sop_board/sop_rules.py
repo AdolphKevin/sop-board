@@ -132,7 +132,7 @@ def sop_names(directory):
     return {path.name for path in directory.glob('*.md') if not path.is_symlink() and path.is_file()}
 
 
-def scan(directory):
+def scan(directory, *, texts=None):
     """场景目录里每份 SOP 的规则：{文件名: [规则]}；读不了的文件略过。"""
     result = {}
     for name in sorted(sop_names(directory)):
@@ -141,6 +141,8 @@ def scan(directory):
         except (OSError, UnicodeDecodeError):
             continue
         rules, _ = rules_in(raw, name)
+        if texts is not None:
+            texts[name] = raw
         if rules:
             result[name] = rules
     return result

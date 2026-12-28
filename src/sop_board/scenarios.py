@@ -38,7 +38,10 @@ NEGATIVE_TYPES = tuple('empty-input over-length not-found permission cross-tenan
                        'timeout archived invalid-input incomplete-input interrupted stale-input tampered-input other'.split())
 CONTENT_FIELDS = ('initial_state', 'steps', 'expected', 'forbidden_effects')
 GUARD_INDEX = 'regression.yaml'
-STATUSES = ('draft', 'confirmed')
+META_REQUIRED = {'requirement', 'version', 'owner', 'sources'}
+META_OPTIONAL = {'tags'}
+NODE_REQUIRED = {'id', 'title', 'actor', 'entry', 'scenarios'}
+NODE_OPTIONAL = {'must'}
 
 
 def canonical(value):
@@ -64,6 +67,20 @@ def syntax_problem(error):
                 problem=f"YAML 语法错误：{reason}（列 {mark.column + 1 if mark else '未知'}）")
 
 
+def historical_content(root):
+    """历史提交只取文件头和节点中属于现行格式的字段，再逐项校验内容。"""
+    def keep(node, fields):
+        if isinstance(node, yaml.MappingNode):
+            node.value = [(k, v) for k, v in node.value if not isinstance(k, yaml.ScalarNode) or k.value in fields]
+
+    for field, child in root.value:
+        if field.value == 'metadata':
+            keep(child, META_REQUIRED | META_OPTIONAL)
+        if field.value == 'sops' and isinstance(child, yaml.SequenceNode):
+            for node in child.value:
+                keep(node, NODE_REQUIRED | NODE_OPTIONAL)
+
+
 class _Checker:
     """记录字段路径到原文行号，问题带行号返回。"""
 
@@ -87,7 +104,7 @@ class _Checker:
             self.problems.sort(key=lambda item: (item['line'] or 0, item['field']))
             raise APIError(422, self.code, self.problems)
 
-    def compose(self, raw, loader, scalar_tags):
+    def compose(self, raw, loader, scalar_tags, *, historical=False):
         """校验并解析，原文只解析一遍：组成节点树时拒绝锚点、别名与显式标签，再核对字段与类型，最后由同一棵树构造数据。"""
         parser = loader(raw)
         try:
@@ -97,6 +114,8 @@ class _Checker:
                 self._reject_non_json(parser)
                 raise APIError(422, self.code, [syntax_problem(error)]) from error
             self._reject_non_json(parser)
+            if historical and isinstance(root, yaml.MappingNode):
+                historical_content(root)
             return self._inspect(parser, root, scalar_tags)
         finally:
             parser.dispose()
@@ -153,7 +172,10 @@ class _Checker:
         for name in sorted(set(required) - item.keys()):
             self.add(path + (name,), '缺少字段：' + name)
         for name in sorted(item.keys() - set(required) - set(optional)):
-            self.add(path + (name,), '格式外字段：' + name)
+            message = '格式外字段：' + name
+            if name in ('status', 'negative_exempt'):
+                message += '，请删掉这一行'
+            self.add(path + (name,), message)
         return True
 
     def text(self, item, path):
@@ -171,10 +193,10 @@ class _Checker:
             self.text(child, path + (index,))
 
 
-def load_scenarios(raw, entries=None):
+def load_scenarios(raw, entries=None, *, historical=False):
     """校验场景文件原文并返回文档。entries 为入口名称集合时核对 verify 引用。"""
     check = _Checker('scenario-file-invalid')
-    value = check.compose(raw, SafeLoader, ('str', 'int', 'float', 'bool', 'null'))
+    value = check.compose(raw, SafeLoader, ('str', 'int', 'float', 'bool', 'null'), historical=historical)
 
     def finite(item, path=()):
         if isinstance(item, float) and not math.isfinite(item):
@@ -188,13 +210,11 @@ def load_scenarios(raw, entries=None):
     finite(value)
     if check.shape(value, (), {'metadata', 'sops'}):
         meta = value.get('metadata')
-        if check.shape(meta, ('metadata',), {'requirement', 'version', 'owner', 'sources'}, {'status', 'tags'}):
+        if check.shape(meta, ('metadata',), META_REQUIRED, META_OPTIONAL):
             for name in ('requirement', 'owner'):
                 check.text(meta.get(name), ('metadata', name))
             if type(meta.get('version')) not in (int, float):
                 check.text(meta.get('version'), ('metadata', 'version'))
-            if 'status' in meta and meta['status'] not in STATUSES:
-                check.add(('metadata', 'status'), '应为 draft 或 confirmed')
             for index, source in enumerate(check.array(meta.get('sources'), ('metadata', 'sources'), True)):
                 path = ('metadata', 'sources', index)
                 if check.shape(source, path, {'ref', 'version', 'confirmed_by'}):
@@ -206,7 +226,7 @@ def load_scenarios(raw, entries=None):
         nodes, scenarios = set(), set()
         for i, node in enumerate(check.array(value.get('sops'), ('sops',), True)):
             path = ('sops', i)
-            if not check.shape(node, path, {'id', 'title', 'actor', 'entry', 'scenarios'}, {'must', 'negative_exempt'}):
+            if not check.shape(node, path, NODE_REQUIRED, NODE_OPTIONAL):
                 continue
             for name in ('id', 'title', 'actor', 'entry'):
                 check.text(node.get(name), path + (name,))
@@ -217,9 +237,6 @@ def load_scenarios(raw, entries=None):
                 nodes.add(identifier)
             if 'must' in node:
                 check.texts(node['must'], path + ('must',), True)
-            if 'negative_exempt' in node:
-                check.text(node['negative_exempt'], path + ('negative_exempt',))
-            polarities = set()
             for j, row in enumerate(check.array(node.get('scenarios'), path + ('scenarios',), True)):
                 p = path + ('scenarios', j)
                 if not check.shape(row, p, {'id', 'polarity', 'title', 'actor', 'priority', 'verify', *CONTENT_FIELDS},
@@ -238,18 +255,12 @@ def load_scenarios(raw, entries=None):
                 polarity = row.get('polarity')
                 if polarity not in ('positive', 'negative'):
                     check.add(p + ('polarity',), '应为 positive 或 negative')
-                else:
-                    polarities.add(polarity)
                 if polarity == 'negative' or 'negative_type' in row:
                     if row.get('negative_type') not in NEGATIVE_TYPES:
                         check.add(p + ('negative_type',), '应为已定义的反向类型')
                 for name in (*CONTENT_FIELDS, 'refs', 'evidence_hints', 'tags'):
                     if name in CONTENT_FIELDS or name in row:
                         check.texts(row.get(name), p + (name,), name in CONTENT_FIELDS[:3])
-            if 'positive' not in polarities:
-                check.add(path, f'节点 {identifier} 缺少正向场景')
-            if 'negative' not in polarities and not (isinstance(node.get('negative_exempt'), str) and node['negative_exempt'].strip()):
-                check.add(path, f'节点 {identifier} 缺少反向场景或 negative_exempt 理由')
     check.finish()
     return value
 
@@ -318,11 +329,11 @@ _cache = {}
 _cache_lock = threading.Lock()
 
 
-def read_file(path, entries=None):
+def read_file(path, entries=None, *, historical=False):
     """读取一个场景文件；按路径、修改时间与大小缓存。返回 (文档, 问题列表, 原文摘要)。"""
     path = Path(path)
     stat = path.stat()
-    marker = (str(path), stat.st_mtime_ns, stat.st_size, tuple(sorted(entries or ())))
+    marker = (historical, str(path), stat.st_mtime_ns, stat.st_size, tuple(sorted(entries or ())))
     with _cache_lock:
         cached = _cache.get(str(path))
         if cached and cached[0] == marker:
@@ -330,7 +341,7 @@ def read_file(path, entries=None):
     raw = path.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
     try:
-        document = load_scenarios(raw.decode('utf-8'), entries)
+        document = load_scenarios(raw.decode('utf-8'), entries, historical=historical)
         result = (document, [], sha)
     except UnicodeDecodeError:
         result = (None, [dict(field='content', problem='场景文件不是 UTF-8 文本', line=None)], sha)
@@ -341,11 +352,11 @@ def read_file(path, entries=None):
     return result
 
 
-def scan(directory, entries=None):
+def scan(directory, entries=None, *, historical=False):
     """读取检出中的全部场景文件。
 
     返回 dict(files={文件名: {...}}, scenarios={场景编号: scene})；
-    scene 带 file、node、node_title、fingerprint、status（文件的 draft/confirmed）。
+    scene 带 file、node、node_title、fingerprint。
     同一个编号出现在两份文件里时，两份文件都不合格、都不纳入。"""
     directory = Path(directory)
     files, scenes = {}, {}
@@ -356,7 +367,7 @@ def scan(directory, entries=None):
         if path.name == GUARD_INDEX or path.is_symlink() or not path.is_file():
             continue
         stem = path.stem
-        document, problems, sha = read_file(path, entries)
+        document, problems, sha = read_file(path, entries, historical=historical)
         files[stem] = dict(name=stem, path=path, sha256=sha, problems=list(problems))
         if document is not None:
             documents[stem] = document
@@ -375,14 +386,13 @@ def scan(directory, entries=None):
         if info['problems']:
             continue
         meta = document['metadata']
-        status = meta.get('status', 'confirmed')
-        info.update(requirement=meta['requirement'], version=meta['version'], status=status,
+        info.update(requirement=meta['requirement'], version=meta['version'],
                     sources=meta['sources'], nodes=[])
         for node in document['sops']:
             ids = []
             for scene in node['scenarios']:
                 scenes[scene['id']] = dict(scene, file=stem, node=node['id'], node_title=node['title'],
-                                           fingerprint=fingerprint(scene), status=status)
+                                           fingerprint=fingerprint(scene))
                 ids.append(scene['id'])
             info['nodes'].append(dict(id=node['id'], title=node['title'], actor=node['actor'],
                                       entry=node['entry'], scenarios=ids))

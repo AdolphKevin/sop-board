@@ -182,7 +182,7 @@
 | `env-busy` | 环境“本机”正被别的检出的运行占着、有服务被别的运行停着，或代码变了要重启而还有运行在用；输出的 `holder` 与 `queue` 写明占用者与排队：加 `--wait <秒>` 排队，排到时间仍返回就再运行一次 |
 | `browser-busy` | 该身份正被别的运行或真人占着，或它的任务空间在 ego 里交给了使用者：换一个空闲身份（`--identity`），或加 `--wait <秒>` 排队；在真人那里时，使用者说完成后 `sop-board browser release --identity <身份>` 交还 |
 | `ego-missing`、`browser-profile-missing` | 本机没有 `ego-browser` 命令，或身份没有声明 ego 资料：转告使用者安装 ego lite，或在 ego 窗口里建好资料后把名称写进身份的 `profile`；`sop-board check` 核对 |
-| `draft-not-runnable` | 范围含草稿场景：先按 [draft.md](draft.md) 确认 |
+| `draft-not-runnable` | 范围含待审场景：先按 [scenarios.md](scenarios.md) 核对并取得同意 |
 
 运行目录使用 `run prepare` 返回的 `directory`，重号时会顺延目录名称；不要按运行编号拼路径。
 

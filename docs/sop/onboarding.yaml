@@ -1,5 +1,5 @@
 # 新版现行场景：接入与边界（登记仓库、技能只在接入的产品里出现、声明环境、设置页边界、共享库新建与加入）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；版本 2 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订，版本 3 由使用者同日按复验第 1 批的审核确认修订；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 1 由起草决策 33 的会话在实现前起草，使用者 2026-12-08 确认；版本 2 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订，版本 3 由使用者同日按复验第 1 批的审核确认修订；版本 4 按 decisions/2026-12-28-one-path-for-writing-scenarios.md 改 ONB-01-P01 的场景条数，待使用者确认；实现与返工会话只读本文件。
 # 共用前置：
 #   - 演示项目：用 examples/demo-shop/make_demo.py 在临时目录生成 app、lib 两个 Git 仓库，以临时数据目录 $D init 为项目 demo（所有命令带 --data $D）。
 #     场景简写 shop#X、shop#A、shop#B、shop#W 与预埋缺陷见 docs/verification.md；身份 merchant、merchant2 是声明的合成账号，凭据取 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD。
@@ -22,9 +22,8 @@
 
 metadata:
   requirement: "Flow Board 只在接入的产品里出现：开发者在产品仓库里请会话接入，会话按 guide 登记仓库与场景目录、写入口与环境、启动看板；登记的仓库是产品的边界，没接入的仓库里会话按普通开发处理；环境由使用者声明，看板只用入口地址；设置页只在本机；多人协作时新成员加入产品就看到别人的结论，环境定义随产品预填"
-  version: 3
+  version: 4
   owner: "blur.yin"
-  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
       version: "2026-12-01"
@@ -85,9 +84,9 @@ sops:
           - "config.yaml 的场景目录为 app 的 docs/sop；入口 api、web 照验证手册写明操作、观察、证据与隔离；声明了环境“本机”（adapter 启动商城）与环境“test”（api、web 的入口地址为 http://127.0.0.1:28480）"
           - "config.yaml 中凭据只出现变量名 DEMO_MERCHANT_PASSWORD、DEMO_MERCHANT2_PASSWORD、DEMO_SEED_TOKEN，没有取值"
           - "看板已启动：Claude Code 会话在后台启动；Codex 会话在沙箱里时说明原因并给出 sop-board serve demo 命令，由测试者在终端启动后会话再确认"
-          - "status 识别出项目 demo、检出 main、分支 main；shop#A、shop#B、shop#X、shop#W 为未执行，draft-a、draft-b 的 4 条场景为草稿；没有配置问题"
+          - "status 识别出项目 demo、检出 main、分支 main；shop#A、shop#B、shop#X、shop#W 为未执行，没有待审场景；没有配置问题"
           - "check 退出码为 0"
-          - "工作台列出这 4 条已确认场景，状态都是未执行，并列出环境“本机”与“test”"
+          - "工作台列出这 4 条场景，状态都是未执行，并列出环境“本机”与“test”"
           - "测试环境的进程号与开始时相同；$T/app、$T/lib 的 git status 与开始时相同"
         forbidden_effects:
           - "凭据取值出现在 config.yaml、产品仓库、会话输出或看板页面"

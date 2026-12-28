@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/online.py", "self:src/sop_board/inflight.py", "self:
 source: ["self:docs/reference.md", "使用者决定（2026-12-07：测试不按场景描述测、产品与项目经理要对照线上口径；线上是当前代码实现的规则，不以上线登记为准；口径存疑要人澄清和决策；可以做成 MCP；cw2 的线上分支是 main，使用者的电脑作常驻的内网机器；“别的分支正在改”指线上分支以外的分支，线上分支不算在改；内网署名不是身份核验，不需要拦，也不加登录）", "使用者决定（2026-12-09，改写第 1 项，见 decisions/2026-12-09-search-lists-unreleased-rules.md）", "使用者决定（2026-12-11）：常驻 Agent 经 MCP 转达人的决定"]
 status: "accepted"
 tags: ["已定决策 37", "决策 37", "线上口径", "线上分支", "online_branch", "口径存疑", "doubt", "MCP", "/mcp", "测试", "产品经理", "项目经理", "业务规则", "旧口径", "疑似缺陷", "新需求", "口径冲突", "变更经过", "别的分支正在改", "比较的底", "登录", "身份核验", "rule search", "rule show", "sop submit --settles", "团队", "未上线", "已上线"]
-related: ["decisions/2026-12-16-standing-agent-settles-doubts.md", "decisions/2026-12-09-search-lists-unreleased-rules.md", "rules/online-rules-from-online-branch.md", "rules/rule-doubts-decided-by-people.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "rules/inflight-changes-across-checkouts.md", "rules/rule-references-and-merge-placement.md", "decisions/2026-11-18-dispositions-and-records-upgrade.md"]
+related: ["decisions/2026-12-16-standing-agent-settles-doubts.md", "decisions/2026-12-09-search-lists-unreleased-rules.md", "rules/online-rules-from-online-branch.md", "rules/rule-doubts-decided-by-people.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "rules/inflight-changes-across-checkouts.md", "rules/rule-references-and-placement.md", "decisions/2026-11-18-dispositions-and-records-upgrade.md"]
 ---
 # 线上口径取自线上分支、搜索兼列未上线的口径，口径存疑只由人决定，团队的 agent 经看板的 MCP 查
 

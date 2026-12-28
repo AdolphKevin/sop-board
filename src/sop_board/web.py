@@ -1,10 +1,9 @@
-"""工作台接口：场景树与状态、场景详情（四要素、证据、历史）、证据下载、复测标注、草稿审阅（批注、同意、文件与节点面板）、本机 AI 重跑、
+"""工作台接口：场景树与状态、场景详情（四要素、证据、历史）、证据下载、复测标注、场景审阅（规则与场景的批注、同意）、本机 AI 重跑、
 上线记录（内网只能查看，登记与删除只在本机）。
 
 内网响应只含业务字段：不返回会话编号、本机路径、命令与凭据变量名（server 另做遮蔽）。
 """
 import json
-import re
 from urllib.parse import quote
 
 from . import checkouts as checkout_store, dispositions, doubts, scenarios, sources, status
@@ -71,7 +70,7 @@ def board(app, request):
     found, derived = scene_board(context, active_filters(request), request.query.get('scope') or 'current')
     files = []
     for name, info in sorted(found['files'].items()):
-        item = dict(name=name, status=info.get('status'), requirement=info.get('requirement'),
+        item = dict(name=name, requirement=info.get('requirement'),
                     invalid=bool(info['problems']), nodes=info.get('nodes', []))
         if info['problems']:
             item['problems'] = [dict(field=p['field'], problem=p['problem'], line=p.get('line')) for p in info['problems'][:20]]
@@ -89,9 +88,6 @@ def board(app, request):
         items[key]['release'], items[key]['leftover'] = release_view(info)
         if info['inflight_elsewhere']:
             items[key]['inflight_elsewhere'] = inflight_people(info['inflight_elsewhere'])
-        if 'draft_review' in info:
-            draft = info['draft_review']
-            items[key]['draft_review'] = dict(state=draft['state'], label=draft['label'], approvers=draft['approvers'])
     counts = dict(derived['counts'])
     counts['distill'] = derived['distill']
     counts['review'] = derived['review']
@@ -107,7 +103,7 @@ def board(app, request):
                   guard_index=guard_index_view(derived['guard_index'], local=request.local),
                   product=dict(name=store.product_name(), shared=bool(store.shared)),
                   checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()],
-                  labels=status.LABELS, counts=counts, total=derived['total'], files=files, items=items, held=derived['held'],
+                  labels=status.LABELS, counts=counts, pending_count=derived['pending_count'], total=derived['total'], files=files, items=items, held=derived['held'],
                   stats=dict(agent_confirm_rate=stats['agent_confirm_rate'], agent_review_coverage=stats['agent_review_coverage'],
                              review_undecided={state: stats['review_undecided'].get(state, 0) for state in ('blocked', 'changed')}),
                   configured=app.project.configured, problems=public_problems(app.project.problems, local=request.local))
@@ -233,7 +229,16 @@ def detail(app, request):
                   # 别处（别的机器或检出）也在改这条场景、内容与这里不同：谁在哪个分支改的；各版内容由 /api/inflight 给出。
                   inflight_elsewhere=inflight_people(info['inflight_elsewhere']))
     if scene.get('status') == 'draft':
-        result.update(draft_detail(app, context, scene, info['draft_review']))
+        from . import authoring, review
+        targets = {key, *review.refs(scene)}
+        with app.store.records() as db:
+            result['annotations'] = [note_entry(row) for row in db.execute(
+                'SELECT * FROM annotations WHERE product=? ORDER BY id', (app.store.product,)) if row['target'] in targets]
+        result['rules'] = authoring.rule_texts(context, review.refs(scene))
+    else:
+        with app.store.records() as db:
+            result['approval'] = db.one('SELECT id,approved_by FROM approvals WHERE product=? AND scenario=? AND revoked_at IS NULL',
+                                        (app.store.product, key))
     return result
 
 
@@ -241,15 +246,6 @@ def note_entry(note):
     return dict(id=note['id'], target=note['target'], text=note['text'], author=note['author'], status=note['status'],
                 note=note['note'], created_at=local_time(note['created_at']),
                 resolved_at=local_time(note['resolved_at']) if note['resolved_at'] else None)
-
-
-def draft_detail(app, context, scene, review):
-    """草稿场景详情：审阅状态与同意记录、refs 指向的 SOP 规则原文、检查清单、本场景与整个文件的批注。"""
-    from . import authoring
-    notes = [note_entry(a) for a in authoring.annotations(app.store, file=scene['file'], scenario=scene['id'], include_resolved=True)]
-    return dict(annotations=notes, checklist=list(authoring.CHECKLIST), rules=authoring.rule_texts(context, scene.get('refs')),
-                draft=dict(state=review['state'], label=review['label'], approvers=review['approvers'],
-                           approvals=authoring.approval_history(app.store, scene['id'], scene['fingerprint'])))
 
 
 @route('GET', '/', 'lan')
@@ -373,8 +369,10 @@ def run_detail(app, db, row, *, local):
     from . import progress
     item = dict(id=row['id'], kind=row['kind'], status=row['status'], launch=row['launch'],
                 started_at=local_time(row['created_at']), ended_at=local_time(row['ended_at']) if row['ended_at'] else None,
-                scope=[s['scenario'] for s in json.loads(row['scope'])])
+                scope=json.loads(row['scope'])[1:] if row['kind'] == 'draft' else [s['scenario'] for s in json.loads(row['scope'])])
     summary = json.loads(row['result']) if row['result'] else {}
+    if row['kind'] == 'draft' and 'gaps' in summary:
+        item['findings'] = {k: summary[k] for k in ('gaps', 'titles', 'unspecified')}
     if row['kind'] == 'run':
         item['environment'] = summary.get('environment')
         work = dict(row)
@@ -451,6 +449,12 @@ def runs_api(app, request):
                             requested_by=detail['requested_by'], scenarios=len(detail['scope']),
                             sessions=len(detail.get('attempts') or []), runs=[dict(id=r['id'], status=r['status']) for r in detail['runs']],
                             **run_counts(detail['runs']))
+                if item['kind'] == 'check':
+                    item['sops'] = item.pop('scenarios')
+                    item['rules'] = len({ref for run in detail['runs'] for ref in run['scope']})
+                    results = [run['findings'] for run in detail['runs'] if 'findings' in run]
+                    if results:
+                        item['findings'] = {k: sum(result[k] for result in results) for k in ('gaps', 'titles', 'unspecified')}
             else:
                 row = db.execute('SELECT * FROM local_work WHERE id=?', (entry['id'],)).fetchone()
                 detail = run_detail(app, db, dict(row), local=request.local)
@@ -659,7 +663,7 @@ def attach(app):
     pass
 
 
-# ---- 收件箱、答复、草稿审阅、SOP 原文 ----
+# ---- 收件箱、答复、场景审阅、SOP 原文 ----
 
 @route('GET', r'/p/([^/]+)/inbox', 'lan')
 def inbox_page(app, request):
@@ -694,21 +698,19 @@ def answer_api(app, request):
 
 @route('POST', '/api/annotate', 'lan')
 def annotate_api(app, request):
-    from . import authoring
+    from . import drafts
     context = context_for(app, request.json_field('checkout'))
-    return json_response(authoring.annotate(context, request.json_field('file'), request.json_field('target') or 'file',
-                                            request.json_field('text'), by=signer_for(request)))
+    return json_response(drafts.annotate(context, request.json_field('target'), request.json_field('text'), signer_for(request)))
 
 
 @route('GET', '/api/annotations', 'lan')
 def annotations_api(app, request):
-    from . import authoring
-    items = authoring.annotations(app.store, file=request.query.get('file'), include_resolved=True)
+    from . import review
+    context = context_for(app, request.query.get('checkout'))
+    items = review.annotations(review.read(context), include_resolved=True)
     target = request.query.get('target')
     return json_response(dict(ok=True, annotations=[a for a in items if target is None or a['target'] == target]))
 
-
-# 草稿只在工作台“草稿”筛选中审阅：场景详情、节点面板与文件面板。内网可以批注、同意或撤销自己的同意（须署名）。
 
 def signer_for(request):
     """内网须署名；本机不填时以本机操作者署名。"""
@@ -719,52 +721,56 @@ def signer_for(request):
     return by
 
 
-@route('GET', '/api/draft', 'lan')
-def draft_api(app, request):
-    """文件面板与节点面板：需求说明与来源、审阅进度、各节点场景的四要素与审阅状态、文件级批注、能否确认。"""
-    from . import authoring
+def review_data(app, request):
+    from . import review
     context = context_for(app, request.query.get('checkout'), fallback=True)
-    name = request.query.get('file', '')
-    found = authoring.draft_scan(context)
-    info = authoring.draft_info(found, name)
-    review = authoring.review_files(context, name)[0]
-    states = {item['scenario']: item for item in review['scenarios']}
-    nodes = []
-    for node in info['nodes']:
-        rows = []
-        for sid in node['scenarios']:
-            scene = found['scenarios'][sid]
-            state = states[sid]
-            rows.append(dict({field: scene.get(field) for field in (
-                'id', 'title', 'actor', 'priority', 'verify', 'polarity', 'negative_type', *scenarios.CONTENT_FIELDS)},
-                key=sid, fingerprint=scene['fingerprint'], review=state['review'], label=state['label'],
-                approvers=state['approvers'],
-                approvals=[dict(id=a['id'], by=a['by'], at=local_time(a['at'])) for a in state['approvals']]))
-        nodes.append(dict(id=node['id'], title=node['title'], actor=node['actor'], entry=node['entry'], scenarios=rows))
-    notes = [note_entry(a) for a in authoring.annotations(app.store, file=name, include_resolved=True) if a['target'] == 'file']
-    result = dict(ok=True, local=request.local, checkout=context.checkout.name, file=name, requirement=info.get('requirement'),
-                  version=info.get('version'), sources=info.get('sources'), progress=review['progress'], total=review['total'],
-                  open_annotations=review['open_annotations'], ready=review['ready'], nodes=nodes, annotations=notes)
-    if request.local:
-        result['command'] = f'sop-board draft confirm {name}'
-    return json_response(result)
+    result = review.show(context, local=request.local)
+    result['checkouts'] = [dict(name=c.name, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()]
+    return result
+
+
+@route('GET', r'/p/([^/]+)/review', 'lan')
+def review_page(app, request):
+    from . import pages
+    if request.arg(1) != app.project.name:
+        reject(404, 'project-not-found', 'project', '项目不存在')
+    return html_response(pages.review(app.project.name, review_data(app, request), local=request.local, operator=operator_for(request)))
+
+
+@route('GET', '/api/review/count', 'lan')
+def pending_count(app, request):
+    from . import review
+    context = context_for(app, request.query.get('checkout'), fallback=True)
+    return json_response(dict(count=review.pending_count(context)))
+
+
+@route('GET', '/api/review', 'lan')
+def review_api(app, request):
+    return json_response(review_data(app, request))
+
+
+@route('POST', '/api/check', 'local')
+def check_api(app, request):
+    from . import config
+    context = context_for(app, request.json_field('checkout'))
+    sop = request.json_field('sop')
+    if not isinstance(sop, str) or not sop:
+        reject(422, 'sop-invalid', 'sop', '请指定 SOP 文件')
+    return json_response(dict(ok=True, launch=app.launcher.start(
+        context.checkout, 'check', [sop], requested_by=config.require_operator())))
 
 
 @route('POST', '/api/approve', 'lan')
 def approve_api(app, request):
-    """同意一条草稿场景（scenario），或同意一个节点中的全部待审场景（node）；fingerprints 为页面上看到的指纹。"""
-    from . import authoring
+    from . import review
     context = context_for(app, request.json_field('checkout'))
-    scenario, node = request.json_field('scenario'), request.json_field('node')
-    if node is not None and not isinstance(node, str):
-        reject(422, 'approval-invalid', 'node', '节点编号应为文字')
-    if node is None and not (isinstance(scenario, str) and scenario):
-        reject(422, 'approval-invalid', 'scenario', '须给出场景编号或节点编号')
-    fingerprints = request.json_field('fingerprints') or {}
-    if request.json_field('fingerprint') and scenario:
-        fingerprints = {scenario: request.json_field('fingerprint')}
-    return json_response(authoring.approve(context, request.json_field('file') or '', [scenario] if node is None else [],
-                                           by=signer_for(request), fingerprints=fingerprints, node=node))
+    ids = request.json_field('scenarios')
+    fingerprints = request.json_field('fingerprints')
+    if (not isinstance(ids, list) or not ids or any(not isinstance(k, str) for k in ids)
+            or not isinstance(fingerprints, dict) or request.json_field('sop') is not None):
+        reject(422, 'approval-invalid', 'scenarios', '请给出页面显示的场景编号 scenarios 和内容指纹 fingerprints')
+    return json_response(review.approve(context, ids, [], via='person', by=signer_for(request),
+                                        fingerprints=fingerprints, local=request.local))
 
 
 @route('POST', '/api/unapprove', 'lan')

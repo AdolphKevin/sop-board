@@ -27,6 +27,12 @@ python3 examples/demo-shop/make_demo.py $T              # 只生成 $T/app、$T/
 python3 examples/demo-shop/make_demo.py $T --data $D    # 另外 init 为项目 demo，并把 data/ 模板装进 $D/demo
 ```
 
+本机接入在配置完成且场景文件全部合格时一次登记已有场景。默认商城四条场景应为未执行。若有文件不合格，先打开看板，确认没有登记，修好后再读一次，核对整批登记和署名。
+
+验收待审流程时，在新临时目录运行 `python3 examples/demo-shop/make_demo.py "$T" --data "$D" --with-pending`。接入完成后，生成器把 `materials/refund-extra.yaml` 中的两条场景插入 shop.yaml 的 SHOP-R1，保持未提交。SHOP-R1-P02 是签收第 7 天退回实付 45.50 元。SHOP-R1-P03 是下单距今 22 天、签收距今 2 天，配方用 `ordered_days=22` 与 `days=2`。验归位时另用默认生成的商城，接入后原样复制 refund-extra.yaml 到场景目录，避免同一编号出现两次。
+
+用不同会话编写与核对，留存核对目录里的 sop.md、rules/、findings.json、处理说明及同意前后的状态。分别从本机和 `--lan` 输出的非回环地址核对审阅页。浏览器宽屏与 420 像素截图、设置页三项保存结果与 HTTP 响应分开留证。验证核对能否找出第 7 天与按签收日计算的缺口时，使用默认四条场景，不加 `--with-pending`。
+
 库存演示项目（local-environment.yaml 文件头）用 `--with-stock` 生成第三个仓库 stock（库存服务），“只搭商城”用同一份生成结果另登记一个只含 app、lib 的项目：
 
 ```sh
@@ -73,6 +79,7 @@ git clone http://127.0.0.1:28890/demo-shop/docs.git "$O"
 git -C "$O" config remote.origin.pushurl "$R/demo-shop/docs.git"
 ```
 
+- 准备执行 `PARTIAL-R1-P01` 前，须先让该编号成为已同意。可以把示例文件提交并推到演示环境已声明的线上分支，刷新看板确认已读到。也可以由独立会话用 `draft check --sop partial-refund.md` 核对，处理批注，再在审阅页或经 `draft approve PARTIAL-R1-P01` 同意。只复制文件不会得到同意。
 - 资料位置在本机设置页「产品资料」选仓库 `docs`（`$T/docs`）、分支 `main`、目录 `prd`。
 - 看板按节奏取最新的资料（reference.md §9“资料的出处与变化”）。`sop prepare` 与 `run prepare` 距上一次取得满 15 秒再运行。`status` 与页面最多 5 分钟后才看得到别人的改动：初始状态要求资料已经变了的（RUL-08-P04、RUL-08-N01），先等 `sop-board status` 列出“资料变了”，再开会话或开始操作。
 - Notion 测试库（RUL-08-P03、P05、N01）：由使用者在自己的工作区建一个只给验收用的库，照 rules.yaml 文件头放两条需求和两份方案，`PRD` 字段链到方案；再在 Notion 开发者门户建一个 OAuth 连接（内容权限 Read、Update、Insert content，重定向地址 `http://localhost:47290/notion/callback`）。连接的密钥填在设置页，登录与选中测试库由使用者在浏览器里完成。另一种接法是个人令牌：由使用者在 https://www.notion.so/developers/tokens 建，自己填在设置页；它看得到使用者能看的全部页面，“取消共享”那一步要改成让这个账号打不开那一页。

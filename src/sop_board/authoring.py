@@ -1,9 +1,4 @@
-"""编写类工作：收件箱、合并、向测试同学提问、业务 SOP 编写与登记、草稿审阅（批注、同意）与确认。
-
-场景文件与用例文件都在产品仓库中，由会话直接编辑，开发者审核提交；看板不保存场景版本，也不回写场景内容。
-确认人自动取本机操作者；别人确认时用 --as，测试同学的答复以答复人为确认人。
-草稿例外：确认人是在看板上同意草稿场景的人，draft confirm 没有 --as。
-"""
+"""收件箱、提问答复、业务 SOP 编写与登记，以及编写工作的本机目录。"""
 from datetime import datetime
 from importlib.resources import files
 import hashlib
@@ -12,13 +7,11 @@ from pathlib import Path
 import re
 from string import Template
 
-import yaml
 
-from . import config, scenarios, sources, status
-from .errors import APIError, reject
+from . import config, scenarios, sources
+from .errors import reject
 from .sop_markdown import FENCE, HEADING, inline, render
 from .store import dumps, now
-from .time_format import local_time
 
 SOP_HEADINGS = ('业务目标与范围', '角色', '业务规则', '流程图', '禁止的副作用', '未覆盖范围')
 
@@ -52,21 +45,33 @@ def inbox_add(store, kind, filename, content, *, by):
 
 def inbox_rows(db, product, *, status=None):
     """收件箱（业务记录库，同一产品的各台机器共用一份）。"""
-    query = 'SELECT id, kind, filename, uploaded_by, status, work, note, created_at FROM inbox WHERE product=?'
-    rows = db.execute(query + (' AND status=?' if status else '') + ' ORDER BY id', (product, status) if status else (product,))
-    return [dict(row) for row in rows]
+    query = ('SELECT i.id,i.kind,i.filename,i.uploaded_by,i.status,i.work,i.note,i.created_at,w.result '
+             'FROM inbox i LEFT JOIN work w ON w.id=i.work WHERE i.product=?')
+    rows = db.execute(query + (' AND i.status=?' if status else '') + ' ORDER BY i.id', (product, status) if status else (product,))
+    return [with_cases(row) for row in rows]
+
+
+def with_cases(row):
+    result = row.pop('result')
+    if row['kind'] == 'cases' and result:
+        details = json.loads(result)
+        row['cases'] = {key: details['cases'][key] for key in details.get('inbox_cases', {}).get(str(row['id']), [])}
+    return dict(row)
 
 
 def inbox_show(store, item_id):
     with store.records() as db:
-        row = db.one('SELECT * FROM inbox WHERE id=? AND product=?', (item_id, store.product))
+        row = db.one('SELECT i.*,w.result FROM inbox i LEFT JOIN work w ON w.id=i.work WHERE i.id=? AND i.product=?',
+                     (item_id, store.product))
     if row is None:
         reject(404, 'inbox-not-found', 'inbox', f'收件箱没有 #{item_id}')
-    return dict(row)
+    return with_cases(row)
 
 
 def inbox_close(store, item_id, status, note=None):
     row = inbox_show(store, item_id)
+    if row['kind'] == 'cases' and status == 'merged':
+        reject(409, 'inbox-state-invalid', 'inbox', '用例须经 draft submit 逐条登记去处')
     if row['status'] != 'pending':
         reject(409, 'inbox-state-invalid', 'inbox', f"#{item_id} 已是 {row['status']}")
     with store.records_tx() as db:
@@ -110,13 +115,7 @@ def answers(store, *, about=None, unanswered=False):
     return [r for r in rows if (about is None or r['about'] == about) and (not unanswered or r['answer'] is None)]
 
 
-# ---- 合并 ----
-
-def scene_summary(found):
-    return {key: dict(fingerprint=s['fingerprint'], actor=s['actor'], verify=s['verify'], polarity=s['polarity'], refs=s.get('refs', []),
-                      file=s['file'], node=s['node'])
-            for key, s in found['scenarios'].items()}
-
+# ---- 编写材料 ----
 
 def places(context, found):
     """合并归位用的清单：每个场景文件的功能区节点（标题、场景数、其中场景引用的规则），以及每份 SOP 的规则编号与标题。"""
@@ -127,21 +126,21 @@ def places(context, found):
         for node in info.get('nodes', []):
             rules = {ref for sid in node['scenarios'] for ref in sop_rules.rule_refs(found['scenarios'][sid].get('refs'))}
             nodes.append(dict(id=node['id'], title=node['title'], scenarios=len(node['scenarios']), rules=sorted(rules)))
-        files.append(dict(file=name, requirement=info.get('requirement'), status=info.get('status'), nodes=nodes))
+        files.append(dict(file=name, requirement=info.get('requirement'), nodes=nodes))
     rules = sop_rules.scan(context.checkout.scenarios_dir(context.project))
     return dict(files=files, rules={sop: [dict(rule=item['rule'], title=item['title']) for item in items] for sop, items in sorted(rules.items())})
 
 
 def work_dir(project, kind, work_id):
-    return project.data / {'merge': 'merges', 'author': 'authoring', 'draft': 'drafts'}[kind] / str(work_id)
+    return project.data / {'author': 'authoring', 'draft': 'drafts'}[kind] / str(work_id)
 
 
-def create_work(context, kind, *, session=None, scope=()):
-    """编写类工作的本机部分；提交时由 works.finish 把业务部分登记进业务记录库。"""
+def create_work(context, kind, *, session=None, scope=(), launch=None):
+    """编写类工作的本机部分；提交时把业务部分登记进业务记录库。"""
     operator = config.require_operator()
     with context.store.local_tx() as db:
-        cursor = db.execute("INSERT INTO local_work(kind,checkout,status,session,operator,dir,scope,created_at) VALUES (?,?,'prepared',?,?,'',?,?)",
-                            (kind, context.checkout.id, session, operator, dumps(list(scope)), now()))
+        cursor = db.execute("INSERT INTO local_work(kind,checkout,status,session,operator,dir,scope,created_at,launch) VALUES (?,?,'prepared',?,?,'',?,?,?)",
+                            (kind, context.checkout.id, session, operator, dumps(list(scope)), now(), launch))
         work_id = cursor.lastrowid
     from . import workdirs
     directory = workdirs.create(work_dir(context.project, kind, work_id).parent, work_id)
@@ -164,101 +163,6 @@ def load_work(context, kind, work_id=None):
     if row['status'] not in allowed:
         reject(409, 'work-state-invalid', 'work', f"#{row['id']} 的状态是 {row['status']}")
     return dict(row)
-
-
-def merge_prepare(context, inbox_ids):
-    project = context.project
-    with context.store.records() as db:
-        pending = inbox_rows(db, context.store.product, status='pending')
-    chosen = [r for r in pending if r['kind'] == 'cases' and (not inbox_ids or r['id'] in inbox_ids)]
-    missing = sorted(set(inbox_ids or []) - {r['id'] for r in chosen})
-    if missing:
-        reject(409, 'inbox-invalid', 'inbox', '这些收件箱条目不是待合并的用例：' + '、'.join(f'#{i}' for i in missing))
-    if not chosen:
-        reject(409, 'nothing-to-merge', 'inbox', '收件箱没有待合并的用例')
-    found = scenarios.scan(context.checkout.scenarios_dir(project), set(project.entries))
-    invalid = [info['path'].name for info in found['files'].values() if info['problems']]
-    if invalid:
-        reject(409, 'scenario-file-invalid', 'scenarios', '先修正不合格的场景文件：' + '、'.join(invalid))
-    work_id, directory, operator = create_work(context, 'merge', scope=[f"inbox:{r['id']}" for r in chosen])
-    (directory / 'inbox').mkdir()
-    for row in chosen:
-        item = inbox_show(context.store, row['id'])
-        (directory / 'inbox' / f"{row['id']}-{row['filename']}").write_text(item['content'], encoding='utf-8')
-    related = [q for q in answers(context.store) if q['about'] in {f"inbox:{r['id']}" for r in chosen} or q['about'] in found['scenarios']]
-    (directory / 'answers.json').write_text(dumps(related), encoding='utf-8')
-    (directory / 'before.json').write_text(dumps(scene_summary(found)), encoding='utf-8')
-    (directory / 'places.json').write_text(dumps(places(context, found)), encoding='utf-8')
-    from . import inflight
-    (directory / 'inflight.json').write_text(dumps(inflight.material(context)), encoding='utf-8')
-    prompt = Template(files('sop_board').joinpath('prompts', 'merge.md').read_text(encoding='utf-8')).substitute(
-        work=work_id, directory=directory, scenarios=context.checkout.scenarios_dir(project), operator=operator,
-        inbox=' '.join(f"inbox:{r['id']}" for r in chosen))
-    (directory / 'prompt.md').write_text(prompt, encoding='utf-8')
-    return dict(ok=True, work=work_id, directory=str(directory), prompt=str(directory / 'prompt.md'),
-                inbox=[dict(id=r['id'], filename=r['filename'], uploaded_by=r['uploaded_by']) for r in chosen])
-
-
-def merge_submit(context, work_id=None):
-    project = context.project
-    work = load_work(context, 'merge', work_id)
-    found = scenarios.scan(context.checkout.scenarios_dir(project), set(project.entries))
-    problems = [dict(p, file=name) for name, info in found['files'].items() for p in info['problems']]
-    if problems:
-        raise APIError(422, 'scenario-file-invalid', problems)
-    before = json.loads((Path(work['dir']) / 'before.json').read_text(encoding='utf-8'))
-    after = scene_summary(found)
-    added = sorted(set(after) - set(before))
-    removed = sorted(set(before) - set(after))
-    changed = sorted(k for k in set(before) & set(after) if before[k]['fingerprint'] != after[k]['fingerprint'])
-    attributes = []
-    for key in sorted(set(before) & set(after)):
-        for field in ('actor', 'verify', 'polarity'):
-            if before[key][field] != after[key][field]:
-                attributes.append(dict(scenario=key, field=field, before=before[key][field], after=after[key][field]))
-    inbox_ids = [int(item.split(':', 1)[1]) for item in json.loads(work['scope'])]
-    references_only = []
-    cases = {item_id: {case['id'] for case in scenarios.load_cases(inbox_show(context.store, item_id)['content'])['test_cases']}
-             for item_id in inbox_ids}
-    for key in sorted(set(before) & set(after) - set(changed)):
-        new_refs = set(after[key]['refs']) - set(before[key].get('refs', []))
-        linked = sorted({case for ids in cases.values() for case in ids
-                         if any(case in ref for ref in new_refs)})
-        if linked:
-            references_only.append(dict(scenario=key, cases=linked, label='只加了引用',
-                note='细节用例应并进 expected，或向使用者说明预期为什么不用改'))
-    # 归位：本次新建的文件与节点、换了文件或节点的场景；新增或改过的场景里没有引用规则的，以及引用了 SOP 里找不到的规则的。
-    from . import sop_rules
-    old_files = {item['file'] for item in before.values()}
-    old_nodes = {(item['file'], item['node']) for item in before.values()}
-    new_nodes = [dict(file=name, node=node['id'], title=node['title'], scenarios=len(node['scenarios']))
-                 for name, info in sorted(found['files'].items()) for node in info.get('nodes', [])
-                 if (name, node['id']) not in old_nodes]
-    moved = [dict(scenario=key, before=f"{before[key]['file']} › {before[key]['node']}", after=f"{after[key]['file']} › {after[key]['node']}")
-             for key in sorted(set(before) & set(after)) if (before[key]['file'], before[key]['node']) != (after[key]['file'], after[key]['node'])]
-    known = {sop_rules.reference(sop, rule['rule']) for sop, items in sop_rules.scan(context.checkout.scenarios_dir(project)).items()
-             for rule in items}
-    touched = added + changed
-    diff = dict(added=added, removed=removed, changed=changed, attribute_changes=attributes,
-                references_only=references_only,
-                new_files=sorted({item['file'] for item in new_nodes} - old_files), new_nodes=new_nodes, moved=moved,
-                without_rule=[key for key in touched if not sop_rules.rule_refs(after[key]['refs'])],
-                unknown_rules=[dict(scenario=key, refs=missing) for key in touched
-                               if (missing := [ref for ref in sop_rules.rule_refs(after[key]['refs']) if ref not in known])],
-                total_before=len(before), total_after=len(after))
-    from . import works
-    from .checkouts import branch_of
-    store = context.store
-    with store.records_tx() as db:
-        record, _ = works.publish(db, store, work, checkout=context.checkout.name, branch=branch_of(project, context.checkout), result=diff)
-        for item_id in inbox_ids:
-            db.execute("UPDATE inbox SET status='merged', work=?, ended_at=? WHERE id=? AND product=? AND status='pending'",
-                       (record, now(), item_id, store.product))
-    with store.local_tx() as db:
-        db.execute("UPDATE local_work SET status='submitted', ended_at=?, result=?, record=? WHERE id=?",
-                   (now(), dumps(diff), record, work['id']))
-    return dict(ok=True, work=work['id'], inbox=inbox_ids, scenario_diff=diff,
-                next='场景与用例文件的改动留在仓库中，请审核后提交')
 
 
 # ---- 业务 SOP ----
@@ -364,9 +268,11 @@ def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), not
     works.finish(context.store, work, checkout=context.checkout.name, branch=branch_of(context.project, context.checkout),
                  result=dict(files=submitted))
     path.write_text(text.rstrip() + '\n\n' + record.render(), encoding='utf-8')
+    from . import review
+    view = review.read(context)
     result = dict(ok=True, work=work['id'], file=str(path), confirmed_by=by,
                   files=[{field: item[field] for field in ('file', 'confirmed_by', 'confirmed_at')} for item in submitted],
-                  source_check=check)
+                  source_check=check, to_check=view.select([path.name], ['unchecked']), online_warning=view.warning)
     if settles:
         from . import doubts
         result['settled'] = doubts.close(context.store, settles, by=by, note=f'随 {path.name} 写回（sop submit）')['closed']
@@ -500,156 +406,35 @@ def sop_files(context):
     return sorted(directory.glob('*.md')) if directory and directory.is_dir() else []
 
 
-# ---- 草稿 ----
-# 测试同学在工作台对照检查清单与 SOP 规则原文审阅草稿：批注，或逐条、按节点同意。
-# 审阅状态见 status.draft_reviews；同意按 场景编号 + 指纹 记在 draft_approvals，不写场景文件、不区分检出。
-
-CHECKLIST = ('场景是否忠实于 SOP 规则，且实现不按规则做时会失败', '预期是否写用户在入口上能直接观察到的结果并带具体值', '禁止副作用是否写全、且在入口上能观察到', '起点数据是否具体',
-             '是否漏了反向、边界或与已有业务交叉的场景')
-
-
 def signer_name(by, field='by'):
     if not isinstance(by, str) or not by.strip() or len(by.strip()) > 64:
         reject(422, 'signer-required', field, '请先填写姓名（顶栏“署名”，最长 64 字）')
     return by.strip()
 
 
-def draft_scan(context):
-    return scenarios.scan(context.checkout.scenarios_dir(context.project), set(context.project.entries))
-
-
-def draft_info(found, file):
-    info = found['files'].get(file)
-    if info is None or info.get('status') != 'draft' or info['problems']:
-        reject(404, 'draft-not-found', 'file', f'{file} 不是草稿场景文件（或文件不合格）')
-    return info
-
-
-def review_files(context, file=None):
-    """草稿文件的审阅进度：每条场景的审阅状态与同意人、未处理的批注、能否确认。"""
-    found = draft_scan(context)
-    names = [name for name, info in sorted(found['files'].items())
-             if info.get('status') == 'draft' and not info['problems'] and file in (None, name)]
-    scenes = {k: s for k, s in found['scenarios'].items() if s['file'] in names}
-    with context.store.records() as db:
-        reviews = status.draft_reviews(db, context.store.product, scenes)
-        notes = [dict(r) for r in db.execute("SELECT * FROM annotations WHERE product=? AND status='open' ORDER BY id",
-                                             (context.store.product,))]
-    result = []
-    for name in names:
-        items = []
-        for node in found['files'][name]['nodes']:
-            for sid in node['scenarios']:
-                review = reviews[sid]
-                text = review['label'] + (f"（{'、'.join(review['approvers'])}）" if review['state'] == 'approved' else '')
-                items.append(dict(scenario=sid, node=node['id'], review=review['state'], label=review['label'],
-                                  approvers=review['approvers'], text=text,
-                                  approvals=[dict(id=a['id'], by=a['approved_by'], at=a['approved_at']) for a in review['approvals']]))
-        progress = {state: sum(i['review'] == state for i in items) for state in status.DRAFT_REVIEW}
-        # 整份文件的批注按文件名取，场景的批注跟着场景编号走。
-        ids = {i['scenario'] for i in items}
-        open_notes = [dict(id=n['id'], target=n['target'], text=n['text'], author=n['author']) for n in notes
-                      if (n['file'] == name if n['target'] == 'file' else n['target'] in ids)]
-        ordered = sorted((a for i in items for a in i['approvals']), key=lambda a: a['id'])
-        result.append(dict(file=name, total=len(items), progress=progress, scenarios=items, open_annotations=open_notes,
-                           approvers=list(dict.fromkeys(a['by'] for a in ordered)),
-                           ready=bool(items) and progress['approved'] == len(items) and not open_notes))
-    return result
-
-
-def approve(context, file, ids, *, by, fingerprints=None, node=None):
-    """点名场景时整批校验；按节点或整份草稿同意时只登记待审场景。"""
-    by = signer_name(by)
-    found = draft_scan(context)
-    scenarios.require_files(found, {file})
-    info = draft_info(found, file)
-    pending_only = node is not None or ids is None
-    if node is not None:
-        group = next((n for n in info['nodes'] if n['id'] == node), None)
-        if group is None:
-            reject(404, 'draft-node-not-found', 'node', f'{file} 中没有节点 {node}')
-        ids = group['scenarios']
-    else:
-        ordered = [sid for group in info['nodes'] for sid in group['scenarios']]
-        if ids is None:
-            ids = ordered
-        else:
-            requested = set(ids)
-            missing = requested - set(ordered)
-            if missing:
-                reject(404, 'scenario-not-found', 'scenario', f"{file} 中没有场景 {'、'.join(sorted(missing))}")
-            ids = [sid for sid in ordered if sid in requested]
-    fingerprints = fingerprints if isinstance(fingerprints, dict) else {}
-    approved, skipped, already = [], [], []
-    store = context.store
-    with store.records_tx() as db:
-        selected = {sid: found['scenarios'][sid] for sid in ids}
-        reviews = status.draft_reviews(db, store.product, selected)
-        for sid, scene in selected.items():
-            review = reviews[sid]
-            seen = fingerprints.get(sid)
-            if seen is not None and seen != scene['fingerprint']:
-                reason = '场景内容已变化，刷新后重新审阅'
-                if not pending_only:
-                    reject(409, 'draft-changed', 'fingerprint', f'{sid}：{reason}')
-                skipped.append(dict(scenario=sid, reason=reason))
-                continue
-            if review['state'] == 'annotated':
-                reason = '有未处理的批注，处理后才能同意'
-                if not pending_only:
-                    reject(409, 'draft-annotations-open', 'scenario', f'{sid}：{reason}')
-                skipped.append(dict(scenario=sid, reason=reason))
-                continue
-            if pending_only and review['state'] == 'approved':
-                continue
-            if by in review['approvers']:
-                if not pending_only:
-                    already.append(sid)
-                continue
-            # 唯一约束兜底：别的机器上同一人同时同意同一条，只登记一次。
-            if db.insert('INSERT INTO draft_approvals(product,scenario,fingerprint,approved_by,approved_at) VALUES (?,?,?,?,?) '
-                         'ON CONFLICT DO NOTHING', (store.product, sid, scene['fingerprint'], by, now())) is None:
-                if not pending_only:
-                    already.append(sid)
-                continue
-            approved.append(sid)
-    return dict(ok=True, file=file, node=node, approved=approved, already=already, skipped=skipped, approved_by=by)
-
-
 def revoke_approval(context, *, by, approval=None, scenario=None):
-    """撤销自己的同意：按同意编号，或按场景编号（当前指纹上自己的同意）。只能撤销自己的。"""
+    """撤销自己的同意：按同意编号，或按场景编号。只能撤销自己的。"""
     by = signer_name(by)
     store = context.store
     with store.records_tx() as db:
+        db.lock_sequence()
         if approval is not None:
             if type(approval) is not int:
                 reject(422, 'approval-invalid', 'approval', '同意编号应为整数')
-            row = db.one('SELECT * FROM draft_approvals WHERE id=? AND product=?', (approval, store.product))
+            row = db.one('SELECT * FROM approvals WHERE id=? AND product=?', (approval, store.product))
         else:
-            found = draft_scan(context)
-            scene = found['scenarios'].get(scenario) if isinstance(scenario, str) else None
-            if scene is None or scene.get('status') != 'draft':
-                reject(404, 'scenario-not-found', 'scenario', f'草稿场景不存在：{scenario}')
-            row = db.one('SELECT * FROM draft_approvals WHERE product=? AND scenario=? AND fingerprint=? AND approved_by=? '
-                         'AND revoked_at IS NULL', (store.product, scenario, scene['fingerprint'], by))
+            if not isinstance(scenario, str):
+                reject(422, 'approval-invalid', 'scenario', '请给出场景编号')
+            row = db.one('SELECT * FROM approvals WHERE product=? AND scenario=? AND revoked_at IS NULL',
+                         (store.product, scenario))
         if row is None:
             reject(404, 'approval-not-found', 'approval', '没有可撤销的同意')
         if row['approved_by'] != by:
             reject(403, 'approval-not-own', 'approval', f"只能撤销自己的同意：这条同意属于 {row['approved_by']}")
         if row['revoked_at']:
             reject(409, 'approval-revoked', 'approval', '这条同意已撤销')
-        db.execute('UPDATE draft_approvals SET revoked_at=? WHERE id=? AND revoked_at IS NULL', (now(), row['id']))
+        db.execute('UPDATE approvals SET revoked_at=? WHERE id=? AND revoked_at IS NULL', (now(), row['id']))
     return dict(ok=True, approval=row['id'], scenario=row['scenario'], revoked_by=by)
-
-
-def approval_history(store, scenario, fingerprint):
-    """某场景的全部同意记录（含已撤销与旧内容上的），新到旧。"""
-    with store.records() as db:
-        rows = db.all('SELECT * FROM draft_approvals WHERE product=? AND scenario=? ORDER BY id DESC',
-                      (store.product, scenario))
-    return [dict(id=r['id'], by=r['approved_by'], at=local_time(r['approved_at']), current=r['fingerprint'] == fingerprint,
-                 active=r['revoked_at'] is None and r['fingerprint'] == fingerprint,
-                 revoked_at=local_time(r['revoked_at']) if r['revoked_at'] else None) for r in rows]
 
 
 def rule_texts(context, refs):
@@ -701,90 +486,3 @@ def rule_section(raw, anchor, name):
     if start is None:
         return None
     return dict(title=title, html=render('\n'.join(lines[start:]), name)[0])
-
-
-def annotate(context, file, target, text, *, by):
-    found = scenarios.scan(context.checkout.scenarios_dir(context.project))
-    info = found['files'].get(file)
-    if info is None or info.get('status') != 'draft':
-        reject(409, 'draft-not-found', 'file', f'{file} 不是草稿场景文件')
-    if target != 'file' and target not in {s for n in info['nodes'] for s in n['scenarios']}:
-        reject(422, 'annotation-invalid', 'target', f'{file} 中没有场景 {target}')
-    if not isinstance(text, str) or not text.strip() or len(text) > 4000:
-        reject(422, 'annotation-invalid', 'text', '批注不能为空，最长 4000 字')
-    if not isinstance(by, str) or not by.strip() or len(by) > 64:
-        reject(422, 'annotation-invalid', 'by', '请填写批注人姓名')
-    store = context.store
-    with store.records_tx() as db:
-        number = db.insert("INSERT INTO annotations(product,file,target,text,author,status,created_at) VALUES (?,?,?,?,?,'open',?)",
-                           (store.product, file, target, text.strip(), by.strip(), now()))
-    return dict(ok=True, annotation=number)
-
-
-def annotations(store, *, file=None, scenario=None, include_resolved=False):
-    """批注。file：登记在这份文件上的批注；另给 scenario 时取这条场景的批注（跟着场景编号走，场景挪了文件照样取到）与这份文件的整份批注。"""
-    with store.records() as db:
-        rows = [dict(r) for r in db.execute('SELECT * FROM annotations WHERE product=? ORDER BY id', (store.product,))]
-
-    def wanted(row):
-        if scenario is not None:
-            return row['target'] == scenario if row['target'] != 'file' else row['file'] == file
-        return file is None or row['file'] == file
-    return [r for r in rows if wanted(r) and (include_resolved or r['status'] == 'open')]
-
-
-def resolve_annotation(store, annotation_id, *, reject_it=False, note=None):
-    with store.records_tx() as db:
-        row = db.one('SELECT * FROM annotations WHERE id=? AND product=?', (annotation_id, store.product))
-        if row is None:
-            reject(404, 'annotation-not-found', 'annotation', f'批注不存在：#{annotation_id}')
-        db.execute('UPDATE annotations SET status=?, note=?, resolved_at=? WHERE id=?',
-                   ('rejected' if reject_it else 'adopted', note, now(), annotation_id))
-    return dict(ok=True, annotation=annotation_id, status='rejected' if reject_it else 'adopted')
-
-
-def draft_confirm(context, file):
-    """每条场景在当前指纹上已同意、且文件没有未处理的批注时，把草稿改为 confirmed；确认人是同意人
-    （去重，按首次同意的先后，用“、”连接）。"""
-    directory = context.checkout.scenarios_dir(context.project)
-    path = directory / f'{file}.yaml'
-    if not path.is_file():
-        reject(404, 'draft-not-found', 'file', f'场景文件不存在：{file}')
-    with context.store.lock:
-        return _confirm(context, file, path)
-
-
-def _confirm(context, file, path):
-    raw = path.read_text(encoding='utf-8')
-    document = scenarios.load_scenarios(raw, set(context.project.entries))
-    if document['metadata'].get('status') != 'draft':
-        reject(409, 'draft-not-found', 'file', f'{file} 不是草稿')
-    review = review_files(context, file)
-    if not review:
-        reject(409, 'draft-not-found', 'file', f'{file} 不是草稿')
-    review = review[0]
-    if not review['ready']:
-        unapproved = [s for s in review['scenarios'] if s['review'] != 'approved']
-        problems = [dict(field='scenarios', scenario=s['scenario'], problem=f"{s['scenario']} 未同意：{s['label']}")
-                    for s in unapproved]
-        problems += [dict(field='annotations', annotation=a['id'],
-                          problem=f"批注 #{a['id']}（{'整个文件' if a['target'] == 'file' else a['target']}，{a['author']}）未处理：{a['text'][:60]}")
-                     for a in review['open_annotations']]
-        raise APIError(409, 'draft-not-approved' if unapproved else 'draft-annotations-open', problems)
-    by = '、'.join(review['approvers'])
-    lines = raw.splitlines(keepends=True)
-    status_line = next((i for i, line in enumerate(lines) if re.match(r'^\s+status:\s*["\']?draft["\']?\s*(#.*)?$', line)), None)
-    sources_line = next((i for i, line in enumerate(lines) if re.match(r'^\s+sources:\s*$', line)), None)
-    if status_line is None or sources_line is None:
-        reject(422, 'draft-format', 'file', 'metadata 中须有单独一行的 status: draft 与块格式的 sources:')
-    indent = re.match(r'^(\s*)', lines[status_line])[1]
-    lines[status_line] = f'{indent}status: confirmed\n'
-    item_indent = indent + '  '
-    stamp = datetime.now().astimezone().strftime('%Y-%m-%d')
-    entry = (f'{item_indent}- ref: "sop-board draft confirm"\n{item_indent}  version: "{stamp}"\n'
-             f'{item_indent}  confirmed_by: {json.dumps(by, ensure_ascii=False)}\n')
-    lines.insert(sources_line + 1, entry)
-    updated = ''.join(lines)
-    scenarios.load_scenarios(updated, set(context.project.entries))
-    path.write_text(updated, encoding='utf-8')
-    return dict(ok=True, file=file, status='confirmed', confirmed_by=by, approvers=review['approvers'])

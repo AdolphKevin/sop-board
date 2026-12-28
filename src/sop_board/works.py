@@ -42,7 +42,7 @@ def local_dir(store, db, record_id):
 
 
 def finish(store, row, *, checkout, branch, result):
-    """编写类工作（合并、SOP、地图、沉淀）提交时：先登记业务部分，再把本机部分标为 submitted。"""
+    """编写类工作（场景、SOP、地图、沉淀）提交时：先登记业务部分，再把本机部分标为 submitted。"""
     with store.records_tx() as db:
         record, created = publish(db, store, row, checkout=checkout, branch=branch, result=result)
         if not created and row['kind'] == 'author':

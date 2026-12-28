@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/online.py", "self:src/sop_board/config.py", "self:sr
 source: ["self:docs/reference.md", "使用者决定（2026-12-07，见 decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md）", "使用者决定（2026-12-09，见 decisions/2026-12-09-search-lists-unreleased-rules.md）"]
 verified: {"self": {"commit": "02d626a663e4ce20f3b7914edb77307447732bfc", "date": "2026-12-23"}}
 tags: ["线上口径", "线上分支", "online_branch", "origin", "git fetch", "变更经过", "出处", "source", "rule list", "rule search", "rule show", "别的分支正在改", "online-branch-required", "online-branch-not-found", "search_rules", "已上线", "未上线", "standing"]
-related: ["decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "decisions/2026-12-09-search-lists-unreleased-rules.md", "rules/inflight-changes-across-checkouts.md", "rules/rule-references-and-merge-placement.md", "rules/release-records-and-iteration-scope.md"]
+related: ["decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "decisions/2026-12-09-search-lists-unreleased-rules.md", "rules/inflight-changes-across-checkouts.md", "rules/rule-references-and-placement.md", "rules/release-records-and-iteration-scope.md"]
 ---
 # 线上口径取自场景仓库线上分支上的业务 SOP，搜索一并列出各分支未上线的版本并逐条标明，每个回答带出处
 

@@ -4,7 +4,7 @@
 # 本文件专用前置：
 #   - “协调会话”是使用者在 app 仓库 main 检出里新开的 Claude Code 会话（会话编号 C1），也是本轮改动的实现者；它用 run launch 起执行会话，并以 --implementer C1 声明实现者。
 #     “执行会话”是 run launch 起的无头会话；cli 场景里也可以是按运行目录提示词执行的测试者终端，用 --session 给出编号。config.yaml 的 agents.run 为 claude。
-#   - 项目 demo 的已确认场景只有 shop#X、shop#A、shop#B、shop#W（draft-a、draft-b 是草稿）。
+#   - 项目 demo 的场景只有 shop#X、shop#A、shop#B、shop#W，接入时已登记为同意。
 #   - 测试环境的代码与账号见 onboarding.yaml 文件头：已修好预埋缺陷，本机环境照旧带预埋缺陷；merchant、merchant2 两个账号与凭据变量同本机。
 #     测试环境的商城日志在测试者的终端里可见，用来核对请求发到了哪个环境。
 #   - 库存演示项目另声明环境“test”：入口地址指向测试者在终端用同一份库存演示仓库另起的商城与库存服务，不声明服务、不归看板启停；本机环境照旧声明 shop（不可停）与 stock（可停）。
@@ -17,7 +17,6 @@ metadata:
   requirement: "Flow Board 像真实用户一样验收：协调会话在使用者指定的环境里起独立执行会话，执行会话按起点、身份与页面分组经真实入口执行并逐条裁决；每条结果记分支、环境、时间、执行者、实现者与独立性；声明的账号在哪个环境都由 AI 直接登录，未声明的由人在 ego 窗口完成后交还；所选环境暂时不具备的记未执行、意外故障记受阻；证据是用户看到的截图与原样响应；会话接力完成同一个运行，收尾不丢已登记的结论"
   version: 2
   owner: "blur.yin"
-  status: confirmed
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
       version: "2026-12-01"

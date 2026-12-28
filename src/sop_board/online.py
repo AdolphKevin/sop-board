@@ -17,7 +17,7 @@ import subprocess
 import threading
 import time
 
-from . import gitops, scenarios, sop_rules, status
+from . import gitops, quotes, scenarios, sop_rules, status
 from .errors import APIError, reject
 from .time_format import local_time
 
@@ -29,7 +29,7 @@ SEARCH_LIMIT = 20
 SCENARIO_LIMIT = 50
 QUERY_LIMIT = 200        # 查询最长这么多字：搜索的耗时随查询长度增长
 INDEX_KEPT = 16          # 内容索引（见 index_of）在数据目录里留最近用过的这么多个提交
-INDEX_FORMAT = 1         # 场景指纹或规则口径摘要的算法变了就加一，存着的索引随之作废
+INDEX_FORMAT = 3         # 场景指纹或规则口径摘要的算法变了就加一，存着的索引随之作废
 SHIPPED = 'shipped'      # 线上这一版内容没有结论、但随某次上线登记过
 CHANGES = {'added': '新增', 'meaning': '口径变更', 'wording': '只改了写法', 'removed': '删除'}
 SEPARATORS = re.compile(r'[\s,，、;；。.!！?？:：()（）\[\]「」《》"“”\'‘’]+')
@@ -153,13 +153,13 @@ def compact(text):
 class Snapshot:
     """线上分支某个提交上的全部规则与场景。"""
 
-    def __init__(self, repo, directory, commit):
+    def __init__(self, repo, directory, commit, *, scenes_only=False):
         self.repo, self.directory, self.commit = repo, directory, commit
         self.committed_at, self.subject = gitops.text(repo, 'show', '-s', '--format=%cI%x00%s', commit).split('\0', 1)
         names = [os.fsdecode(raw).rsplit('/', 1)[-1]
                  for raw in gitops.git(repo, 'ls-tree', '-z', '--name-only', commit, directory + '/').split(b'\0') if raw]
         self.sops, self.rules, self.cited_by = [], {}, {}
-        for name in sorted(name for name in names if name.endswith('.md')):
+        for name in sorted(name for name in names if not scenes_only and name.endswith('.md')):
             raw = blob(repo, commit, f'{directory}/{name}')
             found, _ = sop_rules.rules_in(raw, name) if raw is not None else ([], [])
             if not found:
@@ -193,15 +193,14 @@ class Snapshot:
                 try:
                     if self.raws[name] is None:
                         raise APIError(422, 'scenario-file-invalid', [dict(field='content', problem='场景文件不是 UTF-8 文本')])
-                    document = scenarios.load_scenarios(self.raws[name])
+                    document = scenarios.load_scenarios(self.raws[name], historical=True)
                 except APIError as error:
                     self.broken[name] = error.problems[0]['problem'] if error.problems else error.code
                     continue
-                state = document['metadata'].get('status', 'confirmed')
                 for node in document['sops']:
                     for scene in node['scenarios']:
                         found.append(dict(scene, file=name[:-len('.yaml')], node=node['id'], node_title=node['title'],
-                                          fingerprint=scenarios.fingerprint(scene), status=state))
+                                          fingerprint=scenarios.fingerprint(scene)))
             result = {}
             for name in self.scene_files:
                 for scene in self.parsed.get(name, []):
@@ -255,8 +254,8 @@ def source(project, snapshot, stamp, *, local=True):
 
 # ---- 进行中的改动比较的底 ----
 
-def index_of(project, repo, directory, commit):
-    """一个提交里的规则与场景的内容索引：{committed_at, rules: {规则引用: {digest, meaning}}, scenes: {场景编号: 指纹}}。
+def index_of(project, repo, directory, commit, *, scenes_only=False):
+    """一个提交里的规则与场景的内容索引：{committed_at, rules: {规则引用: {digest, meaning, body}}, scenes: {场景编号: 指纹}}。
     只用来比较内容。解析全部场景文件要一两秒，而每次 status 都要用它：按提交存在数据目录的 online-index/ 里，
     一个提交一个文件，命令与看板共用，留最近用过的 INDEX_KEPT 个。"""
     path = project.data / 'online-index' / f'{INDEX_FORMAT}-{hashlib.sha256(directory.encode()).hexdigest()[:8]}-{commit}.json'
@@ -272,9 +271,12 @@ def index_of(project, repo, directory, commit):
         return found
     with _lock:
         snapshot = _snapshots.get((str(repo), directory, commit))
-    snapshot = snapshot or Snapshot(repo, directory, commit)
+    snapshot = snapshot or Snapshot(repo, directory, commit, scenes_only=scenes_only)
+    if scenes_only:
+        return dict(scenes=snapshot.scenes())
     found = dict(committed_at=snapshot.committed_at,
-                 rules={ref: dict(digest=rule['digest'], meaning=rule['meaning']) for ref, rule in snapshot.rules.items()},
+                 rules={ref: dict(digest=rule['digest'], meaning=rule['meaning'], body=quotes.mark(rule['text'])['body'])
+                        for ref, rule in snapshot.rules.items()},
                  scenes={scene['id']: scene['fingerprint'] for scene in snapshot.scenes().values()})
     try:
         path.parent.mkdir(exist_ok=True)
@@ -288,7 +290,7 @@ def index_of(project, repo, directory, commit):
     return found
 
 
-def baseline(project, root):
+def baseline(project, root, *, scenes_only=False):
     """进行中的改动比较的底，给 inflight 用：(底, 说明, 原因)。root 是当前检出里场景仓库的根目录。
 
     底是 {branch, commit, committed_at, online, fork}：online 是线上分支上的内容索引；fork 是当前检出与线上分支分叉处
@@ -300,7 +302,12 @@ def baseline(project, root):
         repo, directory, commit, _ = tip(project)
     except APIError as error:
         return None, '读不到线上分支，各分支进行中的改动保持上一次登记的样子', '；'.join(item['problem'] for item in error.problems)
-    found = index_of(project, repo, directory, commit)
+    try:
+        found = index_of(project, repo, directory, commit, scenes_only=scenes_only)
+    except (subprocess.CalledProcessError, OSError) as error:
+        return None, '读不到线上分支的内容', str(error)
+    if scenes_only:
+        return dict(online=found), None, None
     fork = None
     try:
         base = gitops.text(root, 'merge-base', 'HEAD', commit)
@@ -443,7 +450,7 @@ def standing(item):
 
 def conclusions(db, product, scenes):
     """线上这一版场景内容上最新的结论：[{id, title, file, node, state, label, branch, environment, at}]。
-    没有结论、但这一版随某次上线登记过的，标为已上线并写明上线时的情况；草稿不看结论。"""
+    没有结论、但这一版随某次上线登记过的，标为已上线并写明上线时的情况。"""
     from . import releases
     groups = {}
     ids = [scene['id'] for scene in scenes]
@@ -459,9 +466,7 @@ def conclusions(db, product, scenes):
         item = dict(id=scene['id'], title=scene['title'], file=scene['file'], node=scene['node'], node_title=scene['node_title'],
                     branch=None, environment=None, at=None)
         latest = next((row for row in groups.get((scene['id'], scene['fingerprint']), []) if status.conclusion(row)), None)
-        if scene['status'] == 'draft':
-            item.update(state='draft', label=status.LABELS['draft'])
-        elif latest is not None:
+        if latest is not None:
             item.update(state=latest['status'], label=status.LABELS[latest['status']] + ('（人工标注）' if latest['kind'] == 'manual' else ''),
                         branch=status.branch_label(latest['branch']), environment=latest['environment'], at=local_time(latest['executed_at']))
         else:
@@ -658,7 +663,7 @@ def scenario(context, key, *, local=True):
 
 def scenario_search(context, *, query=None, rule=None, state=None, limit=None, local=True):
     """按文字、规则引用或状态找线上的场景。文字在编号、标题、功能区与预期里找，各个词都要出现。"""
-    states = (*status.LABELS, SHIPPED)
+    states = [s for s in status.LABELS if s != 'draft'] + [SHIPPED]
     if state is not None and state not in states:
         reject(422, 'invalid-arguments', 'state', '状态应为 ' + '、'.join(states))
     terms = terms_of(query) if query is not None else []

@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/dispositions.py", "self:src/sop_board/store.py", "se
 source: ["self:docs/reference.md", "使用者决定（2026-11-18，原已定决策 30 第一段）"]
 status: "accepted"
 tags: ["已定决策 30", "决策 30", "第一段", "处置", "由人验收", "搁置", "disposition", "draft approve", "按场景查询", "scenario show", "scenario list", "用例编号", "执行代理", "--runner", "保留意见", "数据库升级", "database upgrade", "格式 8"]
-related: ["decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "rules/disposition-keeps-results.md", "rules/draft-review-approval.md"]
+related: ["decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "rules/disposition-keeps-results.md", "rules/scenario-check-and-approval.md"]
 ---
 # 按分支登记验收处置，业务记录库用显式命令逐级升级
 
@@ -18,7 +18,7 @@ related: ["decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-1
   - Agent 的自动范围（`--scope pending|all`）不选有处置的场景；点名的场景键照常执行，输出里提示它的处置。
   - 状态计数与队列只算没有处置的场景，有处置的另列，总数不变。报告把有处置的场景单列并写明原因，不并入通过，也不隐藏。
   - 设置与撤销只在本机看板与命令行；内网只能查看。
-- **草稿由操作者本人同意**：`draft approve` 以操作者的名义对场景的当前内容登记同意，与看板上的同意是同一种记录，之后照旧 `draft confirm`。使用者说不等测试同学、直接验时，会话运行这两条命令，并报告同意人是操作者本人。
+- **场景由操作者本人同意**：`draft approve` 以操作者的名义登记同意，与看板上的同意是同一种记录。使用者说可以时由会话运行；同意的条件见 rules/scenario-check-and-approval.md（使用者 2026-12-28 改定）。
 - **按场景查询**：`scenario show` 给出一条场景的当前状态、徽标、处置、是否已沉淀（沉淀成了哪些测试），以及按时间倒序的结果与人工标注：时间、状态、独立性、执行者、场景出自哪个分支、在哪个环境执行、产出机器、finding 与 note。`scenario list` 按状态、文件、日期、引用与文字筛选场景。两条命令不需要启动看板。
 - **用例编号放宽**：上传用例的编号末段由恰好 3 位数字放宽为至少 3 位（`TC_CACB_1266` 合格）。
 - **单次启动指定执行代理**：`run launch` 可以指定这一次的代理、模型与推理强度，记进启动的尝试记录；同一次启动的接续沿用首个会话生效的设置，下一次启动再读项目配置，不写回配置。
@@ -31,7 +31,6 @@ related: ["decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-1
 
 - 打开数据库时自动补建新表：旧版本的程序可能还在读写旧格式；维护者要先核对各台机器的看板与没提交的运行，再统一升级。
 - 升格式时移走旧库重建：cw2 共享库里有真实验收记录，不能丢（使用者 2026-11-18 确认）。
-- 检测有人手改场景文件，把 `status` 从 draft 直接改成 confirmed：早先确认的文件在库里没有确认记录，分不出来；有了 `draft approve`，正常路径只要两条命令。
 
 ## 后果
 

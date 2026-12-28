@@ -127,6 +127,7 @@ def shared_block(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('target', help='新建的目标目录（须不存在或为空；--reuse 时为已生成的目录）')
+    parser.add_argument('--with-pending', action='store_true', help='本机接入后在 SHOP-R1 中加入两条待审场景')
     parser.add_argument('--data', help='同时 init：sop-board 数据根目录（项目目录为 <根目录>/demo）')
     parser.add_argument('--sop-board', default='sop-board', help='调用 sop-board 的命令（缺省为 PATH 上的 sop-board）')
     parser.add_argument('--with-stock', action='store_true', help='库存演示项目：另生成 stock 仓库，配置声明 shop、stock 两个服务')
@@ -151,6 +152,8 @@ def main():
             parser.error('--origin-port 须为 1 到 65535 之间的端口')
     elif args.with_docs:
         parser.error('--with-docs 须带 --origin-dir 与 --origin-port')
+    if args.with_pending and (not args.data or args.registered_only or args.shared_database):
+        parser.error('--with-pending 要用 --data 完成本机接入')
     if args.shop_only and not (args.with_stock and args.data):
         sys.exit('--shop-only 须与 --with-stock、--data 同用')
     if args.registered_only and (not args.data or args.shared_database):
@@ -190,6 +193,21 @@ def main():
         data = Path(args.data).expanduser().resolve() / args.project
         install_templates(data, args.with_stock, ports=args.ports, shared=args.shared_database, registered_only=args.registered_only,
                           local_only=args.local_only)
+        if not args.registered_only and not args.shared_database:
+            # 模板装好后立即完成本机接入，后续新写的场景从待审开始。
+            subprocess.run(shlex.split(args.sop_board) + ['status', args.project, '--data', args.data],
+                           check=True, stdout=subprocess.DEVNULL)
+        if args.with_pending:
+            shop = target / 'app/docs/sop/shop.yaml'
+            original = shop.read_text(encoding='utf-8')
+            extra = (HERE / 'materials/refund-extra.yaml').read_text(encoding='utf-8')
+            marker = '  - id: SHOP-R1\n'
+            if original.count(marker) != 1 or 'SHOP-R1-P02' in original or 'SHOP-R1-P03' in original:
+                parser.error('shop.yaml 的插入位置不明确或待审编号已存在')
+            start = original.index(marker) + len(marker)
+            end = original.find('\n  - id:', start)
+            end = len(original) if end < 0 else end + 1
+            shop.write_text(original[:end] + extra.split('    scenarios:\n', 1)[1] + original[end:], encoding='utf-8')
         print(f'项目 {args.project}：{data}（登记 {"、".join(registered)}）')
         if args.shared_database:
             print(f'下一步：运行 sop-board init {args.project} --data {args.data} 列出共享库里的产品，再用 --new 或 --join <ID> 绑定')

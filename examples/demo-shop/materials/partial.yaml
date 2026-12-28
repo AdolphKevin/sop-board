@@ -2,7 +2,6 @@ metadata:
   requirement: "部分退款：买家可以申请不超过实付金额的部分退款"
   version: 1
   owner: "演示负责人"
-  status: confirmed
   sources:
     - {ref: "prd-partial-refund.md", version: "演示 v1", confirmed_by: "演示负责人"}
 sops:
@@ -10,11 +9,10 @@ sops:
     title: 部分退款的金额
     actor: 买家
     entry: 退款接口 POST /api/refunds
-    negative_exempt: 演示材料只放一条正向场景，用来核对资料提示
     scenarios:
       - id: PARTIAL-R1-P01
         polarity: positive
-        title: 申请不超过实付金额的部分退款成功
+        title: 实付 99 元申请部分退款 40 元 → 退回 40.00 元
         actor: 买家
         priority: P0
         verify: api

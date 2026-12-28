@@ -13,8 +13,9 @@ if not path.is_file():
     sys.exit(f'演示 SQLite 不存在：{path}；先让看板为本检出拉起环境（sop-board env up）')
 print(f"读库凭据 {os.environ.get('DEMO_SEED_TOKEN', '')}")
 db = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
-rows = db.execute('SELECT o.id, o.shop, o.paid, o.delivered_days_ago, r.status FROM orders o '
+rows = db.execute('SELECT o.id, o.shop, o.paid, o.delivered_days_ago, o.ordered_days_ago, r.status FROM orders o '
                   'LEFT JOIN refunds r ON r.order_id = o.id ORDER BY o.id').fetchall()
 print(f'订单 {len(rows)} 笔')
-for order, shop, paid, days, refund in rows:
-    print(f'- {order}：店铺 {shop}，实付 {paid:.2f}，签收 {days} 天，{refund or "未退款"}')
+for order, shop, paid, days, ordered, refund in rows:
+    placed = f'下单 {ordered} 天，' if ordered is not None else ''
+    print(f'- {order}：店铺 {shop}，实付 {paid:.2f}，{placed}签收 {days} 天，{refund or "未退款"}')
