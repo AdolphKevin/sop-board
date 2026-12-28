@@ -546,6 +546,9 @@ pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4p
 .g-decide, .g-decide header { border-color: color-mix(in srgb, var(--warn) 32%, var(--panel)); }
 .g-decide header { background: var(--warn-bg); border-radius: 12px 12px 0 0; }
 .g-decide header b { background: var(--warn); color: white; }
+.g-unverified ul { margin: 0; padding-left: 18px; }
+.g-unverified li + li { margin-top: 10px; }
+.g-unverified li .muted { display: block; font-size: 13px; }
 .g-q + .g-q { border-top: 1px solid var(--line-soft); margin-top: 14px; padding-top: 14px; }
 .g-q p { color: var(--muted); font-size: 14px; margin: 2px 0 8px; }
 .g-actions button { white-space: normal; text-align: left; }
@@ -567,7 +570,8 @@ pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4p
 .g-detail h4 { margin: 8px 0 2px; font-size: 13px; color: var(--muted); font-weight: 500; }
 .g-detail ul { margin: 0 0 8px; padding-left: 18px; }
 .g-note, #review-message:not(:empty) { border-left: 3px solid var(--warn); background: var(--warn-bg); scroll-margin-top: 130px; }
-#review-message.done:not(:empty) { border-left-color: var(--pass); background: var(--pass-bg); }
+.g-note.done, #review-message.done:not(:empty) { border-left-color: var(--pass); background: var(--pass-bg); }
+.g-note.done small { color: var(--muted); }
 .g-note small, .g-warn { display: block; color: var(--warn); font-weight: 400; }
 .g-form { padding: 12px; }
 .g-form textarea { width: 100%; }

@@ -7,6 +7,7 @@ from html import escape
 import json
 from urllib.parse import quote, urlencode
 
+from .explain import UNVERIFIED
 from .review import CHECKER
 from .status import LABELS, ORDER, SCOPES, branch_label
 
@@ -639,11 +640,12 @@ def guide_text(text):
     return html
 
 
-def guide_note(note, *, history=False):
+def guide_note(note, *, about=False):
     gap = note['gap'] or {}
-    context = (gap.get('unit') or gap.get('scenario') or gap.get('clause') or '') if history else ''
+    context = (gap.get('unit') or gap.get('clause') or '').split('\n')[0] if about else ''
     label = {'open': '还没处理', 'rejected': '没有照改：', 'adopted': '已处理：'}[note['status']]
-    return (f'<div class="g-note"><small>{escape(context)}</small>'
+    done = ' done' if note['status'] == 'adopted' else ''
+    return (f'<div class="g-note{done}"><small>{escape(context)}</small>'
             f'{escape(note["author"])} · {escape(note["text"])}<br><span class="muted">{label}{escape(note["note"] or "")}</span></div>')
 
 
@@ -685,8 +687,17 @@ def guide_sections(doc):
                 yield ask(at, '我来写') + '</div>'
             yield feedback(unit, fresh) + '</div>'
         yield '</div></section>'
-    for s in doc['sections']:
+    # 没验到的写在最后，显示在最前：不看完也要知道同意时有什么没验。
+    for s in sorted(doc['sections'], key=lambda s: s['title'] != UNVERIFIED):
         at = s['at']
+        if s['title'] == UNVERIFIED:
+            yield (f'<section id="s{at}" class="g-card g-unverified"><header><b>!</b><h2>{UNVERIFIED}</h2>{ask(at)}</header>'
+                   f'<div class="g-body">{feedback(units.get(at, s), fresh)}<ul>')
+            for b in s['blocks']:
+                yield (f'<li>{guide_text(b["cells"][0])}<span class="muted">{guide_text(b["reason"])}</span>'
+                       f'{feedback(units[b["at"]], fresh)}</li>')
+            yield '</ul></div></section>'
+            continue
         yield (f'<section id="s{at}" class="g-card"><header><b>{at}</b><h2>{guide_text(s["title"])}</h2>'
                f'{ask(at)}</header><div class="g-body">{feedback(units.get(at, s), fresh)}')
         for (kind, heads), blocks in groupby(s['blocks'], lambda b: (b['kind'], b.get('headers'))):
@@ -720,23 +731,10 @@ def guide_sections(doc):
         yield '</div></section>'
 
 
-def guide_history(item):
-    if item['omitted']:
-        yield '<section class="g-card"><header><h2>核对的会话认为说明还漏了这些</h2></header><div class="g-body">'
-        yield ''.join(map(guide_note, item['omitted'])) + '</div></section>'
-    yield '<details class="g-card g-body"><summary>核对记录</summary>'
-    yield f'<p>核对后补了 {item["adopted"]} 处，没有照改 {item["rejected"]} 处</p>'
-    for note in item['history']:
-        yield guide_note(note, history=True)
-    if item['unavailable']:
-        yield '<h3>在入口上验证不了</h3>'
-        for c in item['unavailable']:
-            yield f'<p>{escape(c["clause"])} · {escape(c["note"])}</p>'
-    if item['changed']:
-        yield '<h3>同意之后又改过的场景</h3>'
-        for k in item['changed']:
-            yield f'<div class="g-line">{escape(item["scenes"][k]["title"])}{how([k])}</div>'
-    yield '</details>'
+def guide_notes(title, notes):
+    if notes:
+        yield (f'<section class="g-card"><header><h2>{title}</h2></header><div class="g-body">'
+               + ''.join(guide_note(n, about=True) for n in notes) + '</div></section>')
 
 
 def review(project, data, *, local, operator=None):
@@ -769,13 +767,16 @@ def review(project, data, *, local, operator=None):
         parts.append('<div class="g-wrap"><nav class="g-toc"><a href="#answer">结论</a>')
         if doc['questions']:
             parts.append('<a href="#decide">要你定的</a>')
-        parts.extend(f'<a href="#s{s["at"]}">{s["at"]}　{escape(s["title"])}</a>' for s in doc['sections'])
+        unverified = [s for s in doc['sections'] if s['title'] == UNVERIFIED]
+        parts.extend(f'<a href="#s{s["at"]}">{UNVERIFIED}</a>' for s in unverified)
+        parts.extend(f'<a href="#s{s["at"]}">{s["at"]}　{escape(s["title"])}</a>' for s in doc['sections'] if s not in unverified)
         parts.append('</nav><div class="g-main">')
         hint = (f'{len(pending)} 条新场景。看完没问题，点右下角「同意」；哪里不对，点那一节的「有疑问」。'
                 if item in ready else item['status_text'])
         parts.append(f'<div><h1>{escape(item["title"])}</h1><div class="muted">{escape(hint)}</div></div>')
+        parts.extend(guide_notes('你们提过的，已经处理', item['answered']))
         parts.extend(guide_sections(doc))
-        parts.extend(guide_history(item))
+        parts.extend(guide_notes('核对的会话认为说明还漏了这些', item['omitted']))
         if item in ready:
             parts.append(f'<div class="g-bar"><div>{signer_line()}'
                          f'<button class="primary" data-approve>同意这 {len(pending)} 条</button></div></div>')

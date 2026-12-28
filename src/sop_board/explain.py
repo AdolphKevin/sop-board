@@ -5,6 +5,8 @@ import re
 from . import sop_rules
 from .sop_markdown import inline
 
+UNVERIFIED = '这次没验到的'
+
 
 def diagram(source, line, error):
     flow = re.match(r'flowchart\b', source)
@@ -206,15 +208,20 @@ def parse(view, sop, body, problems):
     for s in sections:
         if not s['blocks']:
             error(s['line'], '请补充这一节的正文')
+        if s['title'] == UNVERIFIED:
+            if s is not sections[-1]:
+                error(s['line'], f'“{UNVERIFIED}”只写一次，放在最后')
+            if any(b['kind'] != 'bullet' or not b['reason'] for b in s['blocks']):
+                error(s['line'], f'“{UNVERIFIED}”只用 - 列出，每条末尾写 [— R1：为什么没验到]')
     doc = dict(lead=lead, points=points, questions=questions, sections=sections)
-    doc['units'] = units(view, doc)
+    doc['units'] = units(view, sop, doc)
     return doc
 
 
-def units(view, doc):
+def units(view, sop, doc):
     result = {}
 
-    def add(at, kind, title, text, keys=(), rules=(), headers=None, children=()):
+    def add(at, kind, title, text, keys=(), rules=(), headers=None, children=(), dropped=()):
         keys = sorted(set(keys))
         links = set(rules)
         for key in keys:
@@ -222,7 +229,7 @@ def units(view, doc):
         scenes = [(k, view.scenes.get(k, {}).get('fingerprint')) for k in keys]
         refs = [(r, view.rule_body(r)) for r in sorted(links)]
         # 节说明和结论也要与下方的行一致。行号不参与计算，插行只影响上层与新增行。
-        content = [kind, title, headers, text, scenes, refs, list(children)]
+        content = [kind, title, headers, text, scenes, refs, list(children), *dropped]
         digest = sop_rules.digest(json.dumps(content, ensure_ascii=False))
         result[at] = dict(at=at, text=text, scenes=keys, rules=sorted(links), digest=digest,
                           checked=digest in view.checked_units)
@@ -248,5 +255,7 @@ def units(view, doc):
             add(str(i), 'section', s['title'], '\n\n'.join(intro), keys, rules, children=rows)
         all_keys.update(keys)
     add('0', 'lead', '', '\n'.join([doc['lead'], *doc['points']]), all_keys,
-        children=[u['digest'] for u in result.values()])
+        children=[u['digest'] for u in result.values()],
+        # 决定不补的缺口变了，要重新判断说明有没有告诉读者。
+        dropped=[[ref, *gap.values()] for ref, gaps in sorted(view.dropped.items()) if ref.split('#')[0] == sop for gap in gaps])
     return result

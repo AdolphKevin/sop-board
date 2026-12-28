@@ -1,4 +1,5 @@
 """写场景与核对共用工作目录，按检出与任务分别取最近一份未提交的材料。"""
+from collections import defaultdict
 from importlib.resources import files
 import json
 import os
@@ -9,6 +10,7 @@ from string import Template
 
 from . import authoring, checkouts, config, explain, inflight, quotes, review, runs, scenarios, sop_rules, sources, works
 from .errors import APIError, reject
+from .review import clean, normalized
 from .store import dumps, now
 
 
@@ -208,10 +210,6 @@ def check_scope(view, sops):
     return selected
 
 
-def clean(text):
-    return re.sub(r'TC_[A-Z0-9_]{3,}_[0-9]{3,}|inbox:\d+', '', text)
-
-
 def scene_lines(view, key):
     lines = []
     scene = view.scenes[key]
@@ -269,10 +267,6 @@ def independent_session(context):
                    session in (row['session'], json.loads(row['result'] or '{}').get('submitted_session')) for row in rows):
                 reject(409, 'check-not-independent', 'session', '本会话在这个检出编写过场景或说明，请用 draft check 启动独立核对')
     return session
-
-
-def normalized(text):
-    return '\n'.join(quotes.norm(quotes.LEAD.sub('', line, count=1)) for line in text.splitlines())
 
 
 def cover(body, clauses):
@@ -567,6 +561,17 @@ def guide_material(view, names, directory, *, checking=False):
     material(view, selected, directory, sections=checking, sops=names, extra=extra)
     lines = [f'- {r} {text}' for r in view.select(names) for text in view.results.get(r, {}).get('unspecified', [])]
     (directory / 'unspecified.md').write_text(clean('\n'.join(lines) or '无'), encoding='utf-8')
+    lines = []
+    for ref in view.select(names):
+        clauses = defaultdict(list)
+        for gap in view.dropped[ref]:
+            clauses[gap['clause']].append(f"- {gap['wrong']}（没补场景：{gap['note']}）")
+        for clause in view.results.get(ref, {}).get('clauses', ()):
+            # 表头不是口径，不算没验到。
+            if not clause['scenarios'] and clause.get('note') and not re.search(r'\|\s*:?-{3,}', clause['clause']):
+                clauses[clause['clause']].append(f"- 没有场景：{clause['note']}")
+        lines.extend('\n'.join([f'## {ref}', '原句：' + clause, *notes]) for clause, notes in clauses.items())
+    (directory / 'unverified.md').write_text(clean('\n\n'.join(lines) or '无') + '\n', encoding='utf-8')
 
 
 def ready(view, names):
@@ -729,7 +734,7 @@ def check_guides(context, view, names, session, launch):
               for n in view.notes[name + '#guide'] if n['author'] == review.CHECKER and n['status'] != 'adopted']
     (directory / 'raised.md').write_text(clean('\n'.join(raised) or '无') + '\n', encoding='utf-8')
     return dict(ok=True, **prompt_for('check-guide', directory, work, units=clean('\n'.join(lines)),
-                                      scenes=clean('\n'.join(f"{k} {view.scenes[k]['title']}" for k in keys) or '（没有，missing 写空数组）')),
+                                      scenes=clean('\n'.join(f"{k} {view.scenes[k]['title']}" for k in keys) or '（没有，跳过这一步）')),
                 units=len(lines))
 
 

@@ -29,6 +29,14 @@ LIMITS = {'checking-scenes': 2, 'writing-guide': 5, 'checking-guide': 5}
 FAILED = {'stopped': '被人停止了', 'failed': 'AI 会话出错退出', 'no-work': 'AI 没做完就结束了'}
 
 
+def clean(text):
+    return re.sub(r'TC_[A-Z0-9_]{3,}_[0-9]{3,}|inbox:\d+', '', text)
+
+
+def normalized(text):
+    return '\n'.join(quotes.norm(quotes.LEAD.sub('', line, count=1)) for line in text.splitlines())
+
+
 def ready_count(context):
     view = read(context)
     return sum(not view.blockers(keys) for keys in view.groups().values())
@@ -150,6 +158,13 @@ class GuideIndex:
         self.rule_bodies = {}
         self.checked_units = {r[0] for r in db.execute(
             'SELECT DISTINCT digest FROM guide_checks WHERE product=?', (self.product,))}
+        self.dropped = defaultdict(list)       # 场景缺口里决定不补的，规则改掉那句话就不再算
+        for row in db.execute("SELECT target,gap,note FROM annotations WHERE product=? AND status='rejected' "
+                              "AND gap IS NOT NULL ORDER BY id", (self.product,)):
+            rule = self.by_ref.get(row['target'])
+            gap = json.loads(row['gap']) if rule else None
+            if gap and normalized(gap['clause']) in normalized(clean(rule['text'])):
+                self.dropped[row['target']].append(dict(clause=gap['clause'], wrong=gap['wrong'], note=row['note']))
         self.guides = {}
         for row in db.execute('SELECT id,sop,body,scenes FROM guides WHERE product=? ORDER BY id DESC', (self.product,)):
             sop = row['sop']
@@ -372,14 +387,13 @@ def describe(view, sop, pending):
     rules = view.select([sop])
     keys = {k for ref in rules for k in view.under[ref]}
     linked = set(doc['saved']) if doc else set()
-    notes = annotations(view, [sop], include_resolved=True)
     units = doc['units'] if doc else {}
-    history, omitted = [], []
-    for note in notes:
-        if note['status'] == 'adopted':
-            # 人写的疑问处理完，处理说明就是给他的答复，留在核对记录里。
-            if note['author'] != CHECKER:
-                history.append(note)
+    seen = max((view.approvals[k]['approved_at'] for k in keys if k in view.approvals), default='')
+    answered, omitted = [], []
+    for note in annotations(view, [sop], include_resolved=True):
+        person = note['author'] not in (CHECKER, WRITER)
+        # 人写的批注处理完，处理说明就是给他的答复，他同意之后不再显示。
+        if note['status'] != 'open' and (note['resolved_at'] <= seen if person else note['status'] == 'adopted'):
             continue
         gap = note['gap']
         if note['kind'] == 'guide' and gap['at'] is None:
@@ -392,21 +406,15 @@ def describe(view, sop, pending):
             if matches:
                 unit = next((u for u in matches if u['at'] == gap['at']), matches[0])
                 unit.setdefault('notes', []).append(note)
-                if note['status'] == 'open':
-                    continue
-        history.append(note)
-    changed = [k for k in sorted(keys) if (a := view.approvals.get(k)) and a['fingerprint']
-               and a['fingerprint'] != view.scenes[k]['fingerprint']]
+                continue
+        if person and note['status'] != 'open':
+            answered.append(note)
     scenes = {k: {f: view.scenes[k][f] for f in ('title', 'fingerprint', *scenarios.CONTENT_FIELDS)}
-              for k in sorted(linked.union(changed)) if k in view.scenes}
+              for k in sorted(linked) if k in view.scenes}
     title = re.search(r'^#[ \t]+(.+)$', view.texts[sop], re.M)
     return dict(sop=sop, title=title[1].strip() if title else sop.removesuffix('.md'), pending=pending,
                 guide={k: doc[k] for k in ('id', 'lead', 'points', 'questions', 'sections', 'units', 'errors')} if doc else None,
-                scenes=scenes, changed=changed, history=history, omitted=omitted,
-                adopted=sum(n['status'] == 'adopted' and n['author'] == CHECKER for n in notes),
-                rejected=sum(n['status'] == 'rejected' and n['author'] == CHECKER for n in notes),
-                unavailable=[c for r in rules for c in view.results.get(r, {}).get('clauses', [])
-                             if not c['scenarios'] and c.get('note')])
+                scenes=scenes, answered=answered, omitted=omitted)
 
 
 @lru_cache(maxsize=1024)
