@@ -2,7 +2,7 @@
 title: "待审由看板按场景编号记录；规则和说明都核对过、批注处理完、归位合格才能同意，改内容不用重新同意"
 scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/scenarios.py", "self:src/sop_board/status.py", "self:src/sop_board/store.py", "self:src/sop_board/web.py", "self:src/sop_board/pages.py", "self:src/sop_board/cli.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/prompts/check.md", "self:src/sop_board/skills/sop-board/references/scenarios.md"]
 source: ["使用者决定（2026-12-28，两份决定）", "self:docs/reference.md"]
-verified: {"self": {"commit": "246dda4325ea676098b92f88942faf897a6829f4", "date": "2026-12-28"}}
+verified: {"self": {"commit": "a0a0c9f6d37196db313d436883f2cbbb35bb2295", "date": "2026-12-28"}}
 guards: ["self:docs/sop/rules.yaml#RUL-02-P01", "self:docs/sop/rules.yaml#RUL-02-P04", "self:docs/sop/rules.yaml#RUL-02-N03", "self:docs/sop/rules.yaml#RUL-02-N01", "self:docs/sop/rules.yaml#RUL-02-N02", "self:docs/sop/rules.yaml#RUL-02-P05", "self:docs/sop/rules.yaml#RUL-02-N05"]
 tags: ["待审", "草稿", "同意", "撤销同意", "批注", "核对", "待核对", "已核对", "独立核对", "审阅页", "说明", "阴阳合约", "怎么验", "draft check", "draft findings", "draft resolve", "draft approve", "draft-not-ready", "check-not-independent", "approvals", "rule_checks"]
 related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md", "decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", "decisions/2026-12-28-board-prepares-the-review.md", "rules/rule-references-and-placement.md", "rules/scenario-identity-by-id.md", "rules/operator-signing.md", "rules/online-rules-from-online-branch.md"]
