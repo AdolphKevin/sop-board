@@ -6,6 +6,7 @@
 """
 from bisect import bisect_left, bisect_right
 import difflib
+from functools import cached_property
 import hashlib
 import html
 from itertools import accumulate
@@ -261,6 +262,23 @@ class Text:
         """引用的原文在这一版里有几处：不止一处时，只改了其中一处看不出来。"""
         return max(map(len, self.spots(quote)), default=0)
 
+    @cached_property
+    def places(self):
+        """给人看的各处 [(用来比较的字, 原样, 有哪些字)]；一行表格既有整行，也有每一格。"""
+        found = [(words, shown) for words, shown, _ in grouped(self.sentences)]
+        found += [(norm(sentence.shown), sentence.shown) for sentence in self.sentences if sentence.row]
+        return [(words, shown, frozenset(words)) for words, shown in found]
+
+    def near(self, words):
+        """可能和 words 相像的几处 [(用来比较的字, 原样)]，供 closest 逐句比。一边有、另一边没有的字必定对不上，
+        先据此排除：资料有几千句，全部逐句比要几秒。"""
+        letters = set(words)
+        for place, shown, seen in self.places:
+            common = len(letters & seen)
+            alike = min(len(place) - len(seen) + common, len(words) - len(letters) + common)
+            if 2.0 * alike / (len(place) + len(words)) > ALIKE:
+                yield place, shown
+
 
 def read(raw, name=''):
     """文件内容 → Text；不是文本或太大时返回 None。name 是文件名，据此看它是文章还是代码。"""
@@ -347,15 +365,12 @@ class Change:
 def missing(quote, texts):
     """在这几份资料（名字 → Text）里都找不到的句子 [{quote, closest, source}]：引用由几句组成时只列找不到的那几句，closest 是资料里
     最接近的一句、source 是它所在的资料，都不够像时为 None。每一句都有、只是不连着或先后不同时返回空：中间省略的地方没有写“……”。"""
-    result, candidates = [], None
+    result = []
     for piece in ELLIPSIS.split(plain(quote)):
         for part in ENDS.split(LEAD.sub('', piece, count=1)):
             words = norm(part).strip(EDGE)
             if not worded(words) or any(words in text.words for text in texts.values()):
                 continue
-            if candidates is None:
-                candidates = [(found[0], found[1], name) for name, text in texts.items() for found in
-                              grouped(text.sentences) + [(norm(s.shown), s.shown) for s in text.sentences if s.row]]
-            near = closest(words, candidates)
+            near = closest(words, ((place, shown, name) for name, text in texts.items() for place, shown in text.near(words)))
             result.append(dict(quote=part.strip(), closest=near and near[1], source=near and near[2]))
     return result
