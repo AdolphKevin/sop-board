@@ -2,7 +2,7 @@
 title: "证据是用户看到的内容：Web 入口至少一张截图，其他入口至少一份原样响应、输出或消息；页面结构与操作记录写进证据即拒绝"
 scope: ["self:src/sop_board/runs.py", "self:src/sop_board/web.py", "self:src/sop_board/overview.py", "self:src/sop_board/prompts/run.md", "self:src/sop_board/skills/sop-board/references/run.md", "self:src/sop_board/skills/sop-board/references/web.md", "self:docs/reference.md", "self:examples/demo-shop/app/shop/server.py"]
 source: ["使用者决定（2026-12-01，已定决策 33）", "self:docs/reference.md"]
-verified: {"self": {"commit": "92bca727ff1df44b5595334aa5675e5a783d5ee6", "date": "2026-12-01"}}
+verified: {"self": {"commit": "aa19176c12d707e34d196f5d4482d8f843c29180", "date": "2026-12-29"}}
 guards: ["self:docs/sop/acceptance.yaml#ACC-04-P01", "self:docs/sop/acceptance.yaml#ACC-04-N01"]
 tags: ["证据", "截图", "原样响应", "steps.jsonl", "页面结构", "请求编号", "trace ID", "X-Request-Id", "finding", "第一句", "首页结果"]
 related: ["decisions/2026-12-01-evidence-is-what-users-see.md", "decisions/2026-11-26-browser-do-ego-native-script.md"]
