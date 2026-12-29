@@ -2,7 +2,7 @@
 title: "登记由本机操作者自动署名，会话不询问确认人"
 scope: ["self:src/sop_board/config.py", "self:src/sop_board/cli.py", "self:src/sop_board/authoring.py", "self:src/sop_board/skills/sop-board/**", "self:src/sop_board/prompts/**"]
 source: ["使用者决定（2026-11-10，v10 重写）", "self:docs/reference.md"]
-verified: {"self": {"commit": "1bb388f063d4b7529bd5c7c6cf668608aea9ac86", "date": "2026-11-18"}}
+verified: {"self": {"commit": "f7420ec3882ef66314604ddd87ffa03eb0ad182b", "date": "2026-12-29"}}
 guards: ["self:docs/sop/rules.yaml#RUL-09-P02", "self:docs/sop/records.yaml#REC-02-P02", "self:docs/sop/records.yaml#REC-08-N01"]
 tags: ["确认人", "署名", "操作者", "operator", "--as", "choice answer"]
 related: ["rules/choices-asked-once-and-cited.md"]

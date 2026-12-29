@@ -3,7 +3,7 @@ title: "验收的环境由使用者声明和指定，看板只用入口地址；
 scope: ["self:src/sop_board/config.py", "self:src/sop_board/envs.py", "self:src/sop_board/gate.py", "self:src/sop_board/runs.py", "self:src/sop_board/entries.py", "self:src/sop_board/settings.py", "self:src/sop_board/definitions.py", "self:src/sop_board/browsers.py", "self:src/sop_board/launcher.py", "self:src/sop_board/cli.py", "self:docs/standard.md", "self:AGENTS.md"]
 source: ["使用者决定（2026-12-01）"]
 status: "accepted"
-verified: {"self": {"commit": "2674fa47b4489a4ee1c60565fe51ec51d23a84d3", "date": "2026-12-19"}}
+verified: {"self": {"commit": "f7420ec3882ef66314604ddd87ffa03eb0ad182b", "date": "2026-12-29"}}
 tags: ["已定决策 33", "环境", "测试环境", "生产环境", "dev", "test", "prod", "--env", "adapter 可选", "入口地址", "账号", "生产账号", "声明的账号", "只读", "数据配方", "fixtures.adhoc", "服务停启"]
 related: ["decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-11-12-environment-by-product.md", "decisions/2026-11-13-one-environment-per-machine.md", "decisions/2026-11-11-declared-test-accounts.md", "decisions/2026-11-13-settings-config-password.md"]
 ---

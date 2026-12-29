@@ -2,7 +2,7 @@
 title: "启动会话前与 run prepare 共用范围检查，启动结果以关联的工作为准"
 scope: ["self:src/sop_board/launcher.py", "self:src/sop_board/runs.py", "self:src/sop_board/cli.py"]
 source: ["用户确认的 2026-11-13 真实会话独立验收问题修复要求", "用户 2026-11-13 返工 1 的五项审核意见"]
-verified: {"self": {"commit": "4e1aefdb94415649c4b78d76e1f9be8920fd1465", "date": "2026-11-26"}}
+verified: {"self": {"commit": "f7420ec3882ef66314604ddd87ffa03eb0ad182b", "date": "2026-12-29"}}
 guards: ["self:docs/sop/acceptance.yaml#ACC-05-N01", "self:docs/sop/acceptance.yaml#ACC-01-N01"]
 tags: ["启动范围", "launch-no-work", "launch-failed", "launch-unsubmitted", "nothing-to-run", "独立验收"]
 ---

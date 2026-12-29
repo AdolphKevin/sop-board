@@ -2,7 +2,7 @@
 title: "上线记录是事实，不改变状态：已上线、本迭代与上线遗留由它推导"
 scope: ["self:src/sop_board/releases.py", "self:src/sop_board/status.py", "self:src/sop_board/runs.py", "self:src/sop_board/reports.py", "self:src/sop_board/scene_query.py", "self:src/sop_board/cli.py", "self:src/sop_board/web.py", "self:src/sop_board/pages.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/sop-board/references/release.md"]
 source: ["使用者决定（2026-12-04，已定决策 35）", "self:docs/reference.md"]
-verified: {"self": {"commit": "b28ca6fe02cd55e2c48e79406a561debcad46921", "date": "2026-12-15"}}
+verified: {"self": {"commit": "f7420ec3882ef66314604ddd87ffa03eb0ad182b", "date": "2026-12-29"}}
 tags: ["上线", "上线登记", "上线记录", "release", "release add", "已上线", "本迭代", "口径变更", "上线遗留", "人工整体验收", "迭代", "范围", "scope", "shipped", "counts.shipped", "human-accepted"]
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/disposition-keeps-results.md", "rules/scenario-identity-by-id.md", "rules/inflight-changes-across-checkouts.md"]
 ---

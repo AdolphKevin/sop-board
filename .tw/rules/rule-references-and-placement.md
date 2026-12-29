@@ -2,7 +2,7 @@
 title: "规则引用写成固定形式；场景按规则归位到已有文件与功能区，不为需求、批次或缺陷开文件"
 scope: ["self:src/sop_board/sop_rules.py", "self:src/sop_board/authoring.py", "self:src/sop_board/prompts/draft.md", "self:src/sop_board/prompts/author-sop.md", "self:src/sop_board/skills/sop-board/references/scenarios.md", "self:docs/sop-guide.md"]
 source: ["使用者决定（2026-12-04，已定决策 35）", "使用者决定（2026-12-07）", "使用者决定（2026-12-28）", "self:docs/reference.md"]
-verified: {"self": {"commit": "d6640284d6fe964a9c2c75318fd79ff9679da2a4", "date": "2026-12-28"}}
+verified: {"self": {"commit": "f7420ec3882ef66314604ddd87ffa03eb0ad182b", "date": "2026-12-29"}}
 tags: ["规则引用", "规则编号", "交叉引用", "refs", "合并用例", "用例去处", "cases.json", "归位", "功能区", "节点", "缺陷回归补充", "每天一个文件", "新建文件", "placement-invalid", "places.json", "metadata.sources", "裁决", "sop submit", "draft submit"]
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scenario-check-before-run.md", "rules/sop-multiple-submissions.md", "rules/inflight-changes-across-checkouts.md", "rules/scenario-identity-by-id.md"]
 ---

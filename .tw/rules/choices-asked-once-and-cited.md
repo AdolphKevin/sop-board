@@ -2,7 +2,7 @@
 title: "要定的事逐件登记：归谁定、现在按什么做、写没写进规则都推导出来；一份 SOP 只问一次，规则逐字引用定下的那句话"
 scope: ["self:src/sop_board/choices.py", "self:src/sop_board/overview.py", "self:src/sop_board/quotes.py", "self:src/sop_board/authoring.py", "self:src/sop_board/cli.py", "self:src/sop_board/web.py", "self:src/sop_board/pages.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/prompts/author-sop.md", "self:src/sop_board/skills/sop-board/references/choices.md"]
 source: ["使用者决定（2026-12-29）", "self:docs/reference.md"]
-verified: {"self": {"commit": "371e8b6e5c9289f2753547e525a615a5e77b3b36", "date": "2026-12-29"}}
+verified: {"self": {"commit": "f7420ec3882ef66314604ddd87ffa03eb0ad182b", "date": "2026-12-29"}}
 guards: ["self:docs/sop/rules.yaml#RUL-09-P01", "self:docs/sop/rules.yaml#RUL-09-P02", "self:docs/sop/rules.yaml#RUL-09-P04", "self:docs/sop/rules.yaml#RUL-09-N01", "self:docs/sop/rules.yaml#RUL-09-N02", "self:docs/sop/records.yaml#REC-08-P01", "self:docs/sop/records.yaml#REC-08-N01"]
 tags: ["要定的事", "要你定的", "AI 替你定的", "口径", "没写明", "按建议", "一次问完", "难以撤回", "irreversible", "visible", "minor", "late", "choice add", "choice answer", "choice close", "只做一次", "behind", "还没照着做", "--rest", "choices_to_write", "来源", "引用原文", "summary", "首页", "api/choice/answer"]
 related: ["decisions/2026-12-29-people-decide-three-kinds-of-things.md", "rules/scenario-check-before-run.md", "rules/operator-signing.md", "rules/rule-doubts-decided-by-people.md", "decisions/2026-12-23-sop-rules-quote-sources.md"]
