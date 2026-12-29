@@ -17,8 +17,8 @@ LABELS = {'pass': '通过', 'fail': '和说好的不一样', 'blocked': '没验�
 
 def decisions(db, product, branch, rules, base):
     items = choices.select(db, product, branch or '', rules, base)
-    public = ('id', 'sop', 'kind', 'late', 'title', 'situation', 'options', 'reason', 'answer', 'effective', 'waiting',
-              'owner', 'written', 'rules', 'behind')
+    public = ('id', 'sop', 'kind', 'late', 'title', 'situation', 'options', 'reason', 'answer', 'answered_by', 'effective',
+              'waiting', 'owner', 'written', 'rules', 'behind')
     items = [{field: item[field] for field in public} for item in items]
     waiting = [i for i in items if i['waiting']]
     decided = [i for i in items if i['owner'] == 'ai' and not i['answer']]

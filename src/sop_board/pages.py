@@ -850,9 +850,11 @@ def home_title(s):
 
 
 def decision_row(item):
+    # 人定过的不再写建议的依据：他选的可能正好和建议相反。
+    why = f'{item["answered_by"]} 定的' if item['answer'] else f'依据：{item["reason"]}'
     tag = '<span class="chip">后来发现</span> ' if item['late'] else ''
     return fold(f'choice-{item["id"]}', f'<span>{tag}{escape(item["title"])} → <strong>{escape(item["effective"])}</strong>'
-                f'<small>依据：{escape(item["reason"])}</small></span><span class="edit">改</span>',
+                f'<small>{escape(why)}</small></span><span class="edit">改</span>',
                 f'<form><p class="muted">{escape(item["situation"])}</p>{options(item)}<div class="choice-footer">{signer_line()}'
                 '<button class="primary">保存</button></div></form>', 'decision')
 

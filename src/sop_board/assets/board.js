@@ -2455,7 +2455,11 @@
     const kept = JSON.parse(sessionStorage.getItem(key) || '{}');
     sessionStorage.removeItem(key);
     for (const item of document.querySelectorAll('.home details')) item.open = (kept.open || []).includes(item.dataset.key);
-    if (kept.notice) notice(...kept.notice);
+    if (kept.notice) {
+      notice(...kept.notice);
+      // 回执已经写了要在对话里说的话，下面同一句提醒等下次打开再出现。
+      $(`.home aside [data-copy="${kept.notice[1]}"]`)?.closest('aside').remove();
+    }
     const reload = said => {
       history.scrollRestoration = said ? 'manual' : 'auto';     // 回执在最上面，别停在原来的位置
       const open = [...document.querySelectorAll('.home details[open]')].map(item => item.dataset.key);
