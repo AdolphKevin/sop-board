@@ -855,15 +855,6 @@ def guides_api(app, request):
     return json_response(guide_data(app, request))
 
 
-@route('POST', '/api/check', 'local')
-def check_api(app, request):
-    context = context_for(app, request.json_field('checkout'))
-    sop = request.json_field('sop')
-    if not isinstance(sop, str) or not sop:
-        reject(422, 'sop-invalid', 'sop', '请指定 SOP 文件')
-    return json_response(dict(ok=True, **app.launcher.advance(context.checkout, sop)))
-
-
 @board_page('/sop')
 def sop_page(app, request):
     from .pages import sop as page

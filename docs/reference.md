@@ -316,7 +316,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | 访问级别 | 谁可以调用 | 用于 |
 | --- | --- | --- |
 | `lan` | 任何连接（`--lan` 时监听 0.0.0.0） | 查看工作台与页面、人工复测标注、答复要定的事、批注规则、场景或说明、上传用例或 SOP、查线上口径、提出口径存疑与署名决定、MCP 入口（§14） |
-| `local` | 只接受实际回环连接 | 说明页的“现在就准备”和“重试”、工作台的“AI 重跑”“沉淀”按钮、设置和撤销处置、启动日志、把口径存疑标为已写回 |
+| `local` | 只接受实际回环连接 | 工作台的“AI 重跑”“沉淀”按钮、设置和撤销处置、启动日志、把口径存疑标为已写回 |
 | `token` | 回环连接 + `Authorization: Bearer <daemon.token>` | `/local/*`：CLI 调用的环境、浏览器、distill submit、launch |
 
 写入（POST/PUT/DELETE）有 `Origin` 头时须与 Host 同源；有正文时须为 `application/json`，正文上限 64 MiB。非回环访问返回 `403 local-only`。
@@ -395,7 +395,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | | `sop prepare --source <文件或 Notion 页面链接>...`、`sop submit --file <md> [--work] [--as] [--settles 存疑编号]... [--source-ok 规则编号... --note 理由]` | `--settles` 关闭这份 SOP 写回了决定的口径存疑；`--source-ok` 写明这几条规则和资料对不上但不用改，见 §9“业务 SOP” |
 | | `source diff <页面> <旧版> [<新版>]`、`source edit <页面> --old <原文> --new <换成的原文>` | Notion 页面取到过的两版之间改了什么；把页面里的一段话换成使用者同意的那一段。见 §9“业务 SOP” |
 | | `draft guide [--sop 文件]…`、`draft publish [--work N]` | 准备和发布说明 |
-| | `draft check [--sop 文件]… [--runner …] [--model …] [--effort …]`、`draft check --here [--sop 文件]…`、`draft findings [--work N]` | 独立核对与登记 |
+| | `draft check [--sop 文件]… [--runner …] [--model …] [--effort …]`、`draft check --here [--guide] [--sop 文件]…`、`draft findings [--work N]` | 独立核对与登记 |
 | | `draft annotations [--sop 文件]… [--all]`、`draft resolve <编号> [--reject] --note 说明`、`draft resolve --file 文件` | 处理批注 |
 | | `draft wait [--sop 文件]… [--timeout 1800]` | 等看板准备完，超时退出 3，0 不限时 |
 | | `draft annotate 目标 --text 说明` | 给场景编号或规则引用加批注 |
@@ -797,7 +797,7 @@ sops:
 
 `draft check` 经守护进程启动类型为 `check` 的新会话，一次启动只做一份 SOP，优先选有待核对规则的第一份，重复给 `--sop` 可限定选择范围。代理参数与 `run launch` 相同。用 `launch status`、`run wait --launch N`、`launch stop --launch N` 查看、等待或停止，正常退出却没有登记核对结果时为 `no-work`。
 
-核对会话运行 `draft check --here` 生成材料，输出 `{ok, work, directory, prompt, rules}`。准备和登记时都会查本检出的编写记录。本会话在本检出准备或提交过 SOP、场景或说明编写，都会收到 `check-not-independent`，应改用 `draft check` 另起会话。取不到会话编号时照常办理。
+核对会话运行 `draft check --here` 生成材料，输出 `{ok, work, directory, prompt, rules}`。准备和登记时都会查本检出的编写记录。本会话在本检出准备或提交过 SOP、场景或说明编写，都会收到 `check-not-independent`，应另开一个新对话运行，或用 `draft check` 让看板另起会话。取不到会话编号时照常办理。
 
 - `sop.md` 包含范围内各份业务 SOP 的全文（去掉确认记录），以及这些场景引用到的其他 SOP 的规则原文。
 - `rules/01-refund-R1.md` 等文件按输出的规则顺序编号，每条规则一份。先是规则原文，再是验证它的所有场景（编号、标题、是否待核对、角色、入口、规则引用与四要素），最后列出以前没有采纳的缺口与理由。没有场景时明确标出。材料不带用例编号和收件箱标记。
@@ -836,7 +836,7 @@ sops:
 
 `draft publish [--work N]` 一次校验范围内全部文件和引用，`guide-invalid` 按文件和行号列出问题。本次编写的场景在所引任一 SOP 的现行说明中出现即算覆盖，否则归第一条非 `online` 规则的 SOP，全为 `online` 时归第一条规则的 SOP。每条都要落在一行里。成功返回 `guides: [{sop, guide, units, to_check}]`、`url` 和 `next`，其中 `units` 与 `to_check` 是总数和待核对数。说明只存在业务记录库，每次发布新增一版，原文和场景指纹均相同时复用现行版本。现行版本取本产品本 SOP 中，至少一个场景编号仍在本检出的最新一版。
 
-`draft check` 在范围内没有待核对规则时核对说明，缺省只看说明范围内的 SOP，点名 `--sop` 可核对指定的说明。两者都没有时返回 `nothing-to-check`。`--here` 生成 `sections/` 每节一份的说明、关联场景与规则原文，另有 `sop.md`、`unverified.md`、`raised.md`（以前核对说明时提过、还没处理或没有照改的问题与理由）和 `scope.json`。先逐行判断，再看 `0-结论.md`。已核对的内容供对照，不再交判断。遗漏只在待核对的行连着的场景里找，`raised.md` 里已有的不再列。
+`draft check` 在范围内没有待核对规则时核对说明，缺省只看说明范围内的 SOP，点名 `--sop` 可核对指定的说明。两者都没有时返回 `nothing-to-check`。`--here --guide` 只核对说明，范围内还有待核对规则时也一样。`--here` 生成 `sections/` 每节一份的说明、关联场景与规则原文，另有 `sop.md`、`unverified.md`、`raised.md`（以前核对说明时提过、还没处理或没有照改的问题与理由）和 `scope.json`。先逐行判断，再看 `0-结论.md`。已核对的内容供对照，不再交判断。遗漏只在待核对的行连着的场景里找，`raised.md` 里已有的不再列。
 
 - `at` 为 `0` 时指结论与要点，`1` 等指该节无编号段落与图，`1.1` 等按顺序指表格行、列表项、带编号段落。核对结果跟随内容，每个单元的摘要包括种类、节标题、表头、文字、关联场景编号与指纹、规则引用和规则自身口径。节说明和结论还关联下方内容，结论另外关联本 SOP 决定不补场景的缺口与理由，它们变了要重新判断说明有没有告诉读者。行号不计入摘要，插入一行不影响后续各行，改回原样可复用核对结果。
 - `findings.json` 写成 `{"units":[{"sop":"refund.md","at":"1.1","same":false,"problem":"场景只核对金额，没有核对到账账户"}],"missing":[]}`。每个待核对单元恰好一次，`same` 为布尔值，不一致必须写 `problem`。遗漏项写 `sop`、`problem`，可带存在的 `scenario`。`draft findings` 按准备时的摘要登记，返回判断数 `checked`、不一致数 `problems` 和遗漏数 `missing`，每处问题各生成一条批注。
@@ -846,9 +846,10 @@ sops:
 #### 看板自动准备说明
 
 - `draft submit`、`draft resolve`、`draft publish`、`draft findings` 成功后，未带 `SOP_BOARD_LAUNCH` 的会话请求守护进程推进一次。启动成功时返回编号 `launch`，启动场景核对时 `next` 提示用 `draft wait` 等待。看板没运行或请求失败不影响原命令。守护进程认回会话后逐个检出推进，核对或写说明结束后再推进。读取页面不会启动会话。
-- 先检查全部 SOP 的场景核对需求，再准备说明。只在本检出提交过写场景工作的机器自动准备，仍有未提交的写场景工作时暂不自动核对场景。有不合格场景文件时停止准备。核对与写说明共用 `agents.check`，缺省依次取 `agents.default`、Codex。
+- 先检查全部 SOP 的场景核对需求，再准备说明。只在本检出提交过写场景工作的机器自动准备，范围是在这里提交过的场景、待核对的场景，和核对过、说明还没做好的新场景（别的分支写的说明已经写到的不算），仍有未提交的写场景工作时暂不自动核对场景。有不合格场景文件时停止准备。核对与写说明共用 `agents.check`，缺省依次取 `agents.default`、Codex。
 - 说明写好并核对过时为 `ready`。引用规则尚未核对时为 `checking-scenes`。所引规则、验证这些规则的场景有批注（拿资料核对规则记下的不算），说明有人提出疑问、归位或引用有问题时为 `session`，交给编写会话。说明缺失、有错、没覆盖本次编写的场景，或有独立核对的意见还没改过时为 `writing-guide`。说明还要核对时为 `checking-guide`，也用启动类型 `guide`。启动类型 `guide` 在新会话用 `draft guide` 取材料，`notes.md` 列出未处理的说明批注，用 `draft publish` 发布、`draft resolve` 登记处理。正常退出却没有提交说明工作时为 `no-work`。
-- 启动目录的 `review.json` 记录 SOP、步骤、是否重新计数和内容摘要。摘要取说明范围内的场景编号与指纹、所引规则口径、人写的批注编号与状态，以及这三步的提示词：升级换了提示词就重新计数。同样内容核对场景、写说明、核对说明各最多 2 次。没做成而到上限，或被停止，为 `stuck`；说明写成了、改过一次仍有核对意见的为 `ready`，`objections` 写明还有几处，页面标在那一行下面。本机重试或显式启动 `draft check` 重新计数。
+- 启动目录的 `review.json` 记录 SOP、步骤、是否重新计数和内容摘要。摘要取说明范围内的场景编号与指纹、所引规则口径、人写的批注编号与状态，以及这三步的提示词：升级换了提示词就重新计数。同样内容核对场景、写说明、核对说明各最多 2 次。没做成而到上限，或被停止，为 `stuck`，同样内容的后面几步看板也不再启动；说明写成了、改过一次仍有核对意见的为 `ready`，`objections` 写明还有几处，页面标在那一行下面。显式启动 `draft check` 重新计数。
+- 看板不接着做的（这个检出没有提交过写场景的工作、没有自动做成、有写到一半的场景），`own` 为 true，本机另给 `prompt`：一段交给使用者自己的 AI 的话，写明目录、从现在差的那一步起要运行的命令、什么时候停下和该告诉使用者什么，不限客户端。核对场景与写说明在一段里，核对说明另给一段，因为写说明的对话不能核对它。说明页的“复制 prompt”复制的就是它，看板不启动会话。做完或停下时由使用者的 AI 在浏览器里打开说明页，页面不定时检查这类工作的进度。`prompt` 带着本机路径，内网不给。
 - `draft wait` 只等所选范围的场景核对。需要处理批注、归位或重试时返回原因，不等说明。每份 SOP 给出可执行数 `runnable`、待核对数 `draft` 及原因 `blocked`、说明状态 `status`、`status_text` 与启动编号 `running`。`next` 写明接着做什么：先改不合格的文件，再照资料改规则，再处理批注，再核对，都做完了运行 `sop-board run launch`。看板未运行时报错。超时输出带 `timeout: true` 的 JSON，退出 3。
 
 #### 说明与批注
@@ -856,7 +857,7 @@ sops:
 - `draft annotations [--sop 文件]… [--all]` 列出未处理的批注，`kind` 为 `rule`、`scenario` 或 `guide`。说明批注以 `文件名.md#guide` 为目标，`gap` 记录 `at`、原文 `unit` 和可空的 `scenario`。规则缺口的 `gap` 对象保留原句、错误实现、相关场景、抓不到的原因及建议改法。加 `--all` 包含已处理的。`draft resolve 12 --note "已把第三天换成第七天"` 登记采纳，未采纳加 `--reject` 并写明理由。批量用 `draft resolve --file 文件`，内容为 `[{"id":12,"adopted":true,"note":"已把第三天换成第七天"}]`。说明必填，整批校验通过才写入。
 - `draft show [--sop 文件]…` 与说明页共用数据。按说明涉及的场景数降序列出各 SOP 的标题、进度、结论、要点与节标题。运行看板时提供 `url`。`--json` 保留逐条原因 `blockers`、各份说明 `guide` 和可展开的场景 `scenes`。
 - 说明有一版核对过，就一直列在说明页、能打开（`readable`），之后场景、规则或说明怎么改都不收走。这个分支发布过说明的，显示自己最新的一版，场景文件不合格、读不出场景时也一样。没发布过的，显示与这个分支的场景最对得上的一版，一条场景都不在这个分支时没有说明。
-- 说明最上面写现状。`outdated` 为 true 是说明引用的场景或规则失效、没写到本次编写的场景，或有行没核对过，写明看板正在更新、没有自动做成（本机可重试）还是还没跟着改。`objections` 是独立核对的意见还有几处没改。`to_fix` 是这份 SOP 要照资料改的规则，说明最后逐条列出资料原文与出处。没核对过的行标在原处，超过一半时只在最上面写。更新期间打开的页面不自己刷新，做完了提示“看新的”。
+- 说明最上面写现状。`outdated` 为 true 是说明引用的场景或规则失效、没写到本次编写的场景，或有行没核对过，写明看板正在更新、没有自动做成还是还没跟着改，后两种本机带“复制 prompt”。`objections` 是独立核对的意见还有几处没改。`to_fix` 是这份 SOP 要照资料改的规则，说明最后逐条列出资料原文与出处。没核对过的行标在原处，超过一半时只在最上面写。更新期间打开的页面不自己刷新，做完了提示“看新的”。
 - 页面给出要在对话里说的话：`处理说明页的批注`（人在说明上写的）、`处理场景的核对意见`（场景和规则上的）、`照资料改规则`（`to_fix`）、`把放错位置或引用不到规则的场景改好`、`修正场景文件格式`、`整理旧格式的场景`。
 - “怎么验”展开场景的四要素。写疑问会产生说明批注。人写的批注处理后，处理说明显示 7 天，原文已移除的显示在说明最上面。
 
@@ -992,7 +993,6 @@ fixtures:
 | `GET /p/<项目>/guides[?checkout=&sop=]`、`GET /api/guides[?checkout=&sop=]` | lan | 说明与准备情况。只有一份能看时直接打开，多份时按标题选择 |
 | `GET /p/<项目>?checkout=`、`GET /api/home?checkout=` | lan | 当前迭代的首页和数据。顶层含 `ok, configured, checkout, branch, name, count, waiting, actions, doubts, choices, unseen, seen, answered, check, behind, say, notice, result, revision`。决定带 `line, quotes, sop, group`。`count` 是待选、待本人处理、相关口径存疑三项之和 |
 | `GET /api/iterations` | lan | `{ok, doubts, items: [{checkout, branch, name, state, headline, waiting, unseen}]}`。返回产品存疑数和按活动时间排序的分支概要，`waiting` 和 `unseen` 是件数。当前页读完自身内容后才请求，服务端把上一次结果保存在内存中供下次画顶栏使用 |
-| `POST /api/check` | local | `{checkout, sop}` 现在就准备或重试，按当前需要启动一次核对或写说明 |
 | `POST /api/choice/seen` | lan | `{ids,by}` 记为看过，署名同答复。含不存在、已关闭或非告知项时整批拒绝 |
 | `POST /api/choice/check` | local | `{checkout}` 重试拿资料核对规则，返回启动编号和步骤 |
 | `POST /api/choice/answer` | lan | `{answers:[{id,option} 或 {id,text}],by}`。署名同批注。只提交明确列出的编号，返回 `saved`、`seen`、`answered_by` 和 `to_write` |

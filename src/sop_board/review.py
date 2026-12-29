@@ -6,9 +6,11 @@ from importlib.resources import files
 import json
 from pathlib import Path
 import re
+import shlex
+from string import Template
 from urllib.parse import quote, urlencode
 
-from . import choices, daemon, explain, online, quotes, scenarios, sop_rules
+from . import choices, config, daemon, explain, online, quotes, scenarios, sop_rules
 from .errors import APIError, reject
 
 WAITING = re.compile(r'有 (\d+) 处批注没处理')
@@ -191,7 +193,8 @@ class GuideIndex:
             if sop not in self.guides:
                 errors = []
                 doc = explain.parse(self, sop, row['body'], errors)
-                self.guides[sop] = dict(doc, id=row['id'], saved=saved, body=row['body'], errors=errors)
+                self.guides[sop] = dict(doc, id=row['id'], saved=saved, body=row['body'], errors=errors,
+                                        here=(row['branch'] or '') == branch)
             # 有一版核对过，就给人看过了：之后场景、规则或说明怎么改，都一直能打开。
             self.guides[sop]['shown'] = (sop, row['branch']) in checked
 
@@ -222,12 +225,18 @@ class GuideIndex:
 
     def groups(self):
         groups = defaultdict(list)
-        for key in self.scenes:
-            if key not in self.written and self.scenes[key]['status'] != 'draft':
-                continue
+        # 说明写到了、也核对过的场景；别的分支写的说明由那边核对。
+        done = {sop: doc['saved'] for sop, doc in self.guides.items() if doc['shown'] or not doc['here']}
+        for key, scene in self.scenes.items():
             sop = self.owner(key)
-            if sop in self.rules:
+            # 新场景核对完、说明还没做好的也算，否则做到一半这份 SOP 会从页面上消失。
+            pending = scene['status'] == 'draft' or not scene['old'] and key not in done.get(sop, ())
+            if sop in self.rules and (key in self.written or pending):
                 groups[sop].append(key)
+        # 这个分支写好、还没核对过的说明，场景执行过以后也留着等核对。
+        for sop, doc in self.guides.items():
+            if doc['here'] and not doc['shown'] and sop not in groups:
+                groups[sop] = [key for key in doc['saved'] if key in self.scenes]
         return groups
 
     def unchecked(self, sop):
@@ -451,8 +460,29 @@ def preparation(context, view, groups):
         if sop not in groups and entries[0]['id'] in busy:
             step = entries[0]['step']
             states[sop] = dict(status=step, status_text='AI 正在' + ACTIONS[step], running=entries[0]['id'],
-                               automatic=False, action=None)
+                               automatic=False, own=False)
     return states
+
+
+def own_prompt(context, title, sop, state):
+    """交给使用者自己的 AI 的一段话，不限客户端：从现在差的那一步做起，做到要换一个对话为止。"""
+    home = context.project.data.parent
+    option = [] if home == config.HOME.resolve() else ['--data', str(home)]
+
+    def command(action, sops, *flags):
+        return shlex.join(['sop-board', 'draft', action, *flags, *option, *('--sop=' + s for s in sops)])
+
+    values = dict(directory=context.checkout.paths[context.project.scenario_repo], title=title, url=url_for(context, sop) or '看板的「说明」页')
+    if state['step'] == 'checking-guide':
+        name, values['check'] = 'own-check-guide', command('check', [sop], '--here', '--guide')
+    else:
+        steps = [f"核对场景：`{command('check', state['targets'], '--here')}`"] if state['step'] == 'checking-scenes' else []
+        steps.append(f"写说明：`{command('guide', [sop])}`")
+        name, values['steps'] = 'own-guide', '\n'.join(f'{i}. {step}' for i, step in enumerate(steps, 1))
+    text = Template(files('sop_board').joinpath('prompts', name + '.md').read_text(encoding='utf-8')).substitute(values)
+    if option:
+        text += f"\n`prompt.md` 里的 `sop-board` 命令都加上 `{shlex.join(option)}`。\n"
+    return text
 
 
 def around(view, keys):
@@ -501,10 +531,10 @@ def unanswered(view, sop, targets):
 
 def next_action(view, sop, keys, history=(), writes=(), busy=(), invalid=False):
     active = next((entry for entry in history if entry['id'] in busy), None)
-    result = dict(running=active['id'] if active else None, target=sop, automatic=False, action=None)
+    result = dict(running=active['id'] if active else None, target=sop, automatic=False, own=False)
 
     def state(status, status_text, **extra):
-        return dict(result, status=status, status_text=status_text, **{'action': None, **extra})
+        return dict(result, status=status, status_text=status_text, **extra)
 
     digest = batch_digest(view, sop, keys)
     attempts = [e for e in history if e['digest'] == digest]
@@ -513,13 +543,13 @@ def next_action(view, sop, keys, history=(), writes=(), busy=(), invalid=False):
     objections = view.open_notes(sop + '#guide')
     result['digest'] = digest
     related, scenes = around(view, keys)
-    unchecked = next((r for r in related if view.check.get(r) == 'unchecked'), None)
+    unchecked = list(dict.fromkeys(r.split('#')[0] for r in related if view.check.get(r) == 'unchecked'))
     waiting = unanswered(view, sop, [*scenes, *related])
     misplaced = sum(view.scenes[k]['file'] in view.misplaced or
                     any(r not in view.check for r in refs(view.scenes[k])) for k in keys)
     if unchecked:
         step = 'checking-scenes'
-        result['target'] = unchecked.split('#')[0]
+        result['target'] = unchecked[0]
     elif waiting:
         return state('session', **waiting)
     elif misplaced:
@@ -537,18 +567,23 @@ def next_action(view, sop, keys, history=(), writes=(), busy=(), invalid=False):
     if active and (step != 'checking-scenes' or active['step'] == step):
         return state(active['step'], 'AI 正在' + ACTIONS[active['step']])
     result['running'] = None
-    stopped = latest.get('step') == step and latest.get('status') == 'stopped'
-    if stopped or tried[step] >= LIMIT:
-        reason = FAILED.get(latest['outcome'], '自动做的次数用完了')
-        return state('stuck', f"{ACTIONS[step]}没有自动做成：{reason}（运行记录 #{latest['id']}）", retry=step,
-                     action=None if invalid else '重试')
     if invalid:
         return state(step, '等场景文件修好后再准备')
+    # 看板不接着做的，页面给一段话，交给使用者自己的 AI。
+    hand = dict(own=True, step=step, targets=unchecked)
+    failed = latest.get('outcome') in FAILED
+    # 停掉过，或者连着没做成：后面几步看板也不再插手，免得和使用者自己的 AI 做重了。
+    given_up = failed and (latest['status'] == 'stopped' or tried[latest['step']] >= LIMIT)
+    automatic = 'submitted' in writes and not given_up
+    if tried[step] >= LIMIT or failed and not automatic and latest['step'] == step:
+        reason = FAILED.get(latest['outcome'], '自动做的次数用完了')
+        return state('stuck', f"{ACTIONS[step]}没有自动做成：{reason}（运行记录 #{latest['id']}）", **hand)
     if step == 'checking-scenes' and 'prepared' in writes:
-        return state(step, 'AI 还在写场景', action='现在就准备')
-    if 'submitted' not in writes:
-        return state(step, '还没有人准备', action='现在就准备')
-    return state(step, '等待看板准备', automatic=True)
+        return state(step, 'AI 还在写场景', **hand)
+    if automatic:
+        return state(step, '等待看板准备', automatic=True)
+    return state(step, {'checking-scenes': '场景还没核对，说明还没写', 'checking-guide': '说明写好了，要由另一个对话核对'}.get(
+        step, '说明要跟着场景改' if sop in view.guides else '说明还没写'), **hand)
 
 
 def file_notice(invalid):
@@ -576,7 +611,7 @@ def show(context, sops=(), *, local=True):
             rules = view.select([sop])
             waiting = unanswered(view, sop, [*rules, *{k for r in rules for k in view.under[r]}])
             if waiting:
-                states[sop] = dict(dict(running=None, automatic=False, action=None, status='session'), **waiting)
+                states[sop] = dict(dict(running=None, automatic=False, own=False, status='session'), **waiting)
         if sops and sop not in sops:
             continue
         item = describe(view, sop, groups.get(sop, []))
@@ -586,10 +621,13 @@ def show(context, sops=(), *, local=True):
                     objections=sum(n['author'] == CHECKER for n in view.open_notes(sop + '#guide')),
                     to_fix=[f for f in view.fixes if f['rule'].split('#')[0] == sop])
         if sop in states:
-            item.update({k: v for k, v in states[sop].items() if k not in ('digest', 'target', 'retry')})
+            item.update({k: v for k, v in states[sop].items() if k not in ('digest', 'target', 'step', 'targets')})
+            # 这段话带着本机路径，只给本机。
+            if local and item['own']:
+                item['prompt'] = own_prompt(context, item['title'], sop, states[sop])
         else:
             item.update(status='ready' if readable else 'absent', status_text='写好了' if readable else '暂无说明',
-                        running=None, action=None, automatic=False)
+                        running=None, own=False, automatic=False)
         keys = linked[sop]
         item['blocked'] = {k: blockers[k] for k in sorted(keys.intersection(blockers))}
         item['runnable'] = len(keys) - len(item['blocked'])

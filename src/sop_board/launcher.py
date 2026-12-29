@@ -306,7 +306,7 @@ def prompt_for(project, checkout, kind, scope, implementer, implemented_by=None,
                     f'处理说明批注：{command("resolve")} --file 文件\n'
                     f'指出场景或规则的问题：{command("annotate")} 目标 --text 说明\n'
                     '登记被拒时照输出改好再交，直到登记成功。只有命令本身运行不了时才报告问题并结束。')
-        command = shlex.join([*cli, 'check', '--here', *target, *('--sop=' + name for name in scope)])
+        command = shlex.join([*cli, 'check', '--here', *(['--guide'] if step == 'checking-guide' else []), *target, *('--sop=' + name for name in scope)])
         submit = shlex.join([*cli, 'findings', *target])
         return (f'运行下面的命令，读取输出指定的 prompt.md，只依据指定材料独立核对。\n\n{command}\n\n'
                 f'登记时使用同一套程序，运行下列命令并加上 --work 和准备返回的编号。\n\n{submit}\n\n'
@@ -356,7 +356,7 @@ class Launcher:
             raise ValueError('SOP_BOARD_RETRY_DELAY 须为非负整数秒')
         self.retry_delay = int(delay)
 
-    def advance(self, checkout, sop=None, *, retry_rules=False):
+    def advance(self, checkout, *, retry_rules=False):
         from . import config, review, scenarios, source_review
         from .cli import Context
         with self.advance_guard:
@@ -366,34 +366,27 @@ class Launcher:
                                        "AND status='submitted' AND json_extract(scope,'$[0]')='write'",
                                        (checkout.id,)).fetchone()
             context = Context(self.project, self.store, checkout)
-            if not sop and not submitted and not retry_rules and not source_review.materials(context):
+            if not submitted and not retry_rules and not source_review.materials(context):
                 return
-            view = review.read(context, strict=bool(sop))
-            if not sop:
-                with self.store.records() as db:
-                    check, batch = source_review.plan(view, db, retry=retry_rules)
-                if batch and ('check' not in busy or retry_rules):
-                    launch = self.start(checkout, 'check', batch['scope'], requested_by=config.require_operator(), batch=batch)
-                    return dict(launch=launch['id'], step=source_review.STEP)
-                if retry_rules:
-                    raise ValueError(check['text'])
-                if not submitted or check['state'] in ('running', 'queued') or scenarios.invalid_files(view.found):
-                    return
+            view = review.read(context)
+            with self.store.records() as db:
+                check, batch = source_review.plan(view, db, retry=retry_rules)
+            if batch and ('check' not in busy or retry_rules):
+                launch = self.start(checkout, 'check', batch['scope'], requested_by=config.require_operator(), batch=batch)
+                return dict(launch=launch['id'], step=source_review.STEP)
+            if retry_rules:
+                raise ValueError(check['text'])
+            if not submitted or check['state'] in ('running', 'queued') or scenarios.invalid_files(view.found):
+                return
             states = review.preparation(context, view, view.groups())
             for name, item in sorted(states.items(), key=lambda pair: pair[1]['status'] != 'checking-scenes'):
-                if (sop and name != sop) or (not sop and not item['automatic']):
-                    continue
-                step = item.get('retry', item['status'])
-                if step not in review.ACTIONS:
-                    break
+                step = item['status']
                 kind = 'check' if step == 'checking-scenes' else 'guide'
-                if kind in busy and not sop:
+                if not item['automatic'] or kind in busy:
                     continue
-                batch = dict(sop=name, step=step, digest=item['digest'], reset=bool(sop))
+                batch = dict(sop=name, step=step, digest=item['digest'], reset=False)
                 launch = self.start(checkout, kind, [item['target']], requested_by=config.require_operator(), batch=batch)
                 return dict(launch=launch['id'], step=step)
-            if sop:
-                raise ValueError('这份说明现在没有可启动的工作，请刷新说明页')
 
     def resume_review(self, checkout_id):
         from .checkouts import by_id
@@ -457,7 +450,7 @@ class Launcher:
         elif kind in REVIEW:
             if not batch:
                 if kind == 'guide':
-                    raise ValueError('写说明请从说明页启动')
+                    raise ValueError('写说明由看板自己启动，或在对话里运行 draft guide')
                 from . import drafts, review
                 view = review.read(context, strict=True)
                 selected = drafts.check_scope(view, scope)

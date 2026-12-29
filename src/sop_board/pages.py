@@ -749,6 +749,9 @@ def amount(value):
     return f'<span class="r-amount"><b>{value[0]}</b>{escape(value[1])}</span>'
 
 
+OWN = '点“复制 prompt”，新开一个对话粘贴进去。Claude Code、Codex 或别的 AI 都可以。'
+
+
 def updating(item):
     return bool((item['outdated'] or item['objections']) and (item['running'] or item['automatic']))
 
@@ -763,13 +766,14 @@ def standing(item):
         yield f"规则还有 {len(item['to_fix'])} 处要照产品资料改", False
 
 
-def start_button(item, local):
-    return f'<button type="button" data-check="{escape(item["sop"])}">{item["action"]}</button>' if local and item['action'] else ''
+def prompt_button(item):
+    """看板不接着做的，复制一段话交给使用者自己的 AI，用哪家客户端由他定。"""
+    return f'<button type="button" data-prompt="{escape(item["prompt"])}">复制 prompt</button>' if item.get('prompt') else ''
 
 
-def standing_notice(item, local):
+def standing_notice(item):
     """说明最上面的几句现状，每句后面跟着能做的事。"""
-    lines = [escape(text) + ('。' + start_button(item, local) if own else '，<a href="#to-fix">看是哪几处</a>。') for text, own in standing(item)]
+    lines = [escape(text) + ('。' + prompt_button(item) if own else '，<a href="#to-fix">看是哪几处</a>。') for text, own in standing(item)]
     if item.get('say') not in (None, ANSWER):
         lines.insert(len(lines) - bool(item['to_fix']), f'{escape(item["status_text"])}。<button type="button" class="link" '
                      f'data-copy="{escape(item["say"])}">复制要在那里说的话</button>')
@@ -789,10 +793,10 @@ def by_board(waiting):
     working = [s for s in rest if s['running'] or s['automatic']]
     stuck = [s for s in rest if s['status'] == 'stuck' and s not in working]
     return (('没有自动做成', stuck), ('AI 正在准备', working),
-            ('还没开始', [s for s in rest if s not in working and s not in stuck]))
+            ('说明还没准备好', [s for s in rest if s not in working and s not in stuck]))
 
 
-def queue(data, sops, *, local):
+def queue(data, sops):
     """按轮到谁分：要使用者开口的在前，看板自己在做的在后。看得到的说明另外列，这里只放它等着的那句话。"""
     spoken = {}
     for s in sops:
@@ -808,8 +812,10 @@ def queue(data, sops, *, local):
         mark = {'没有自动做成': f'<span class="r-dot bad">{icon("alert")}</span>',
                 'AI 正在准备': '<span class="r-dot"><i class="r-spin"></i></span>'}.get(title, '')
         yield f'<section class="g-card r-list"><h2>{title}</h2>'
+        if any(s.get('prompt') for s in items):
+            yield f'<p>{OWN}</p>'
         for s in items:
-            yield queue_row(s['title'], s['status_text'], mark=mark, end=start_button(s, local))
+            yield queue_row(s['title'], s['status_text'], mark=mark, end=prompt_button(s))
         yield '</section>'
 
 
@@ -825,7 +831,7 @@ def guides(project, data, *, frame, local, operator=None):
     def href(s=None):
         return '?' + escape(urlencode(dict(**({'sop': s['sop']} if s else {}), checkout=data['checkout'])))
 
-    rest = list(queue(data, [s for s in data['sops'] if s is not item], local=local))
+    rest = list(queue(data, [s for s in data['sops'] if s is not item]))
     if not item:
         parts.append('<div class="r-single r-col"><h1>说明</h1>')
         if readable:
@@ -848,7 +854,7 @@ def guides(project, data, *, frame, local, operator=None):
         if item['to_fix']:
             parts.append(f'<a href="#to-fix">要照产品资料改的 {len(item["to_fix"])} 处</a>')
         parts.append(f'</nav><div class="g-main"><h1>{escape(item["title"])}</h1>')
-        parts.append(standing_notice(item, local))
+        parts.append(standing_notice(item))
         if item.get('say') == ANSWER:
             parts.append('<section class="g-card r-say"><h2>写完批注，在写场景的那个对话里说</h2>' + phrase(ANSWER) + '</section>')
         parts.extend(guide_notes('你们提过的，已经处理', item['answered']))

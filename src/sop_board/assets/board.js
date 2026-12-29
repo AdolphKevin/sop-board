@@ -2313,7 +2313,13 @@
         setTimeout(() => { copy.textContent = label; }, 2000);
       });
     }
-    for (const check of document.querySelectorAll('[data-check]')) check.onclick = () => send(check, '/api/check', {sop: check.dataset.check});
+    // 交给使用者自己的 AI：复制后留一句话说明接着做什么，看板没有启动任何东西。
+    for (const button of document.querySelectorAll('[data-prompt]')) button.onclick = () => copyText(button.dataset.prompt,
+      '已复制。新开一个对话粘贴进去，AI 做完会打开这一页的最新结果。', said => {
+        message.textContent = said;
+        message.classList.add('done');
+        message.scrollIntoView({block: 'center'});
+      });
     const annotate = (button, at, text) => {
       // 写完一处疑问仍留在这份说明上，接着看、接着写。
       const url = new URL(location.href);

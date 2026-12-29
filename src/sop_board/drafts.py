@@ -271,7 +271,7 @@ def independent_session(context):
             if any((row['kind'] == 'author' or json.loads(row['scope'])[0] in ('write', 'guide')) and
                    session in (row['session'], json.loads(row['result'] or '{}').get('submitted_session'),
                                *json.loads(row['result'] or '{}').get('submitted_sessions', [])) for row in rows):
-                reject(409, 'check-not-independent', 'session', '本会话在这个检出编写过 SOP、场景或说明，请用 draft check 启动独立核对')
+                reject(409, 'check-not-independent', 'session', '本会话在这个检出编写过 SOP、场景或说明，不能自己核对：请另开一个新对话核对，或用 draft check 让看板启动会话核对')
     return session
 
 
@@ -327,14 +327,24 @@ def launch_number():
     return int(value) if value.isdigit() else None
 
 
-def check_here(context, sops):
+def writing_guide(context):
+    """本会话是不是正在写说明：看板启动的，或使用者自己的 AI 领了还没发布的。"""
+    if launch_number():
+        return True
+    session = runs.session_id(None, required=False)
+    with context.store.local() as db:
+        return bool(session and db.execute("SELECT 1 FROM local_work WHERE checkout=? AND kind='draft' AND status='prepared' AND session=? "
+                                           "AND json_extract(scope,'$[0]')='guide'", (context.checkout.id, session)).fetchone())
+
+
+def check_here(context, sops, *, guide=False):
     session = independent_session(context)
     launch = launch_number()
     if os.environ.get('SOP_BOARD_CHECK_STEP') == 'checking-rules':
         from . import source_review
         return source_review.prepare(context, review.read(context), sops, session, launch)
     view = review.read(context, strict=True)
-    if launch and os.environ.get('SOP_BOARD_CHECK_STEP') == 'checking-guide':
+    if guide:
         selected = view.tasks(sops)['guides_to_check']
         if not selected:
             reject(409, 'nothing-to-check', 'sop', '没有待核对的说明')
@@ -665,9 +675,9 @@ def publish(context, number):
 
     finish(context, work, result, register)
     following = progress(context)
-    if any(item['to_check'] and item['sop'] not in view.groups() for item in result['guides']):
+    if any(item['to_check'] for item in result['guides']) and not launch_number():
         command = shlex.join(['sop-board', 'draft', 'check', *('--sop=' + s for s in names)])
-        following['next'] = f'运行 {command} 核对说明。'
+        following['next'] = f'说明要由没写过它的对话核对：在说明页点“复制 prompt”，粘贴到另一个新对话；或运行 {command}，让看板启动会话核对。'
     return dict(ok=True, work=work['id'], **result, url=review.url_for(context, names[0]), **following)
 
 

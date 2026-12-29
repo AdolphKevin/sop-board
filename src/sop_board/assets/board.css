@@ -553,6 +553,7 @@ pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4p
 .g-detail ul { margin: 0 0 8px; padding-left: 18px; }
 .g-note, #review-message:not(:empty) { border-left: 3px solid var(--warn); background: var(--warn-bg); scroll-margin-top: 130px; }
 #review-message:not(:empty) { margin: 0 0 24px; }
+#review-message:has(+ .r-single):not(:empty) { max-width: 760px; margin-inline: auto; }
 .g-note.done, #review-message.done:not(:empty) { border-left-color: var(--pass); background: var(--pass-bg); }
 .g-note.done small { color: var(--muted); }
 .g-note small, .g-warn { display: block; color: var(--warn); font-weight: 400; }
@@ -591,12 +592,12 @@ pre.rule-text { white-space: pre-wrap; word-break: break-word; margin: 10px 0 4p
 .r-single { max-width: 760px; margin: auto; }
 .r-list, .r-say { overflow: hidden; }
 .r-list h2, .r-say h2 { padding: 16px 20px 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
-.r-list h2 + .r-row { border-top: 0; padding-top: 6px; }
+.r-list h2 + .r-row, .r-list > p + .r-row { border-top: 0; padding-top: 6px; }
 .r-list > .r-row:first-child { border-top: 0; }
 .r-phrase { display: flex; align-items: center; gap: 12px; margin: 2px 20px 20px; padding: 10px 10px 10px 18px; background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 12px; }
 .r-phrase span { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; }
 .r-phrase button { flex: none; min-width: 76px; }
-.r-say > p { margin: -8px 20px 18px; color: var(--muted); font-size: 13px; }
+.r-say > p, .r-list > p { margin: -8px 20px 18px; color: var(--muted); font-size: 13px; }
 .r-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--line-soft); color: inherit; }
 a.r-row:hover { background: var(--sunken); text-decoration: none; }
 a.r-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -619,7 +620,7 @@ a.r-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; 
 @media (max-width: 540px) {
   .r-hero { gap: 14px; margin-bottom: 20px; } .r-hero h1 { font-size: 21px; } .r-mark { width: 44px; height: 44px; border-radius: 13px; }
   .r-row { padding: 12px 14px; } .r-phrase { margin: 2px 14px 14px; padding-left: 14px; } .r-phrase span { font-size: 16px; }
-  .r-list h2, .r-say h2 { padding-left: 14px; } .r-say > p { margin: -4px 14px 14px; }
+  .r-list h2, .r-say h2 { padding-left: 14px; } .r-say > p, .r-list > p { margin: -4px 14px 14px; }
 }
 
 /* 当前迭代 */

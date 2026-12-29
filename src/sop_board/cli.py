@@ -1188,7 +1188,9 @@ def cmd_draft(args):
         if args.here:
             if args.runner or args.model or args.effort:
                 return fail('invalid-arguments', [dict(field='here', problem='当前会话核对不指定启动参数')], 2)
-            result = drafts.check_here(context, sops)
+            result = drafts.check_here(context, sops, guide=args.guide)
+        elif args.guide:
+            return fail('invalid-arguments', [dict(field='guide', problem='--guide 只和 --here 一起用')], 2)
         else:
             result = daemon.call(context.project, 'POST', '/local/launch', dict(
                 kind='check', checkout=context.checkout.name, scope=sops, requested_by=config.require_operator(),
@@ -1196,7 +1198,7 @@ def cmd_draft(args):
     elif args.action == 'findings':
         result = drafts.findings(context, args.work)
     elif args.action == 'annotate':
-        by = review.WRITER if drafts.launch_number() else config.require_operator()
+        by = review.WRITER if drafts.writing_guide(context) else config.require_operator()
         result = drafts.annotate(context, args.target, args.text, by)
     elif args.action == 'annotations':
         result = dict(ok=True, annotations=review.annotations(review.read(context), sops, args.all))
@@ -1255,6 +1257,8 @@ def cmd_draft(args):
                 result['launch'] = started['launch']
                 if started['step'] == 'checking-scenes':
                     result['next'] = '看板正在核对场景，运行 sop-board draft wait 等它结束。'
+                elif args.action == 'publish' and started['step'] == 'checking-guide':
+                    result['next'] = '看板正在核对说明，不用等。'
         except APIError as error:
             if error.code == 'launch-running':
                 result['next'] = '运行 sop-board draft wait 查看场景核对情况。'
@@ -1706,6 +1710,7 @@ def parser():
             p.add_argument('--inbox', type=int, action='append', default=[], help='待合并用例的收件箱编号，可重复')
         elif name == 'check':
             p.add_argument('--here', action='store_true', default=False, help='在当前会话生成核对材料')
+            p.add_argument('--guide', action='store_true', default=False, help='只核对说明，与 --here 同用')
             for option in ('runner', 'model', 'effort'):
                 p.add_argument('--' + option, default=None)
         elif name == 'wait':
