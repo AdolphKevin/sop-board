@@ -2,7 +2,7 @@
 title: "要定的事逐件登记：归谁定、现在按什么做、看过没有、写没写进规则都推导出来；同一件只说一次，规则逐字引用定下的那句话"
 scope: ["self:src/sop_board/choices.py", "self:src/sop_board/overview.py", "self:src/sop_board/quotes.py", "self:src/sop_board/authoring.py", "self:src/sop_board/cli.py", "self:src/sop_board/web.py", "self:src/sop_board/pages.py", "self:src/sop_board/releases.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/prompts/author-sop.md", "self:src/sop_board/skills/sop-board/references/choices.md"]
 source: ["使用者决定（2026-12-29，两份决定）", "self:docs/reference.md"]
-verified: {"self": {"commit": "22856cd3316193059c35f9a1925952c7297452b0", "date": "2026-12-29"}}
+verified: {"self": {"commit": "d8a096a4b39d6eb02f10c6b584dfeabe9662ea30", "date": "2026-12-29"}}
 guards: ["self:docs/sop/rules.yaml#RUL-09-P01", "self:docs/sop/rules.yaml#RUL-09-P02", "self:docs/sop/rules.yaml#RUL-09-P04", "self:docs/sop/rules.yaml#RUL-09-P06", "self:docs/sop/rules.yaml#RUL-09-N01", "self:docs/sop/rules.yaml#RUL-09-N02", "self:docs/sop/records.yaml#REC-08-P01", "self:docs/sop/records.yaml#REC-08-N01"]
 tags: ["要定的事", "要你选的", "AI 替你定的", "没看过", "都看过了", "口径", "没写明", "按建议", "难以撤回", "ask", "tell", "irreversible", "line", "told_at", "seen_at", "choice add", "choice wait", "choice answer", "choice close", "只做一次", "behind", "还没照着做", "--rest", "choices_to_write", "to_write", "来源", "引用原文", "summary", "--release", "首页", "api/choice/answer", "api/choice/seen"]
 related: ["decisions/2026-12-29-people-decide-three-kinds-of-things.md", "decisions/2026-12-29-tell-every-visible-decision.md", "rules/rules-checked-against-sources.md", "rules/scenario-check-before-run.md", "rules/operator-signing.md", "rules/rule-doubts-decided-by-people.md"]

@@ -2,7 +2,7 @@
 title: "各检出相对线上分支进行中的改动自动登记到业务记录库，别处只列内容与本检出不同的"
 scope: ["self:src/sop_board/inflight.py", "self:src/sop_board/status.py", "self:src/sop_board/store.py", "self:src/sop_board/online.py", "self:src/sop_board/sop_rules.py", "self:src/sop_board/cli.py", "self:src/sop_board/web.py", "self:src/sop_board/authoring.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/skills/sop-board/references/inflight.md"]
 source: ["使用者决定（2026-12-04，已定决策 35）", "使用者决定（2026-12-07）", "使用者决定（2026-12-07，比较的底改为线上分支，见 decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md）", "self:docs/reference.md"]
-verified: {"self": {"commit": "f7420ec3882ef66314604ddd87ffa03eb0ad182b", "date": "2026-12-29"}}
+verified: {"self": {"commit": "d8a096a4b39d6eb02f10c6b584dfeabe9662ea30", "date": "2026-12-29"}}
 tags: ["别处在改", "谁在改", "分支冲突", "口径冲突", "合并分支", "进行中的改动", "inflight", "inflight conflicts", "三版", "规则编号", "告知", "线上分支", "比较的底", "baseline", "merge-base", "分叉处", "online-index", "inflight_origins", "第一个写出"]
 related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md", "rules/online-rules-from-online-branch.md", "rules/release-records-and-iteration-scope.md", "rules/rule-references-and-placement.md", "rules/shared-records-without-local-paths.md"]
 ---

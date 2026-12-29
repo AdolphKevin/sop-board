@@ -2,7 +2,7 @@
 title: "新写和改过的规则由没参与编写的会话拿产品资料逐句核对，结果只有四种；核对没做成要写明，不拦编写、验收和上线"
 scope: ["self:src/sop_board/source_review.py", "self:src/sop_board/choices.py", "self:src/sop_board/review.py", "self:src/sop_board/drafts.py", "self:src/sop_board/launcher.py", "self:src/sop_board/web.py", "self:src/sop_board/cli.py", "self:src/sop_board/prompts/check-sources.md", "self:src/sop_board/skills/sop-board/references/choices.md"]
 source: ["使用者决定（2026-12-29）", "self:docs/reference.md"]
-verified: {"self": {"commit": "22856cd3316193059c35f9a1925952c7297452b0", "date": "2026-12-29"}}
+verified: {"self": {"commit": "d8a096a4b39d6eb02f10c6b584dfeabe9662ea30", "date": "2026-12-29"}}
 guards: ["self:docs/sop/rules.yaml#RUL-09-P05", "self:docs/sop/rules.yaml#RUL-09-N03"]
 tags: ["拿资料核对", "核对规则", "产品资料", "照错资料", "没告诉", "资料矛盾", "source_checks", "checking-rules", "check-sources", "stated", "differs", "conflict", "untold", "draft findings", "draft resolve", "重新核对", "api/choice/check", "to_fix"]
 related: ["decisions/2026-12-29-tell-every-visible-decision.md", "decisions/2026-12-28-board-prepares-the-review.md", "decisions/2026-12-23-sop-rules-quote-sources.md", "rules/choices-asked-once-and-cited.md", "rules/scenario-check-before-run.md"]

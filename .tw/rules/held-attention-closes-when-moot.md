@@ -2,7 +2,7 @@
 title: "卡住项由人写明处理办法后解决，不再需要人处理时看板自动关闭"
 scope: ["self:src/sop_board/ledger.py", "self:src/sop_board/status.py", "self:src/sop_board/cli.py", "self:src/sop_board/overview.py", "self:src/sop_board/web.py", "self:src/sop_board/pages.py", "self:src/sop_board/assets/board.js"]
 source: ["self:docs/reference.md", "使用者决定（2026-12-07，见 decisions/2026-12-07-board-shows-conclusions-and-human-work.md）"]
-verified: {"self": {"commit": "8f4a39719c08bd37dc96ec02ed34ef34ec85e319", "date": "2026-12-07"}}
+verified: {"self": {"commit": "d8a096a4b39d6eb02f10c6b584dfeabe9662ea30", "date": "2026-12-29"}}
 tags: ["待人处理", "卡住", "held", "hold", "自动关闭", "close_moot_holds", "resolved_holds", "attention resolve", "标为已处理", "处理说明"]
 related: ["decisions/2026-11-18-entry-probe-and-held-scenarios.md", "decisions/2026-12-07-board-shows-conclusions-and-human-work.md", "rules/not-executed-vs-blocked.md"]
 ---
