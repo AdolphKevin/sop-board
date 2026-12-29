@@ -1,9 +1,9 @@
 ---
 title: "给想看细节的人另写一份图文说明，场景只写给 AI；每行连着场景，由另一个会话逐行核对是同一个意思，任何一样变了就重新核对"
 scope: ["self:src/sop_board/explain.py", "self:src/sop_board/review.py", "self:src/sop_board/drafts.py", "self:src/sop_board/pages.py", "self:src/sop_board/web.py", "self:src/sop_board/store.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/assets/board.css", "self:src/sop_board/assets/vendor/archify/**", "self:src/sop_board/prompts/guide.md", "self:src/sop_board/prompts/check-guide.md", "self:src/sop_board/prompts/draft.md", "self:src/sop_board/skills/sop-board/references/scenarios.md", "self:docs/reference.md", "self:docs/sop-guide.md"]
-source: ["使用者要求（2026-12-28）：当前的审阅还是不适合人看，借鉴 archify 图文说明的表达方式", "使用者决定（2026-12-28）：不依赖 archify，把图文说明的写法集成进来；说明单独给人看，给 Agent 看的内容另外设计，两份的含义必须一样，不能做阴阳合约；原来的页面直接换掉", "使用者决定（2026-12-29）：不再单独请他同意场景"]
+source: ["使用者要求（2026-12-28）：当前的审阅还是不适合人看，借鉴 archify 图文说明的表达方式", "使用者决定（2026-12-28）：不依赖 archify，把图文说明的写法集成进来；说明单独给人看，给 Agent 看的内容另外设计，两份的含义必须一样，不能做阴阳合约；原来的页面直接换掉", "使用者决定（2026-12-29）：不再单独请他同意场景", "使用者反馈（2026-12-29）：说明里的内容审核确认过，怎么就没了呢"]
 status: "accepted"
-tags: ["说明页", "图文说明", "说明", "给人看", "给 Agent 看", "阴阳合约", "同一个意思", "核对说明", "怎么验", "archify", "explainer", "mermaid", "draft guide", "draft publish", "draft check", "guides", "guide_checks", "格式 16"]
+tags: ["说明页", "图文说明", "说明", "给人看", "给 Agent 看", "阴阳合约", "同一个意思", "核对说明", "怎么验", "archify", "explainer", "mermaid", "draft guide", "draft publish", "draft check", "说明不见了", "guides", "guide_checks", "格式 16"]
 related: ["decisions/2026-12-29-people-decide-three-kinds-of-things.md", "decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scenario-check-before-run.md", "decisions/2026-12-15-scenarios-discriminate-right-from-wrong.md"]
 ---
 # 给想看细节的人另写一份图文说明，场景只写给 AI；每行连着场景，由另一个会话逐行核对是同一个意思，任何一样变了就重新核对
@@ -25,6 +25,7 @@ related: ["decisions/2026-12-29-people-decide-three-kinds-of-things.md", "decisi
 9. **先核对完场景再写说明**，说明只写一次。
 10. **说明存在业务记录库**，每次发布新存一版。它不是产品规则；规则的唯一正文仍是业务 SOP。
 11. **按规则列场景标题的旧审阅页直接换掉**，不并存。
+12. **看过的说明不收走**（使用者反馈，2026-12-29）：有一版核对过，之后就一直能打开，改动只在最上面写现状，标出受影响的行。
 
 写法改编自 Archify 的图文说明（Apache-2.0），许可证随包。保持的行为写在 rules/scenario-check-before-run.md。
 
@@ -34,6 +35,14 @@ related: ["decisions/2026-12-29-people-decide-three-kinds-of-things.md", "decisi
 - 由程序从场景自动生成说明：意思一定相同，但仍是把场景逐条列一遍，没有结论，也不会把几条场景归成一个问题。
 - 说明放进产品仓库，和 SOP 并排：它会成为第二份口径，没人维护时和 SOP 矛盾。
 - 说明的核对和场景的核对合成一次：核对几乎每次都会补场景，说明要跟着重写，核对也要重来。
+
+## 放弃过的做法
+
+- 只在说明写好、逐行核对过、没有批注待处理时显示正文，其余时候只写还差什么
+  放弃原因：使用者读过之后，改一条场景、规则多一处意见，整份说明就从页面上消失；cw2 两份说明因为规则上的 21 处资料意见被收走，他问“说明里的内容审核确认过，怎么就没了呢？”
+  重新考虑的条件：说明重新用来决定能不能执行
+  来源：使用者反馈（2026-12-29）；cw2 启动记录 #633
+  关键词：说明不见了、没了、暂无说明、只显示写好的、收走
 
 ## 后果
 

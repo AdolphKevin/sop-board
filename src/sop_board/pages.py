@@ -9,7 +9,7 @@ import re
 from urllib.parse import quote, urlencode
 
 from .explain import UNVERIFIED
-from .review import CHECKER
+from .review import ANSWER, CHECKER
 from .status import LABELS, ORDER, SCOPES, branch_label
 
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E"
@@ -646,7 +646,7 @@ def guide_note(note, *, about=False):
 
 
 def feedback(unit, fresh=False):
-    # 整份说明都没核对过时，顶部已经写明，不再逐行标。
+    # 多半的行都没重新核对时，顶部已经写明，不再逐行标。
     label = '' if fresh or unit.get('checked', True) else '<small class="g-warn">还没按现在的场景核对</small>'
     return label + ''.join(map(guide_note, unit.get('notes', [])))
 
@@ -665,7 +665,7 @@ def how(keys, at='', reason=''):
 def guide_sections(doc):
     from itertools import groupby
     units = doc['units']
-    fresh = not any(u['checked'] for u in units.values())
+    fresh = 2 * sum(not u['checked'] for u in units.values()) > len(units)
     points = ''.join(f'<li>{guide_text(p)}</li>' for p in doc['points'])
     yield (f'<section id="answer" class="g-card g-answer"><div><div class="g-lead">{guide_text(doc["lead"])}</div>'
            f'{feedback(units["0"], fresh)}</div>' + (f'<ol>{points}</ol>' if points else '') + '</section>')
@@ -749,6 +749,41 @@ def amount(value):
     return f'<span class="r-amount"><b>{value[0]}</b>{escape(value[1])}</span>'
 
 
+def updating(item):
+    return bool((item['outdated'] or item['objections']) and (item['running'] or item['automatic']))
+
+
+def standing(item):
+    """看得到的说明眼下还差什么：(句子, 是不是说明自己要更新)。没有变动时为空。"""
+    why = '场景或规则改过' if item['outdated'] else f"有 {item['objections']} 处和场景没对上" if item['objections'] else ''
+    if why:
+        yield why + '，' + ('AI 正在更新这份说明' if updating(item) else item['status_text'] if item['status'] == 'stuck'
+                           else '标在原处' if item['objections'] and not item['outdated'] and item['status'] == 'ready' else '这份说明还没跟着改'), True
+    if item['to_fix']:
+        yield f"规则还有 {len(item['to_fix'])} 处要照产品资料改", False
+
+
+def start_button(item, local):
+    return f'<button type="button" data-check="{escape(item["sop"])}">{item["action"]}</button>' if local and item['action'] else ''
+
+
+def standing_notice(item, local):
+    """说明最上面的几句现状，每句后面跟着能做的事。"""
+    lines = [escape(text) + ('。' + start_button(item, local) if own else '，<a href="#to-fix">看是哪几处</a>。') for text, own in standing(item)]
+    if item.get('say') not in (None, ANSWER):
+        lines.insert(len(lines) - bool(item['to_fix']), f'{escape(item["status_text"])}。<button type="button" class="link" '
+                     f'data-copy="{escape(item["say"])}">复制要在那里说的话</button>')
+    return f'<div class="g-now">{"".join(f"<p>{line}</p>" for line in lines)}</div>' if lines else ''
+
+
+def fixes_card(items):
+    """照资料要改的几处：读的人看资料原文，就知道改好以后是什么样。"""
+    rows = ''.join(f'<li>{guide_text(i["quote"])}<span class="muted">{escape(i["source"])}</span></li>' for i in items)
+    return (f'<section id="to-fix" class="g-card g-listed"><header><h2>要照产品资料改的 {len(items)} 处</h2></header><div class="g-body">'
+            '<p>产品资料里写着下面这些，规则漏了，或写得不一样。规则改好后，上面的内容会跟着更新。在写场景的那个对话里说：</p>'
+            f'{phrase("照资料改规则")}<ul>{rows}</ul></div></section>')
+
+
 def by_board(waiting):
     rest = [s for s in waiting if not s.get('say')]
     working = [s for s in rest if s['running'] or s['automatic']]
@@ -757,71 +792,70 @@ def by_board(waiting):
             ('还没开始', [s for s in rest if s not in working and s not in stuck]))
 
 
-def queue(data, waiting, *, local, href):
-    """按轮到谁分：要使用者开口的在前，看板自己在做的在后。"""
+def queue(data, sops, *, local):
+    """按轮到谁分：要使用者开口的在前，看板自己在做的在后。看得到的说明另外列，这里只放它等着的那句话。"""
     spoken = {}
-    for s in waiting:
+    for s in sops:
         if s.get('say'):
-            seen = s['action'] == '看说明' and s['guide']
-            spoken.setdefault(s['say'], []).append(queue_row(s['title'], '点开看说明和批注' if seen else '',
-                                                             href=href(s) if seen else '', end=amount(s['amount']) + (icon('go') if seen else '')))
+            spoken.setdefault(s['say'], []).append(queue_row(s['title'], end=amount(s['amount'])))
     for n in data['notices']:
         spoken.setdefault(n['say'], []).append(queue_row(n['title'], n['text'], end=amount(n['amount'])))
     for say, rows in spoken.items():
         yield f'<section class="g-card r-say"><h2>在写场景的那个对话里说</h2>{phrase(say)}{"".join(rows)}</section>'
-    for title, items in by_board(waiting):
+    for title, items in by_board([s for s in sops if not s['readable'] and s['status'] != 'absent']):
         if not items:
             continue
         mark = {'没有自动做成': f'<span class="r-dot bad">{icon("alert")}</span>',
                 'AI 正在准备': '<span class="r-dot"><i class="r-spin"></i></span>'}.get(title, '')
         yield f'<section class="g-card r-list"><h2>{title}</h2>'
         for s in items:
-            end = f'<button type="button" data-check="{escape(s["sop"])}">{s["action"]}</button>' if local and s['action'] else ''
-            yield queue_row(s['title'], s['status_text'], mark=mark, end=end)
+            yield queue_row(s['title'], s['status_text'], mark=mark, end=start_button(s, local))
         yield '</section>'
 
 
 def guides(project, data, *, frame, local, operator=None):
-    ready = [s for s in data['sops'] if s['status'] == 'ready' and s['guide']]
-    item = next((s for s in data['sops'] if s['sop'] == data['selected'] and s['guide']
-                 and (s in ready or s['action'] == '看说明')), ready[0] if len(ready) == 1 else None)
-    waiting = [s for s in data['sops'] if s not in ready and s is not item and s['status'] != 'absent']
+    readable = [s for s in data['sops'] if s['readable']]
+    item = next((s for s in readable if s['sop'] == data['selected']), readable[0] if len(readable) == 1 else None)
     # 这次没动过、也没写过说明的 SOP：只说一句，不逐份列出来让人以为马上要做。
     absent = sum(s['status'] == 'absent' for s in data['sops'])
     config = dict(revision=data['revision'],
-                  busy=not item and any(s['running'] or s['automatic'] for s in waiting))
+                  busy=updating(item) if item else any(s['running'] or s['automatic'] for s in data['sops']))
     parts = ['<div class="review-page"><div id="review-message" role="status"></div>']
 
     def href(s=None):
         return '?' + escape(urlencode(dict(**({'sop': s['sop']} if s else {}), checkout=data['checkout'])))
 
-    rest = list(queue(data, waiting, local=local, href=href))
+    rest = list(queue(data, [s for s in data['sops'] if s is not item], local=local))
     if not item:
         parts.append('<div class="r-single r-col"><h1>说明</h1>')
-        if ready:
-            parts.append('<section class="g-card r-list"><h2>写好了</h2>' + ''.join(
-                queue_row(s['title'], s['status_text'] if s.get('objections') else '', href=href(s), end=icon('go'))
-                for s in ready) + '</section>')
+        if readable:
+            parts.append('<section class="g-card r-list">' + ''.join(
+                queue_row(s['title'], '；'.join(text for text, _ in standing(s)), href=href(s), end=icon('go')) for s in readable) + '</section>')
         parts.extend(rest)
         if absent:
-            parts.append(f'<p class="r-foot">{"另有 " if ready or rest else ""}{absent} 份业务 SOP 没有说明，写它们的场景时看板会准备。</p>')
-        elif not ready and not rest:
+            parts.append(f'<p class="r-foot">{"另有 " if readable or rest else ""}{absent} 份业务 SOP 没有说明，写它们的场景时看板会准备。</p>')
+        elif not readable and not rest:
             parts.append('<p>还没有业务 SOP。</p>')
         parts.append('</div>')
     else:
         doc = item['guide']
         config.update(sop=item['sop'], guide=doc['id'], scenes=item['scenes'])
-        if item not in ready or len(ready) > 1:
+        if len(readable) > 1:
             parts.append(f'<a class="r-back" href="{href()}">{icon("go")}返回说明</a>')
         parts.append('<div class="g-wrap"><nav class="g-toc"><a href="#answer">结论</a>')
         for section in sorted(doc['sections'], key=lambda s: s['title'] != UNVERIFIED):
             parts.append(f'<a href="#s{section["at"]}">{escape(section["title"])}</a>')
+        if item['to_fix']:
+            parts.append(f'<a href="#to-fix">要照产品资料改的 {len(item["to_fix"])} 处</a>')
         parts.append(f'</nav><div class="g-main"><h1>{escape(item["title"])}</h1>')
-        if item.get('say'):
-            parts.append('<section class="g-card r-say"><h2>写完批注，在写场景的那个对话里说</h2>' + phrase(item['say']) + '</section>')
+        parts.append(standing_notice(item, local))
+        if item.get('say') == ANSWER:
+            parts.append('<section class="g-card r-say"><h2>写完批注，在写场景的那个对话里说</h2>' + phrase(ANSWER) + '</section>')
         parts.extend(guide_notes('你们提过的，已经处理', item['answered']))
         parts.extend(guide_sections(doc))
         parts.extend(guide_notes('说明还漏了这些', item['omitted']))
+        if item['to_fix']:
+            parts.append(fixes_card(item['to_fix']))
         if rest:
             parts.append(f'<details class="r-more"><summary>这个分支的其他 SOP</summary><div class="r-col">{"".join(rest)}</div></details>')
         parts.append('</div></div>')

@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from urllib.parse import quote, urlencode
 
-from . import daemon, explain, online, quotes, scenarios, sop_rules
+from . import choices, daemon, explain, online, quotes, scenarios, sop_rules
 from .errors import APIError, reject
 
 WAITING = re.compile(r'有 (\d+) 处批注没处理')
@@ -17,7 +17,8 @@ WAITING = re.compile(r'有 (\d+) 处批注没处理')
 CHECKER = '独立核对'
 WRITER = '写说明的 AI'
 ACTIONS = {'checking-rules': '拿资料核对规则', 'checking-scenes': '核对场景', 'writing-guide': '写说明', 'checking-guide': '核对说明'}
-ANSWER, REPLACE = '处理说明页的批注', '把放错位置或引用不到规则的场景改好'       # 使用者在对话里说的话
+# 使用者在对话里说的话
+ANSWER, RECHECK, REPLACE = '处理说明页的批注', '处理场景的核对意见', '把放错位置或引用不到规则的场景改好'
 LIMIT = 2   # 同样的内容，每一步最多自动做几次
 # 提示词也算“同样的内容”：换了新版，旧版没做成的重新做。
 PROMPTS = sop_rules.digest(''.join(files('sop_board').joinpath('prompts', name + '.md').read_text(encoding='utf-8')
@@ -109,11 +110,16 @@ def brief(reasons, sop=None):
     return '；'.join([*messages, *others])
 
 
-def checks(db, product, rules, base):
+def waiting(db, product):
+    """没处理的批注，按目标计数，不含要照资料改的（choices.sourced）。"""
+    return Counter(row['target'] for row in db.execute("SELECT target,gap FROM annotations WHERE product=? AND status='open'", (product,))
+                   if not choices.sourced(json.loads(row['gap'] or '{}')))
+
+
+def checks(db, product, rules, base, opened):
     live = base['online']['rules'] if base else {}
     checked = {(r['rule'], r['digest']) for r in db.execute(
         'SELECT DISTINCT rule,digest FROM rule_checks WHERE product=?', (product,))}
-    opened = {r[0] for r in db.execute("SELECT DISTINCT target FROM annotations WHERE product=? AND status='open'", (product,))}
     result = {}
     for sop, items in rules.items():
         for rule in items:
@@ -145,10 +151,17 @@ class GuideIndex:
         return [key for key, scene in self.scenes.items() if scene['status'] == 'draft'
                 and (not sops or sops_of(scene).intersection(sops))]
 
-    def load_guides(self, db):
+    def load_notes(self, db, where=''):
+        self.notes = defaultdict(list)
+        for row in db.execute(f'SELECT * FROM annotations WHERE product=?{where} ORDER BY id', (self.product,)):
+            kind = 'guide' if row['target'].endswith('#guide') else 'rule' if sop_rules.split_reference(row['target']) else 'scenario'
+            self.notes[row['target']].append(dict(row, kind=kind, gap=json.loads(row['gap']) if row['gap'] else None))
+
+    def load_guides(self, db, branch):
         self.rule_bodies = {}
-        self.checked_units = {r[0] for r in db.execute(
-            'SELECT DISTINCT digest FROM guide_checks WHERE product=?', (self.product,))}
+        checked = db.execute('SELECT DISTINCT digest,sop,branch FROM guide_checks WHERE product=?', (self.product,)).fetchall()
+        self.checked_units = {r['digest'] for r in checked}
+        checked = {(r['sop'], r['branch']) for r in checked}
         self.dropped = defaultdict(list)       # 场景缺口里决定不补的，规则改掉那句话就不再算
         for row in db.execute("SELECT target,gap,note FROM annotations WHERE product=? AND status='rejected' "
                               "AND gap IS NOT NULL ORDER BY id", (self.product,)):
@@ -156,17 +169,31 @@ class GuideIndex:
             gap = json.loads(row['gap']) if rule else None
             if gap and 'clause' in gap and normalized(gap['clause']) in normalized(clean(rule['text'])):
                 self.dropped[row['target']].append(dict(clause=gap['clause'], wrong=gap['wrong'], note=row['note']))
-        self.guides = {}
-        for row in db.execute('SELECT id,sop,body,scenes FROM guides WHERE product=? ORDER BY id DESC', (self.product,)):
-            sop = row['sop']
-            if sop in self.guides or sop not in self.rules:
+        here = {sop: {} for sop in self.rules}
+        for key, scene in self.scenes.items():
+            for sop in sops_of(scene).intersection(here):
+                here[sop][key] = scene['fingerprint']
+        versions = []
+        for row in db.execute('SELECT id,sop,body,scenes,branch FROM guides WHERE product=? ORDER BY id DESC', (self.product,)):
+            if row['sop'] not in here:
                 continue
             saved = json.loads(row['scenes'])
-            if saved.keys().isdisjoint(self.scenes):
+            if (row['branch'] or '') == branch:
+                versions.append((0, row, saved))
+            elif not saved.keys().isdisjoint(self.scenes):
+                versions.append((1 + len(saved.items() ^ here[row['sop']].items()), row, saved))
+        # 这个分支写过的，用自己最新的一版，场景文件改到一半读不出来时也留着；没写过的，用和这里的场景最对得上的一版。
+        self.guides = {}
+        for _, row, saved in sorted(versions, key=lambda version: version[0]):
+            sop = row['sop']
+            if sop in self.guides and self.guides[sop]['shown']:
                 continue
-            errors = []
-            doc = explain.parse(self, sop, row['body'], errors)
-            self.guides[sop] = dict(doc, id=row['id'], saved=saved, body=row['body'], errors=errors)
+            if sop not in self.guides:
+                errors = []
+                doc = explain.parse(self, sop, row['body'], errors)
+                self.guides[sop] = dict(doc, id=row['id'], saved=saved, body=row['body'], errors=errors)
+            # 有一版核对过，就给人看过了：之后场景、规则或说明怎么改，都一直能打开。
+            self.guides[sop]['shown'] = (sop, row['branch']) in checked
 
     def rule_body(self, ref):
         if ref not in self.rule_bodies:
@@ -207,7 +234,7 @@ class GuideIndex:
         return [u for u in self.guides.get(sop, {}).get('units', {}).values() if not u['checked']]
 
     def open_notes(self, target):
-        return [n for n in self.notes[target] if n['status'] == 'open']
+        return [n for n in self.notes[target] if n['status'] == 'open' and not choices.sourced(n['gap'])]
 
     def lacks_guide(self, sop, keys):
         doc = self.guides.get(sop)
@@ -253,9 +280,8 @@ def assess(db, product, scenes, rules, base, known):
     for key, scene in scenes.items():
         scene['old'] = key in old
     misplaced = placement(scenes)
-    check = checks(db, product, rules, base)
-    opened = Counter(r[0] for r in db.execute(
-        "SELECT target FROM annotations WHERE product=? AND status='open'", (product,)))
+    opened = waiting(db, product)
+    check = checks(db, product, rules, base, opened)
     for key, scene in scenes.items():
         reasons = []
         if not scene['old']:
@@ -295,10 +321,8 @@ def status_tasks(context, db, scenes, rules, checks):
     view = GuideIndex(context.store.product, scenes, rules)
     view.check = checks
     view.written = written(context, db, scenes)
-    view.notes = defaultdict(list)
-    for row in db.execute("SELECT target,status FROM annotations WHERE product=? AND status='open'", (view.product,)):
-        view.notes[row['target']].append(row)
-    view.load_guides(db)
+    view.load_notes(db, " AND status='open'")
+    view.load_guides(db, choices.branch(context))
     return view.tasks()
 
 
@@ -321,11 +345,10 @@ class Review(GuideIndex):
         product = self.product
         self.check, self.misplaced = assess(db, product, self.scenes, self.rules, self.base, self.known)
         self.written = written(self.context, db, self.scenes)
-        self.notes = defaultdict(list)
-        for row in db.execute('SELECT * FROM annotations WHERE product=? ORDER BY id', (product,)):
-            kind = 'guide' if row['target'].endswith('#guide') else 'rule' if sop_rules.split_reference(row['target']) else 'scenario'
-            self.notes[row['target']].append(dict(row, kind=kind, gap=json.loads(row['gap']) if row['gap'] else None))
-        self.load_guides(db)
+        branch = choices.branch(self.context)
+        self.fixes = choices.fixes(db, product, branch, self.by_ref)
+        self.load_notes(db)
+        self.load_guides(db, branch)
         self.load_results(db)
         return self
 
@@ -449,13 +472,15 @@ def batch_digest(view, sop, keys):
 
 
 def next_step(view, sops=()):
-    """写场景的会话接着做什么：先处理批注，再核对，都做完了就执行。"""
+    """写场景的会话接着做什么：先照资料改规则，再处理批注、核对，都做完了就执行。"""
     groups = {sop: keys for sop, keys in view.groups().items() if not sops or sop in sops}
     rules, scenes = around(view, [k for keys in groups.values() for k in keys])
     notes = sum(len(view.open_notes(t)) for t in [*rules, *scenes])
     notes += sum(n['author'] != CHECKER for sop in groups for n in view.open_notes(sop + '#guide'))
     if scenarios.invalid_files(view.found):
         return '有场景文件不合格，先按列出的问题改好。'
+    if fixes := [f for f in view.fixes if not sops or f['rule'].split('#')[0] in sops]:
+        return f'规则有 {len(fixes)} 处要照产品资料改：运行 sop-board choice wait 查看，先改好规则。场景不受影响，照常能执行。'
     if notes:
         return f'有 {notes} 处批注没处理：运行 sop-board draft annotations 查看，改好后用 sop-board draft resolve 登记。'
     if any(view.check.get(r) == 'unchecked' for r in rules):
@@ -469,9 +494,9 @@ def unanswered(view, sop, targets):
     """要由写场景的会话处理的批注：人在说明上写的，或场景与规则上的。"""
     human = sum(n['author'] != CHECKER for n in view.open_notes(sop + '#guide'))
     if human:
-        return dict(status_text=f'有 {human} 处批注还没处理', amount=[human, '处批注'], say=ANSWER, action='看说明')
+        return dict(status_text=f'有 {human} 处批注还没处理', amount=[human, '处批注'], say=ANSWER)
     if notes := sum(len(view.open_notes(t)) for t in targets):
-        return dict(status_text=f'场景有 {notes} 处核对意见，等写场景的对话处理', amount=[notes, '处核对意见'], say=ANSWER)
+        return dict(status_text=f'场景有 {notes} 处核对意见，等写场景的对话处理', amount=[notes, '处核对意见'], say=RECHECK)
 
 
 def next_action(view, sop, keys, history=(), writes=(), busy=(), invalid=False):
@@ -506,7 +531,7 @@ def next_action(view, sop, keys, history=(), writes=(), busy=(), invalid=False):
         step = 'checking-guide'
     elif objections:
         # 说明只供阅读：改过一次还对不上的标在原处给读的人看，不再来回改。
-        return state('ready', f'写好了，有 {len(objections)} 处和场景没对上，标在原处', objections=len(objections))
+        return state('ready', f'写好了，有 {len(objections)} 处和场景没对上，标在原处')
     else:
         return state('ready', '写好了')
     if active and (step != 'checking-scenes' or active['step'] == step):
@@ -555,11 +580,15 @@ def show(context, sops=(), *, local=True):
         if sops and sop not in sops:
             continue
         item = describe(view, sop, groups.get(sop, []))
+        # 说明核对过一版就一直给人看；readable 之外的几项说它现在还差什么。
+        readable = view.guides.get(sop, {}).get('shown', False)
+        item.update(readable=readable, outdated=bool(readable and (view.lacks_guide(sop, groups.get(sop, ())) or view.unchecked(sop))),
+                    objections=sum(n['author'] == CHECKER for n in view.open_notes(sop + '#guide')),
+                    to_fix=[f for f in view.fixes if f['rule'].split('#')[0] == sop])
         if sop in states:
             item.update({k: v for k, v in states[sop].items() if k not in ('digest', 'target', 'retry')})
         else:
-            ready = item['guide'] and not item['guide']['errors'] and not view.unchecked(sop)
-            item.update(status='ready' if ready else 'absent', status_text='写好了' if ready else '暂无说明',
+            item.update(status='ready' if readable else 'absent', status_text='写好了' if readable else '暂无说明',
                         running=None, action=None, automatic=False)
         keys = linked[sop]
         item['blocked'] = {k: blockers[k] for k in sorted(keys.intersection(blockers))}
@@ -574,8 +603,8 @@ def show(context, sops=(), *, local=True):
     if missing:
         notices.append(dict(title='不属于任何 SOP 的场景', text='放错了位置或引用不到规则，说明里写不到它们',
                             amount=[missing, '条场景'], say=REPLACE))
-    revision = sop_rules.digest(json.dumps([(s['sop'], s['status'], s['status_text'], s['running'],
-                                             s['pending'], s['guide'] and s['guide']['id']) for s in items] + [n['amount'] for n in notices]))
+    revision = sop_rules.digest(json.dumps([(s['sop'], s['status'], s['status_text'], s['running'], s['pending'], s['outdated'],
+                                             s['objections'], len(s['to_fix']), s['guide'] and s['guide']['id']) for s in items] + [n['amount'] for n in notices]))
     return dict(ok=True, checkout=context.checkout.name, url=url_for(context, sops[0] if len(sops) == 1 else None) if local else None,
                 sops=sorted(items, key=lambda s: -len(s['pending'])), warnings=warnings,
                 blockers=blockers, summary=brief(reason for group in blockers.values() for reason in group),

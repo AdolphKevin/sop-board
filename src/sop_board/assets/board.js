@@ -2306,10 +2306,13 @@
         if (!displayName()) openSigner();
       }
     };
-    for (const copy of document.querySelectorAll('[data-copy]')) copy.onclick = () => copyText(copy.dataset.copy, '已复制', said => {
-      copy.textContent = said;
-      setTimeout(() => { copy.textContent = '复制'; }, 2000);
-    });
+    for (const copy of document.querySelectorAll('[data-copy]')) {
+      const label = copy.textContent;
+      copy.onclick = () => copyText(copy.dataset.copy, '已复制', said => {
+        copy.textContent = said;
+        setTimeout(() => { copy.textContent = label; }, 2000);
+      });
+    }
     for (const check of document.querySelectorAll('[data-check]')) check.onclick = () => send(check, '/api/check', {sop: check.dataset.check});
     const annotate = (button, at, text) => {
       // 写完一处疑问仍留在这份说明上，接着看、接着写。
@@ -2343,7 +2346,7 @@
       for (const key of JSON.parse(button.dataset.how)) {
         const scene = config.scenes[key];
         if (!scene) {
-          box.append(el('p', {}, '这条场景已不在当前分支'));
+          box.append(el('p', {}, '现在读不到这条场景：它已经不在这个分支上，或者场景文件的格式有误'));
           continue;
         }
         box.append(el('strong', {}, scene.title));
@@ -2368,9 +2371,16 @@
     };
     renderMermaid($('.review-page'));
     if (config.busy) setInterval(async () => {
-      if (Array.from(document.querySelectorAll('textarea')).some(field => field.value)) return;
+      if ($('.g-form')) return;
       const data = await api('/api/guides?' + query());
-      if (data.revision !== config.revision && !$('.g-form')) location.reload();
+      if (data.revision === config.revision) return;
+      if (!config.sop) return location.reload();
+      // 有人正在读，不自己刷新，做完了说一声。
+      const item = data.sops.find(entry => entry.sop === config.sop);
+      if (!item || item.running || item.automatic) return;
+      const ready = item.status === 'ready' && !item.outdated;
+      $('.g-now').replaceChildren(ready ? '这份说明更新好了，' : item.status_text + '，',
+        el('button', {type: 'button', class: 'link', onclick: () => location.reload()}, ready ? '看新的' : '刷新这一页'));
     }, 10000);
   }
 

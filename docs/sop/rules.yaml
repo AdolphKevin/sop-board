@@ -1,5 +1,5 @@
 # 新版现行场景：业务规则跟着对话更新（编写 SOP、写场景与核对、合并用例、场景历史、线上口径、口径存疑、别的分支在改、资料出处、要定的事）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；版本 6 按 decisions/2026-12-24-notion-documents-as-sources.md 给 RUL-08 增加 P05、改 P03 与 N01（Notion 需求文档），使用者 2026-12-24 确认；版本 7 按 decisions/2026-12-28-one-path-for-writing-scenarios.md 重写 RUL-02、RUL-03（写场景只留一条路，由另一个会话核对）；版本 8 按 decisions/2026-12-29-people-decide-three-kinds-of-things.md 去掉同意场景（RUL-02），新增要定的事（RUL-09），并改 RUL-01、RUL-03、RUL-08 里的提问；版本 9 按 decisions/2026-12-29-tell-every-visible-decision.md 重写 RUL-09（看得见的都告诉使用者、另一个会话拿资料核对、上线前再列一次），并改 RUL-01、RUL-05、RUL-06 的相关几句。版本 8、9 的做法使用者 2026-12-29 确认过，场景文字还没有逐条看过；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；版本 6 按 decisions/2026-12-24-notion-documents-as-sources.md 给 RUL-08 增加 P05、改 P03 与 N01（Notion 需求文档），使用者 2026-12-24 确认；版本 7 按 decisions/2026-12-28-one-path-for-writing-scenarios.md 重写 RUL-02、RUL-03（写场景只留一条路，由另一个会话核对）；版本 8 按 decisions/2026-12-29-people-decide-three-kinds-of-things.md 去掉同意场景（RUL-02），新增要定的事（RUL-09），并改 RUL-01、RUL-03、RUL-08 里的提问；版本 9 按 decisions/2026-12-29-tell-every-visible-decision.md 重写 RUL-09（看得见的都告诉使用者、另一个会话拿资料核对、上线前再列一次），并改 RUL-01、RUL-05、RUL-06 的相关几句；版本 10 按使用者 2026-12-29 的反馈“说明里的内容审核确认过，怎么就没了”给 RUL-02 增加 P08。版本 8、9 的做法使用者 2026-12-29 确认过，场景文字还没有逐条看过；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - “演示 PRD”指 examples/demo-shop/materials/prd-partial-refund.md（部分退款需求）；“refund.md”指 app 场景目录下已登记的退款 SOP（R1 申请期限、R2 退款金额与次数）。
@@ -29,7 +29,7 @@
 
 metadata:
   requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则一并改正；资料没写明的事，用户看得见的都告诉使用者：拿不准的、资料互相矛盾的和难以撤回的请他选，其余由 AI 定、每件一行，都写明依据、随时能改，没参与编写的会话再拿产品资料逐句核对一遍；从 SOP 写场景时修改业务交叉的已有场景，新场景由另一个会话对着 SOP 原文核对漏没漏，核对过就能执行；测试同学上传的用例并进场景，每条都有去处；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对，资料或规则单方面改了都指出是哪条规则、哪句话，提示到规则跟上，使用者定下的口径也写进资料；资料可以是 Git 仓库里的文件，也可以是跟着迭代分支走的 Notion 需求文档，随上线登记带上线、之后没再改的规则不再和 Notion 比"
-  version: 9
+  version: 10
   owner: "blur.yin"
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
@@ -159,6 +159,8 @@ sops:
       - "说明不影响执行：结论在前，图和表为主，一节回答一个问题；每一行都能点开看 AI 执行的场景原文"
       - "人看的和 AI 执行的是同一件事：这次写的每条场景都在说明里，另一个会话逐行核对过，改过一次还对不上的标在那一行下面；说明、场景或规则改了，受影响的行重新核对"
       - "规则明写的一件事、没有一条场景走到过的，说明里当面写出来，一件事一条；核对的统计和历次意见不放到页面上"
+      - "核对过一版的说明一直能打开，之后场景、规则或说明怎么改都不收走；最上面写明现在差什么"
+      - "拿产品资料核对出来、规则还没改的，说明页逐条列出资料原文；它不挡场景执行"
     scenarios:
       - id: RUL-02-P01
         polarity: positive
@@ -334,6 +336,32 @@ sops:
         forbidden_effects: ["同样的内容反复启动写说明的会话"]
         refs: [".tw/lessons/2026-12-29-start-condition-matches-the-work-check.md", ".tw/rules/scenario-check-before-run.md", "docs/reference.md#写场景、核对与执行"]
         evidence_hints: ["运行记录里各次启动的编号、时间与结果", "说明页截图", "两次准备的输出"]
+      - id: RUL-02-P08
+        polarity: positive
+        title: 看过的说明，遇到场景文件改坏、场景改了内容、规则和资料对不上 → 每次打开都读得到全文，最上面写明现在差什么，场景照常能执行
+        actor: 开发者与测试同学
+        priority: P0
+        verify: agent
+        initial_state:
+          - "用 make_demo.py --with-pending 生成的演示项目，看板以 --lan 启动；R1、R2 已由另一个会话核对，缺口都处理过；refund.md 的说明已写好并核对过，没有人在上面写过批注"
+          - "终端 T1 设 SOP_BOARD_SESSION=S1；内网设备的浏览器存有姓名 张测，张测 已从头到尾读过这份说明"
+          - "仓库外有一份产品资料 PRD.md，写着 refund.md 的申请期限和每单只退一次，另有两句“退款按原支付方式退回”“运费不退，退款金额是实付金额减去运费”"
+        steps:
+          - "在 T1 把 SHOP-R1-P02 的实付金额从 45.50 元改成 46.00 元（标题、起点和预期一起改），先存成缺一个引号的 shop.yaml；张测 从内网打开说明页"
+          - "在 T1 补上引号，做一次 draft prepare 与 draft submit；看板更新说明期间，张测 打开说明页并留着不关，更新完再看这一页"
+          - "在 T1 用 PRD.md 运行 sop-board sop prepare，给 R2 加一句“退款按原支付方式退回”并引用 PRD.md 的这一句，运行 sop submit、choice wait，再做一次 draft prepare 与 draft submit，把场景的核对意见处理完；to_fix 里的那一处不改"
+          - "等看板把说明更新完，张测 打开说明页，使用者在本机打开首页；在 T1 运行 sop-board status --json，对 SHOP-R1-P02 运行 sop-board run prepare --env 本机 --session S1 --json，成功后放弃"
+        expected:
+          - "张测 每一次打开，refund.md 的说明都从结论到各节完整显示"
+          - "shop.yaml 缺引号时，说明最上面写明场景或规则改过、说明还没跟着改"
+          - "更新期间最上面写明 AI 正在更新，连着 SHOP-R1-P02 的那一行标着还没按现在的场景核对；更新完这一页没有自己刷新，提示看新的，点开后那一行是 46.00 元，标记没有了"
+          - "最后一次打开，说明页写明规则还有 1 处要照产品资料改，列出“运费不退，退款金额是实付金额减去运费”和它出自 PRD.md；要在对话里说的话是“照资料改规则”，首页给的是同一句"
+          - "SHOP-R1-P02 准备成功；status 里没有场景因为这一处变成待核对"
+        forbidden_effects:
+          - "读过的说明打不开，或正文被收走、只剩一句提示"
+          - "没有人写过批注，页面却让使用者说“处理说明页的批注”"
+        refs: [".tw/rules/scenario-check-before-run.md", ".tw/rules/rules-checked-against-sources.md", "docs/reference.md#说明与批注"]
+        evidence_hints: ["张测 每次打开的整页截图", "choice wait 与 status 的输出", "run prepare 输出"]
       - id: RUL-02-N01
         polarity: negative
         negative_type: incomplete-input

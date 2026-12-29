@@ -95,13 +95,18 @@ def sentence(text):
     return text if text[-1] in '。！？!?…' else text + '。'
 
 
+def sourced(gap):
+    """拿产品资料核对出来的批注：要改的是规则。改好之前，场景照常执行，说明照常能读。"""
+    return 'says' in (gap or {})
+
+
 def fixes(db, product, name, rules=None):
     """另一个会话在这个分支上核对出来、规则还没照资料改的。"""
     result = []
     for row in db.execute("SELECT id,target,gap FROM annotations WHERE product=? AND status='open' AND gap IS NOT NULL ORDER BY id",
                           (product,)):
         gap = json.loads(row['gap'])
-        if gap.get('says') in ('stated', 'differs') and gap['branch'] == name and (rules is None or row['target'] in rules):
+        if sourced(gap) and gap['branch'] == name and (rules is None or row['target'] in rules):
             result.append(dict(gap, id=row['id'], rule=row['target'], title=gap['fix']))
     return result
 
@@ -170,7 +175,7 @@ def register(context, db, name, obj, by, index, check, *, citations=(), replace=
     def field(obj, key, limit):
         value = obj.get(key) if isinstance(obj, dict) else None
         value = value.strip() if isinstance(value, str) else ''
-        if key in ('title', 'text'):        # 要放进别的句子里，末尾的句号去掉
+        if key in ('title', 'text', 'line'):        # 要放进别的句子里，末尾的句号去掉
             value = value.rstrip('。')
         if not value or len(value.splitlines()) != 1:
             problem(key, f'请写 1～{limit} 字，放在一行')

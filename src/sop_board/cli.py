@@ -1217,7 +1217,7 @@ def cmd_draft(args):
                 break
             from . import choices
             for section in result['sops']:
-                for field in ('guide', 'scenes', 'answered', 'omitted'):
+                for field in ('guide', 'scenes', 'answered', 'omitted', 'to_fix'):
                     section.pop(field)
             if items := choices.unwritten(choices.current(context)):
                 result['to_write'] = items

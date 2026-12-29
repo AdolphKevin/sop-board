@@ -8,7 +8,7 @@ import re
 import shlex
 from string import Template
 
-from . import authoring, checkouts, config, explain, inflight, quotes, review, runs, scenarios, sop_rules, sources, works
+from . import authoring, checkouts, choices, config, explain, inflight, quotes, review, runs, scenarios, sop_rules, sources, works
 from .errors import APIError, reject
 from .review import clean, normalized
 from .store import dumps, now
@@ -547,7 +547,7 @@ def resolve(context, items):
                 continue
             resolved[key] = 'adopted' if item['adopted'] else 'rejected'
             gap = json.loads(row['gap'] or '{}')
-            if gap.get('says') in ('stated', 'differs'):
+            if choices.sourced(gap):
                 source_notes[key] = (row['target'], gap)
         if problems:
             raise APIError(422, 'annotation-invalid', problems)

@@ -1,13 +1,13 @@
 ---
-title: "新写和改过的规则由没参与编写的会话拿产品资料逐句核对，结果只有四种；核对没做成要写明，不拦编写、验收和上线"
+title: "新写和改过的规则由没参与编写的会话拿产品资料逐句核对，结果只有四种；核对没做成、意见没改完都写明，不拦编写、验收和上线"
 scope: ["self:src/sop_board/source_review.py", "self:src/sop_board/choices.py", "self:src/sop_board/review.py", "self:src/sop_board/drafts.py", "self:src/sop_board/launcher.py", "self:src/sop_board/web.py", "self:src/sop_board/cli.py", "self:src/sop_board/prompts/check-sources.md", "self:src/sop_board/skills/sop-board/references/choices.md"]
 source: ["使用者决定（2026-12-29）", "self:docs/reference.md"]
 verified: {"self": {"commit": "d8a096a4b39d6eb02f10c6b584dfeabe9662ea30", "date": "2026-12-29"}}
-guards: ["self:docs/sop/rules.yaml#RUL-09-P05", "self:docs/sop/rules.yaml#RUL-09-N03"]
+guards: ["self:docs/sop/rules.yaml#RUL-09-P05", "self:docs/sop/rules.yaml#RUL-09-N03", "self:docs/sop/rules.yaml#RUL-02-P08"]
 tags: ["拿资料核对", "核对规则", "产品资料", "照错资料", "没告诉", "资料矛盾", "source_checks", "checking-rules", "check-sources", "stated", "differs", "conflict", "untold", "draft findings", "draft resolve", "重新核对", "api/choice/check", "to_fix"]
 related: ["decisions/2026-12-29-tell-every-visible-decision.md", "decisions/2026-12-28-board-prepares-the-review.md", "decisions/2026-12-23-sop-rules-quote-sources.md", "rules/choices-asked-once-and-cited.md", "rules/scenario-check-before-run.md"]
 ---
-# 新写和改过的规则由没参与编写的会话拿产品资料逐句核对，结果只有四种；核对没做成要写明，不拦编写、验收和上线
+# 新写和改过的规则由没参与编写的会话拿产品资料逐句核对，结果只有四种；核对没做成、意见没改完都写明，不拦编写、验收和上线
 
 规则里的引用由程序逐字核对过（decisions/2026-12-23-sop-rules-quote-sources.md），但引用对得上不代表规则照着它写：漏了条件、只照了矛盾资料的一边、自己定了没说，程序都看不出来。所以另由一个会话读资料核对。
 
@@ -25,6 +25,7 @@ related: ["decisions/2026-12-29-tell-every-visible-decision.md", "decisions/2026
 
 - 每一项都逐字抄规则原句；说资料写着的还要逐字引用资料原文，程序核对得上才收。整份一起登记，一次写出全部不合格的地方。
 - 核对的会话不改规则、场景和资料，也不能是在本检出写过规则或场景的会话。
+- **意见没改完时**，只有规则要改：新场景照常能执行，看过的说明照常能打开，并在最后逐条列出资料原文与出处；首页和说明页给使用者的是同一句话“照资料改规则”。这类批注由 `choices.sourced` 一处判断，数没处理的批注时都要排除它。
 - 照意见改好的那一句由 `draft resolve` 登记成已核对，不再为它启动一次。
 - 批注记着核对出来的分支，只在那个分支上提示要改。
 
