@@ -201,7 +201,7 @@ SOP_BOARD_HOME=$HB sop-board serve shop-b --port <端口B> --lan
 
 在本机设置页“验收环境”添加 test 环境的入口地址并保存，保存前后保留截图及不含凭据取值的请求、响应；核对 config.yaml 里只多了这个环境，工作台与 `status` 列出两个环境，`run prepare --env test` 可选。
 
-内网权限用 --lan 实际打印的非回环地址：浏览器截图“查细节”里没有设置，页面直访与 GET/POST 设置接口均为 403 local-only，不带配置；另存跨源本机 POST 的 cross-origin 响应和配置摘要不变的证据。程序从临时文件读共享库密码与凭据取值，逐个搜索页面源码、设置响应、status 与 serve 输出、内网工作台 HTML 与 /api/board，只输出命中文件与计数。
+内网权限用 --lan 实际打印的非回环地址：浏览器截图顶栏里没有设置，页面直访与 GET/POST 设置接口均为 403 local-only，不带配置；另存跨源本机 POST 的 cross-origin 响应和配置摘要不变的证据。程序从临时文件读共享库密码与凭据取值，逐个搜索页面源码、设置响应、status 与 serve 输出、内网工作台 HTML 与 /api/board，只输出命中文件与计数。
 
 ### 共享库（ONB-04）
 

@@ -129,7 +129,7 @@ def scene_board(context, active=None, scope=None, *, guide_tasks=False):
             from . import overview
             tasks = review.status_tasks(context, db, found['scenarios'], rules, checks)
             tasks['choices'] = overview.decisions(db, context.store.product, view.branch, rules, base)['choices']
-        registered, others = inflight.load(db, view)
+        registered, others = inflight.partition(inflight.load(db, view.product), view)
     others = inflight.live(others, base)
     # 本检出进行中的改动随内容同步到业务记录库，别处据此知道谁在改哪条规则与场景；有不合格的文件时先不动已登记的。
     mine = registered if unreadable else inflight.current(rules, found['scenarios'], base, view.branch)
@@ -137,17 +137,22 @@ def scene_board(context, active=None, scope=None, *, guide_tasks=False):
         inflight.sync(context.store, view, mine, registered, by=config.operator())
     changes = inflight.View(mine, others, found['scenarios'], rules, book.names, base=base, note=note, reason=reason)
     selected = status.scope_of(book, scope)
-    overview = status.iteration(book, found['scenarios'])
+    all_scenes = found['scenarios']
+    spread = status.iteration(context, book, all_scenes, base, mine, registered, others)
     if selected['kind'] != 'all':
         found = dict(found, scenarios=status.narrow(book, found['scenarios'], selected))
     derived = status.board(book, found['scenarios'], guards=guards.entries_for(index, found['scenarios']),
                            guard_index=problem)
+    if guide_tasks:
+        full = derived if selected['kind'] == 'all' or not derived['releases'] else status.board(book, all_scenes)
+        derived['shipped_queue'] = sorted(k for k, v in full['items'].items() if v['leftover'] and not v['disposition'])
+        derived['counts']['shipped'] = len(derived['shipped_queue'])
     derived.update(tasks)
     derived['to_check'] = [ref for ref, state in checks.items() if state == 'unchecked']
     derived['online_warning'] = reason
     for key, info in derived['items'].items():
         info['inflight_elsewhere'] = changes.flags('scenario', key)
-    derived.update(scope=selected, iteration=overview, inflight=changes)
+    derived.update(scope=selected, iteration=spread, inflight=changes)
     return found, derived
 
 
@@ -161,8 +166,8 @@ def filter_args(args):
 
 
 def add_scope_arg(parser):
-    parser.add_argument('--scope', default=None, metavar='范围',
-                        help='列出哪些场景：current（本迭代：上次上线以来新增或改过口径的）、all（全部，缺省）、release:<上线编号>（那次上线的）')
+    parser.add_argument('--scope', default='current', metavar='范围',
+                        help='列出哪些场景：current（本迭代，缺省）、all（全部）、release:<上线编号>（那次上线的）')
 
 
 def add_filter_args(parser):
@@ -257,7 +262,8 @@ def cmd_status(args):
     context = load(args, require=False)
     project = context.project
     board = daemon.wait_restart(project)
-    result = dict(ok=True, project=project.name, operator=config.operator(), checkout=context.checkout.public(local=True),
+    home_url = board['url'] + checkouts.home_path(project, context.checkout.name) if board['running'] else None
+    result = dict(ok=True, project=project.name, home_url=home_url, operator=config.operator(), checkout=context.checkout.public(local=True),
                   configured=project.configured, problems=project.problems, notices=project.recovery_notices(),
                   daemon=dict(board, command=project.serve_command()), held=[],
                   # 更新建议只给 Agent 用的 JSON：会话入口顺带查，由 Agent 转告（见 updates）。
@@ -282,7 +288,7 @@ def cmd_status(args):
         except ValueError as error:
             return fail('invalid-arguments', [dict(field='scope', problem=str(error))], 2)
         store = context.store
-        leftover = {k for k, v in derived['items'].items() if v['leftover'] and not v['disposition']}
+        leftover = set(derived['shipped_queue'])
         result.update(choices=derived['choices'], guides_to_write=derived['guides_to_write'], guides_to_check=derived['guides_to_check'])
         result.update(product=dict(id=store.product, name=store.product_name(), shared=bool(store.shared)),
                       scope=derived['scope'], iteration=derived['iteration'], releases=derived['releases'],
@@ -336,7 +342,7 @@ def cmd_status(args):
           + (f" · 筛选 {status.describe_filters(result['filters'])}" if result.get('filters') else ''))
     if not show_scenes:
         daemon_state = result['daemon']
-        print('看板守护进程：' + (f"运行中 {daemon_state['url']}" if daemon_state['running']
+        print('看板守护进程：' + (f"运行中 {home_url}" if daemon_state['running']
                                else f'未运行（启动命令 {project.serve_command()}）'))
     if not project.configured:
         print('配置不合格：')
@@ -402,7 +408,7 @@ def cmd_status(args):
     for name, problems in result['invalid_files'].items():
         print(f'场景文件 {name} 不合格：' + '；'.join(p['problem'] for p in problems[:3]))
     daemon_state = result['daemon']
-    print('看板守护进程：' + (f"运行中 {daemon_state['url']}" if daemon_state['running'] else f'未运行（运行 {project.serve_command()}）'))
+    print('看板守护进程：' + (f"运行中 {home_url}" if daemon_state['running'] else f'未运行（运行 {project.serve_command()}）'))
     for item in result['attention']:
         print(f"待人处理 #{item['id']} {item['kind']}：{item['text']}")
     return 0
@@ -614,7 +620,12 @@ def cmd_restart(args):
     if not (current and current['running'] and current['pid'] != state['pid']):
         return fail('daemon-not-running', [dict(field='daemon', problem=
             f"新的看板守护进程没有在 {daemon.HANDOVER_SECONDS} 秒内就绪；查看 {handed.get('log')}")])
-    emit(dict(ok=True, project=project.name, previous_pid=state['pid'], pid=current['pid'], url=current['url'],
+    store = Store(project)
+    try:
+        home = checkouts.home_path(project, checkouts.recent(store, project)[0].name)
+    finally:
+        store.close()
+    emit(dict(ok=True, home_url=current['url'] + home, project=project.name, previous_pid=state['pid'], pid=current['pid'], url=current['url'],
               lan=current['lan'], log=handed.get('log'),
               kept=dict(browsers=handed.get('browsers', []), launches=handed.get('launches', []), runs=handed.get('runs', [])),
               adopted=dict(browsers=(report or {}).get('browsers', []), launches=(report or {}).get('launches', [])),
@@ -1106,7 +1117,7 @@ def cmd_choice(args):
 def cmd_summary(args):
     from . import overview
     context = load(args)
-    result = overview.home([context])
+    result = overview.home(context)
     if args.json:
         emit(result)
     else:
@@ -1114,10 +1125,9 @@ def cmd_summary(args):
         text = overview.render(result, args.release)
         with context.store.records_tx() as db:
             db.lock_sequence()
-            for section in result['sections']:
-                choices.mark_told(db, section['waiting'])
-                if overview.lists_unseen(section, args.release):
-                    choices.mark_told(db, section['unseen'])
+            choices.mark_told(db, result['waiting'])
+            if overview.lists_unseen(result, args.release):
+                choices.mark_told(db, result['unseen'])
         print(text)
     return 0
 
@@ -1531,7 +1541,7 @@ def parser():
     p = common(sub.add_parser('run'))
     p.add_argument('action', choices=('prepare', 'begin', 'verdict', 'submit', 'abandon', 'launch', 'wait'))
     p.add_argument('scenario', nargs='*', help='begin：本轮一组场景编号（一个或多个）；verdict：一个场景编号')
-    p.add_argument('--scope', nargs='+', help='prepare / launch：pending（缺省，待验的场景，不含上线遗留）、shipped（只选上线遗留，用于补验）、'
+    p.add_argument('--scope', nargs='+', help='prepare / launch：pending（缺省，本迭代待验的场景）、shipped（只选上线遗留，用于补验）、'
                    'all，或一个到多个场景编号')
     p.add_argument('--env', metavar='环境', help='prepare / launch：在哪个声明的环境验收（只声明一个环境时缺省用它，声明了多个时必填）')
     p.add_argument('--session', help='prepare / begin / verdict：执行者会话编号（缺省取 SOP_BOARD_SESSION、CODEX_THREAD_ID 或 CLAUDE_CODE_SESSION_ID）')

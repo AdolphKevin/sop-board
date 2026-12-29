@@ -1,5 +1,5 @@
-# 新版现行场景：看板只记事实（结论、人工复核、处置与卡住、报告、左栏、团队经 MCP 查口径、首页）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 按 decisions/2026-12-28-one-path-for-writing-scenarios.md 改 REC-02、REC-05、REC-07 里提到草稿的几处；版本 5 按 decisions/2026-12-29-people-decide-three-kinds-of-things.md 新增首页（REC-08），并改 REC-02、REC-05、REC-06 里提到同意与工作台地址的几处，使用者 2026-12-29 确认了做法，场景文字还没有逐条看过；实现与返工会话只读本文件。
+# 新版现行场景：看板只记事实（结论、人工复核、处置与卡住、报告、左栏、团队经 MCP 查口径、首页、顶栏与迭代、本迭代的范围）
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 按 decisions/2026-12-28-one-path-for-writing-scenarios.md 改 REC-02、REC-05、REC-07 里提到草稿的几处；版本 5 按 decisions/2026-12-29-people-decide-three-kinds-of-things.md 新增首页（REC-08），并改 REC-02、REC-05、REC-06 里提到同意与工作台地址的几处；版本 6 按 decisions/2026-12-29-home-and-bar-follow-one-iteration.md 与 decisions/2026-12-29-tell-every-visible-decision.md 重写 REC-08（首页只讲当前迭代），新增 REC-09（顶栏）、REC-10（本迭代的范围），并改 REC-01、REC-02 里提到概况的几处。版本 5、6 的做法使用者 2026-12-29 确认过，场景文字还没有逐条看过；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - 本文件用到的测试环境运行修复了预埋缺陷的演示仓库副本（lib refundlib.can_apply 为 <= APPLY_DAYS），shop#X 在测试环境里应当通过；本机环境照旧带预埋缺陷。
@@ -15,8 +15,8 @@
 #     在本机设置页“线上分支”保存 main。线上口径读 origin/main。HTTP 服务只提供演示 Git 远端；内网请求走看板 --lan 打印的实际非回环地址。
 
 metadata:
-  requirement: "Flow Board 只记事实：每条结论记下场景出自的分支、执行的环境、时间、执行者与独立性；状态取场景当前内容上最新的结论，不分分支与环境，旁边标出分支、环境与时间；工作台、status 与报告可以按分支、按环境筛选；受阻与跳过只影响产出它的机器与检出；场景改过之后旧内容上的历史全部列出；测试同学在内网复核与标注，人工确认率与复核覆盖随之更新；处置与卡住不改变状态，不再需要人处理的卡住项自动关闭；报告只写结论，跨机器查看与 zip 证据清单如实写明证据在哪里；团队经内网页面和 MCP 查线上口径、提出存疑，人在看板署名决定，标为已写回只在本机；看板首页只有要使用者定的、AI 替他定的、结果三块"
-  version: 5
+  requirement: "Flow Board 只记事实：每条结论记下场景出自的分支、执行的环境、时间、执行者与独立性；状态取场景当前内容上最新的结论，不分分支与环境，旁边标出分支、环境与时间；工作台、status 与报告可以按分支、按环境筛选；受阻与跳过只影响产出它的机器与检出；场景改过之后旧内容上的历史全部列出；测试同学在内网复核与标注，人工确认率与复核覆盖随之更新；处置与卡住不改变状态，不再需要人处理的卡住项自动关闭；报告只写结论，跨机器查看与 zip 证据清单如实写明证据在哪里；团队经内网页面和 MCP 查线上口径、提出存疑，人在看板署名决定，标为已写回只在本机；看板首页只讲当前迭代的要使用者选的、AI 替他定的、结果；每个页面都写着在哪个迭代，全部入口露在外面；本迭代只算这个分支自己写的和改的场景"
+  version: 6
   owner: "blur.yin"
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
@@ -64,6 +64,12 @@ metadata:
     - ref: ".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md"
       version: "2026-12-29"
       confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-29-tell-every-visible-decision.md"
+      version: "2026-12-29"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md"
+      version: "2026-12-29"
+      confirmed_by: "blur.yin"
     - ref: "docs/reference.md（§1 线上口径与口径存疑、§3 访问范围、§9 待人处理、§10 报告与看板页面、§14 MCP 入口）"
       version: "634afec"
       confirmed_by: "blur.yin"
@@ -92,14 +98,14 @@ sops:
         steps:
           - "在 wt1 运行 sop-board run prepare --scope shop#X --env test --session T3 --json，执行会话经测试环境的退款接口执行 shop#X，用 --implementer I1 裁决并 run submit"
           - "本机浏览器打开工作台的 main 分支，查看 shop#X 的状态与旁边的标注，展开历史；再切到 wt1 分支查看 shop#X"
-          - "在工作台依次按 main 分支、wt1 分支、环境 本机、环境 test 筛选，记下 shop#A、shop#W、shop#X 的状态与概况计数，最后清除筛选"
+          - "在工作台依次按 main 分支、wt1 分支、环境 本机、环境 test 筛选，记下 shop#A、shop#W、shop#X 的状态与左栏各状态的条数，最后清除筛选"
           - "在 main 运行 sop-board status 与 sop-board scenario show shop#X，再分别按分支 main 与按环境 test 筛选运行 status"
           - "内网设备打开同一工作台的 shop#X 详情与历史"
         expected:
           - "不筛选时 shop#X 显示通过，旁边标出 wt1 分支、环境 test 与这次执行的时间；main 分支与 wt1 分支的工作台所见相同"
           - "历史列出两条结果：wt1 分支、环境 test 的通过与 main 分支、环境 本机 的失败，各带时间、独立性（独立验收）与产出机器"
           - "按 main 分支筛选：shop#X 失败、shop#W 通过、shop#A 未执行；按 wt1 分支筛选：shop#X 通过、shop#A 通过、shop#W 未执行"
-          - "按环境 本机 筛选：shop#X 失败、shop#W 通过、shop#A 未执行；按环境 test 筛选：shop#X 通过、shop#A 通过、shop#W 未执行；概况计数与列出的状态一致"
+          - "按环境 本机 筛选：shop#X 失败、shop#W 通过、shop#A 未执行；按环境 test 筛选：shop#X 通过、shop#A 通过、shop#W 未执行；左栏的条数与列出的状态一致"
           - "清除筛选后 shop#A、shop#W、shop#X 都显示通过，shop#B 未执行"
           - "status 与 scenario show 的状态、分支、环境与时间同工作台一致；按分支 main 筛选的 status 中 shop#X 为失败，按环境 test 筛选的 status 中 shop#X 为通过"
           - "内网看到同样的状态、分支、环境与时间，历史中不出现会话编号 T1、T3 与实现者 I1"
@@ -113,7 +119,7 @@ sops:
           - ".tw/decisions/2026-11-12-shared-acceptance-records.md"
           - ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
         evidence_hints:
-          - "各筛选下的工作台截图与概况计数"
+          - "各筛选下的工作台截图"
           - "status、scenario show 的输出"
           - "测试环境退款接口的原样响应"
         tags: ["decision-33"]
@@ -153,7 +159,7 @@ sops:
   - id: REC-02
     title: 测试同学在内网复核 Agent 的通过并标注
     actor: 测试同学
-    entry: 内网地址上的工作台场景详情、“待人工复核”筛选与概况
+    entry: 内网地址上的工作台场景详情、“待人工复核”筛选与“验收环境和统计”
     must:
       - "待人工复核只认经真实入口的 Agent 独立通过；之后有任一人工标注即消失"
       - "人工不通过直接使场景显示为失败，Agent 结果保留在历史中"
@@ -171,17 +177,17 @@ sops:
           - "演示项目处于“已有结果”"
           - "内网浏览器已存有姓名 张测"
         steps:
-          - "内网打开工作台，查看概况的人工确认率与复核覆盖，点“待人工复核”筛选"
+          - "内网打开工作台，展开“验收环境和统计”查看人工确认率与复核覆盖，点“待人工复核”筛选"
           - "打开 shop#W，查看最新结果的截图与执行者写的实际所见；选“不通过”，缺陷链接填 https://issues.example/DEMO-4，说明填“退款状态未显示”，提交"
           - "打开 shop#A，查看退款接口的原样响应；选“通过”，环境选 test，提交"
-          - "刷新页面，查看两条场景的状态、徽标与历史，以及“待人工复核”与“失败”筛选的计数和概况"
+          - "刷新页面，查看两条场景的状态、徽标与历史，以及“待人工复核”与“失败”筛选的计数、人工确认率与复核覆盖"
           - "本机运行 sop-board report，阅读误判明细"
         expected:
-          - "标注前“待人工复核”恰列 shop#A 与 shop#W；概况人工确认率显示“—”，复核覆盖为 0/2；shop#X 的 Agent 失败不在样本里"
+          - "标注前“待人工复核”恰列 shop#A 与 shop#W；人工确认率显示“—”，复核覆盖为 0/2；shop#X 的 Agent 失败不在样本里"
           - "shop#W 的证据直接显示截图，shop#A 的证据是接口的原样响应，两条都有执行者写的每条预期的实际所见"
           - "shop#W 直接显示失败，不再带“待人工复核”；历史新增 张测 的不通过标注（时间、缺陷链接、说明），原 Agent 通过仍在"
           - "shop#A 仍为通过，不再带“待人工复核”；历史新增 张测 的通过标注，标出环境 test"
-          - "“待人工复核”计数为 0；“失败”筛选列出 shop#X 与 shop#W；概况人工确认率为 1/2（50%），复核覆盖为 2/2"
+          - "“待人工复核”计数为 0；“失败”筛选列出 shop#X 与 shop#W；人工确认率为 1/2（50%），复核覆盖为 2/2"
           - "报告的误判明细只有 shop#W 一行，含运行编号、Agent 执行时间、复测时间、复测人 张测、缺陷链接与说明"
         forbidden_effects:
           - "人工不通过后 shop#W 仍显示通过或待人工复核"
@@ -209,7 +215,7 @@ sops:
           - "内网打开 shop#B，选“阻塞”，缺陷链接与姓名都留空，提交"
           - "打开 shop#W，填姓名 张测，选“需求变更”，缺陷链接留空，提交"
           - "刷新页面后打开 shop#X，不输入姓名，选“阻塞”，提交"
-          - "分别展开三条场景的历史，查看“待人工复核”计数与概况"
+          - "分别展开三条场景的历史，查看“待人工复核”计数、人工确认率与复核覆盖"
         expected:
           - "三次提交都成功，没有要求填写缺陷链接；第一次没有要求填写姓名"
           - "shop#B 显示受阻，历史中的阻塞标注写未署名；shop#W 显示需求变更，不再带“待人工复核”，标注署名 张测"
@@ -586,42 +592,45 @@ sops:
         evidence_hints: ["页面公布的接入命令与两个客户端的接入、移除输出", "两次提交、退款响应与完整会话", "两条存疑的页面与查询输出"]
 
   - id: REC-08
-    title: 看板首页只有三块：要你定的、AI 替你定的、结果
+    title: 看板首页只讲当前这个迭代：要你选的、AI 替你定的、结果
     actor: 使用者与测试同学
-    entry: "本机与内网的看板首页 /p/demo；导航“查细节”；sop-board summary"
+    entry: "本机与内网的看板首页 /p/demo；sop-board summary"
     must:
-      - "打开就看到全部分支的，不用先选分支"
-      - "要你定的只有三种：等使用者定的口径、只有他本人能做的事、待决定的口径存疑；机器故障与原因归到结果里"
+      - "标题一句话说清这个迭代现在有没有事；别的迭代的事只在迭代选择器和没事时的副题里提一句"
+      - "要你选的只有四种：请使用者选的口径、难以撤回的事、只有他本人能做的事、和这个迭代正在改的规则有关的口径存疑；机器故障与原因归到结果里"
       - "没意见时点一下就全按建议；同一个原因卡住的场景合成一件"
-      - "AI 替他定的每件写明按什么做、依据是什么，能在原处改"
-      - "结果先给一句结论，再给计数，展开看不对的和没验成的；同一个原因的写在一起"
+      - "AI 替他定的、他没看过的全部列出，一件一行写明谁会看到什么；在原处展开看依据、改选；看过的另收一处"
+      - "结果直接写出来：先给一句结论，再给计数，然后是和说好的不一样的每一条、没验成的按原因合并"
+      - "要他去对话里说的事合成一条，只给一句话"
       - "页面用业务的说法，不出现场景编号、命令、内部状态名；内网不出现本机路径"
     scenarios:
       - id: REC-08-P01
         polarity: positive
-        title: 两个分支都有要定的 → 首页一页看全，改一件、其余按建议，点一下就记下
+        title: 有两件要选的、一件定了才动的、七件替他定的 → 首页从上到下看得完，改一件、其余按建议，点一下就记下；替他定的扫一眼改一件
         actor: 使用者
         priority: P0
         verify: web
         initial_state:
-          - "演示项目有两个分支：main 上 refund.md 登记了 2 件 visible、1 件 irreversible、7 件 minor，都还没答复；wt1 上另一份 SOP 登记了 1 件 visible"
+          - "演示项目 main 上 refund.md 登记了 2 件 ask（其中一件带着两份资料的原文）、1 件 irreversible、7 件 tell，都还没答复；wt1 上另一份 SOP 登记了 1 件 ask"
           - "看板以 --lan 启动；内网设备的浏览器存有姓名 张测"
         steps:
-          - "本机打开看板首页，从头读到尾；运行 sop-board summary 对照"
-          - "内网设备打开首页，把 main 的一件改选第二项，另一件选“都不合适，我来写”并写一句话，点主按钮"
-          - "把“AI 替你定的”全部展开，改其中一件并保存；再到“你定过的”里把刚才那件改回建议"
+          - "本机打开 main 的首页，从头读到尾；运行 sop-board summary 对照"
+          - "内网设备打开同一个首页，把一件改选第二项，另一件选“都不合适，我来写”并写一句话，点主按钮"
+          - "在“AI 替你定的，你还没看过”里点一件“改”，换一个选项并保存；点“都看过了，没问题”；展开“定过的”，把刚才那件改回来"
           - "停在页面 25 秒；用 Tab 与方向键在标着“你定了才动”的那件里选一项并提交"
         expected:
-          - "首页写明有几件要定，两个分支分组列出，不用切换分支；每组里日常看得到的在前，都预先选中建议；标着“你定了才动”的在后，没有预先选中"
+          - "标题写着有 3 件事要你选，副题写着另有 7 件 AI 替你定了；wt1 的那件不在页面上，迭代选择器旁的数字是 1"
+          - "请他选的在前，都预先选中建议；资料矛盾的那件先列出两份资料各自的原文；标着“你定了才动”的在后，没有预先选中"
           - "每件看得到现在怎样、建议与理由、另一种会怎样；同一件的文字和 summary 相同"
           - "改过之后主按钮写明改了 2 件；提交后写明记下了，并给出要在对话里说的那句话，可以复制；署名为 张测"
+          - "7 件替他定的全部列着，没有收起的，一件一行写明商家或买家会看到什么；点“改”在原处展开，其余各行位置不乱"
+          - "改过的写明是谁定的；点“都看过了，没问题”之后其余 6 件移到“定过的”，页面上不再有没看过的"
           - "“你定了才动”的那件没选时，提交后仍留在页面上"
-          - "AI 替你定的每件写着按什么做和依据，多出的收起；改过的移到“你定过的”，写明是谁定的，不再写建议的依据，还能再改"
-          - "键盘能完成选择与提交；1280 与 420 像素宽度下都没有横向滚动"
+          - "键盘能完成选择与提交，点击之后没有粗框，用键盘移动时看得出停在哪；1280 与 420 像素宽度下都没有横向滚动"
         forbidden_effects:
-          - "页面刷新把没提交的选择清掉"
+          - "页面刷新把没提交的选择清掉，或把展开的那件收起"
           - "没选的“你定了才动”那件被当成按建议"
-        refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", "docs/reference.md#10. 报告与看板页面"]
+        refs: [".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md", ".tw/decisions/2026-12-29-tell-every-visible-decision.md", "docs/reference.md#首页与结果"]
         evidence_hints: ["本机与内网各步截图（1280 与 420）", "summary 输出", "choice list --all 输出"]
       - id: REC-08-P02
         polarity: positive
@@ -633,41 +642,58 @@ sops:
           - "演示项目 main 上本迭代 8 条场景：2 条通过、1 条失败、3 条因为同一句“在 ego 窗口里用店主账号登录后台。”没有执行、2 条因为同一个环境故障受阻"
           - "没有要定的口径"
         steps:
-          - "本机打开首页，展开结果里 main 那一行；内网设备同样打开一次"
+          - "本机打开首页，从头读到尾；内网设备同样打开一次"
           - "本机点那件要动手的“做好了”；运行 sop-board attention list --json 与 sop-board status --json"
           - "点结果里的“看每条场景”"
         expected:
-          - "要你定的只有一件，标题是“在 ego 窗口里用店主账号登录后台”，写明做好后接着验 3 条；环境故障不在这里"
-          - "main 那一行的结论写有 1 条和说好的不一样，计数写全；展开后先列失败那条的标题和看到的现象，再按原因分组，环境故障 2 条合在一起"
+          - "标题写着有 1 件事在等你；这件的标题是“在 ego 窗口里用店主账号登录后台”，写明做好后接着验 3 条；环境故障不在这里"
+          - "结果不用点就看得到：结论写有 1 条和说好的不一样，计数写全，失败那条写着标题和看到的现象；没验成的按原因分组，环境故障 2 条合在一起"
           - "点“做好了”后这件不再列出，页面写明在对话里说哪句话；对应的待人处理都已解决，3 条场景可以重新入选"
-          - "“看每条场景”打开工作台并停在 main 分支"
+          - "“看每条场景”打开工作台并停在 main；工作台右侧没选场景时写的结论、计数与失败和首页相同"
           - "内网没有“做好了”按钮，也看不到本机路径"
         forbidden_effects:
           - "同一件事列成 3 件"
           - "要使用者处理环境故障、夹具或入口能力"
-        refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", "docs/reference.md#10. 报告与看板页面", "docs/reference.md#待人处理"]
+        refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", ".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md", "docs/reference.md#首页与结果", "docs/reference.md#待人处理"]
         evidence_hints: ["本机与内网截图", "attention list 与 status 输出"]
       - id: REC-08-P03
         polarity: positive
-        title: 没有要定的、有一个分支的场景是旧格式 → 首页写没有要定的，旧格式只占一行并给出要说的话；“查细节”能到每个页面
-        actor: 使用者与测试同学
+        title: 这个迭代没有要定的 → 标题直接这么写，告诉他哪个迭代还有事；都通过了还有没看过的，先请他看一眼再上线
+        actor: 使用者
         priority: P1
         verify: web
         initial_state:
-          - "演示项目有两个分支：main 上场景全部通过；wt1 的两个场景文件 metadata 里各多写一行 status: confirmed"
-          - "看板以 --lan 启动"
+          - "演示项目有三个分支：main 上场景全部通过、没有要定的；wt1 有 2 件 ask 还没答复；wt2 上场景全部通过，有 3 件 tell 没看过"
         steps:
-          - "本机与内网各打开一次首页；复制旧格式那一行给出的话"
-          - "依次从“查细节”打开工作台、说明、业务 SOP、线上口径、运行记录、待人处理、收件箱、产品备注、上线记录、报告，本机再打开设置；在工作台换到 wt1，切到业务 SOP 再回首页"
-          - "删掉两个文件里多写的那行，刷新首页"
+          - "打开 main 的首页，点副题里的那个迭代"
+          - "打开 wt2 的首页；点“都看过了，没问题”"
+          - "把 wt1 的一个场景文件多写一行 status: confirmed，刷新 wt1 的首页，复制页面给出的话；删掉那一行再刷新"
         expected:
-          - "首页写着现在没有要你定的；没有“AI 替你定的”那块；main 那一行写都通过了"
-          - "旧格式合成一行，写明有 2 个、在对话里说哪一句，没有文件名和字段名；删掉那两行后消失"
-          - "“查细节”里每一项都有一句说明，能用键盘打开；打开的页面都有内容；内网没有设置"
-          - "在细节页之间切换时保留选中的分支，回到首页仍是全部分支"
-        forbidden_effects: ["首页要使用者去改文件", "首页因为一个分支读不出来而打不开"]
-        refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", "docs/reference.md#10. 报告与看板页面"]
-        evidence_hints: ["首页与“查细节”各页截图（1280 与 420）"]
+          - "main 的标题写着现在没有要你定的，副题写着 wt1 的分支名有 2 件等你定；点了之后打开 wt1 的首页"
+          - "wt2 的标题写着都通过了，上线前看一眼这 3 件；点按钮之后标题变成现在没有要你定的"
+          - "wt1 的首页写明有 1 个场景文件读不出来、在对话里说哪一句，没有文件名和字段名；删掉那一行后消失"
+        forbidden_effects: ["首页要使用者去改文件", "一个分支读不出来，别的分支的首页也打不开"]
+        refs: [".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md", "docs/reference.md#首页与结果"]
+        evidence_hints: ["三个迭代首页的截图（1280 与 420）"]
+      - id: REC-08-P04
+        polarity: positive
+        title: 他定的一件还没照着做，资料又核对出两处对不上 → 首页合成一条，复制一句话就都说到；都改好之后不再提醒
+        actor: 使用者与开发者
+        priority: P1
+        verify: web
+        initial_state:
+          - "演示项目 main 上没有等使用者选的，也没有他没看过的；refund.md 的一件 ask 他答了第二项，规则还引用着第一项那句"
+          - "另一个会话拿产品资料核对出 refund.md 有 2 处对不上，规则还没改"
+        steps:
+          - "本机打开首页，从头读到尾，复制页面给出的话"
+          - "照 sop-board choice wait 的 to_fix 与 to_write 改好规则、换好引用、逐条登记处理结果并重新登记 SOP，再运行 sop-board choice wait；刷新首页"
+        expected:
+          - "标题请他去对话里说一声，说明 AI 才会接着做，没有打勾"
+          - "提醒只有一条，写着他定的 1 件还没照着做、核对出 2 处对不上还没改；给出的一句话把两件都说到了"
+          - "改好之后这条提醒消失，标题写着现在没有要你定的"
+        forbidden_effects: ["两件事分成两条提醒，要他复制两次", "还有没照着做的，标题就写没有要他定的"]
+        refs: [".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md", "docs/reference.md#首页与结果"]
+        evidence_hints: ["改之前与改好之后的首页截图", "choice wait 输出"]
       - id: REC-08-N01
         polarity: negative
         negative_type: permission
@@ -676,16 +702,124 @@ sops:
         priority: P1
         verify: web
         initial_state:
-          - "演示项目 main 上有 2 件 visible 还没答复；内网设备甲的浏览器存有姓名 张测，设备乙没有存姓名"
+          - "演示项目 main 上有 2 件 ask、2 件 tell 还没答复；内网设备甲的浏览器存有姓名 张测，设备乙没有存姓名"
         steps:
-          - "设备乙打开首页，不填姓名，点主按钮"
-          - "从内网地址用 curl 以别的站点的 Origin、以非 JSON 内容类型各请求一次回答"
-          - "设备甲打开首页不动；在 app 里给另一份 SOP 再登记 1 件 visible；在设备甲点主按钮"
+          - "设备乙打开首页，不填姓名，点主按钮，再点“都看过了，没问题”"
+          - "从内网地址用 curl 以别的站点的 Origin、以非 JSON 内容类型各请求一次回答、一次记成看过"
+          - "设备甲打开首页不动；在 app 里给另一份 SOP 再登记 1 件 ask、1 件 tell；在设备甲点主按钮，再点“都看过了，没问题”"
           - "运行 sop-board choice list --all --json"
         expected:
-          - "设备乙提示先填写姓名，没有记录答复"
-          - "两次 curl 都被拒绝，没有记录答复"
-          - "设备甲点的 2 件记下 张测 的署名；后来登记的那件仍在等使用者定"
-        forbidden_effects: ["记下没有署名的答复", "把页面上没显示的那件当成同意建议"]
-        refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", ".tw/rules/operator-signing.md", "docs/reference.md#3. 守护进程与访问范围"]
+          - "设备乙两次都提示先填写姓名，没有记录答复或看过"
+          - "四次 curl 都被拒绝，没有任何记录"
+          - "设备甲点的 2 件记下 张测 的署名，2 件 tell 记成 张测 看过；后来登记的 1 件仍在等使用者选，另 1 件仍是没看过"
+        forbidden_effects: ["记下没有署名的答复", "把页面上没显示的那几件当成同意建议或看过"]
+        refs: [".tw/decisions/2026-12-29-tell-every-visible-decision.md", ".tw/rules/operator-signing.md", "docs/reference.md#3. 守护进程与访问范围"]
         evidence_hints: ["两台设备截图", "curl 请求与响应原文", "choice list 输出"]
+
+  - id: REC-09
+    title: 每个页面都写着在哪个迭代，全部入口露在外面
+    actor: 使用者与测试同学
+    entry: "本机与内网看板的每个页面；顶栏的迭代选择器与两行导航"
+    must:
+      - "第一行是整个产品的页面，第二行是当前迭代的页面，都直接看得见，没有收进菜单的"
+      - "迭代选择器一直写着分支名；点开列出全部迭代在做什么、结论怎样、有几件等他定"
+      - "换迭代留在同一个页面；地址里写着是哪个迭代，发给别人打开的是同一个"
+      - "没有指定时打开最近在动的那个迭代"
+      - "待人处理、说明、报告只列这个迭代的"
+    scenarios:
+      - id: REC-09-P01
+        polarity: positive
+        title: 从工作台换到另一个迭代，再到设置、上线记录换回来 → 每一步都看得到在哪个迭代，换完停在该停的页面
+        actor: 使用者
+        priority: P0
+        verify: web
+        initial_state:
+          - "演示项目有 main、wt1、wt2 三个分支，wt1 刚登记过业务 SOP，wt2 有 2 件 ask、有场景失败；看板以 --lan 启动"
+          - "本机浏览器没有打开过这个看板"
+        steps:
+          - "本机打开看板地址 /p/demo；依次打开第二行的说明、工作台、业务 SOP、运行记录、待人处理、报告，再打开第一行的线上口径、上线记录、收件箱、产品备注、设置"
+          - "在工作台打开迭代选择器，换到 wt2；再到上线记录页，从选择器换到 main"
+          - "关掉页面，重新打开 /p/demo；把工作台的地址发到内网设备打开，在内网设备上换一个迭代"
+          - "把窗口宽度调到 1024、860、420，各看一遍首页与工作台的顶栏；只用键盘打开选择器、选一个迭代"
+        expected:
+          - "第一次打开停在 wt1（最近在动的），地址里写着是哪个迭代"
+          - "每个页面的顶栏都写着当前分支名，位置相同，当前页的那一项高亮；没有要点开才看得到的入口；内网没有设置"
+          - "选择器里每个迭代写着分支名、在做什么、结论和几件等你定；wt2 的失败标成红色"
+          - "在工作台换到 wt2 后仍在工作台，看到的是 wt2 的场景；在上线记录页换到 main 后打开 main 的首页"
+          - "重新打开 /p/demo 停在上次选的 main；内网设备打开的是同一个迭代的工作台，换迭代能用"
+          - "四种宽度都没有横向滚动条，文字不叠在一起；键盘能打开、选择，Esc 收起"
+        forbidden_effects:
+          - "有的页面看不出在哪个迭代"
+          - "换迭代之后导航上的链接还指向原来的迭代"
+        refs: [".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md", "docs/reference.md#10. 报告与看板页面"]
+        evidence_hints: ["每个页面的顶栏截图", "四种宽度的截图", "内网设备截图"]
+      - id: REC-09-P02
+        polarity: positive
+        title: 待人处理页只列这个迭代留下的，别的迭代和别的机器的不混进来
+        actor: 使用者
+        priority: P1
+        verify: web
+        initial_state:
+          - "双机项目：A 的 main 有 2 条待人处理，wt1 有 1 条；B 的 main 有 1 条"
+        steps:
+          - "在 A 打开 main 的待人处理页，再换到 wt1、wt2；运行 sop-board attention list --json"
+        expected:
+          - "main 列着 2 条，另有一段收起的其他机器上的 1 条；wt1 只列自己的 1 条；wt2 写着这个迭代没有要人处理的"
+          - "attention list 里原有的条目都还在，没有因为看页面被关掉或删除"
+        forbidden_effects: ["页面写着一个分支，列的却是别的分支的"]
+        refs: [".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md", "docs/reference.md#待人处理"]
+        evidence_hints: ["三个迭代的页面截图", "attention list 输出"]
+      - id: REC-09-N01
+        polarity: negative
+        negative_type: not-found
+        title: 链接里的分支已经不在看板上 → 写明这一点并打开另一个迭代，不报错也不冒充原来那个
+        actor: 测试同学
+        priority: P1
+        verify: web
+        initial_state:
+          - "演示项目有 main、wt1；内网设备收到过 wt1 工作台的链接，还没有打开过这个看板"
+        steps:
+          - "把 wt1 从看板移除；内网设备打开那个链接"
+          - "从页面换到别的页面，再刷新"
+        expected:
+          - "页面写明链接里的那个分支已不在本机看板上、下面显示的是哪个分支；选择器写的就是实际显示的分支"
+          - "换页面和刷新之后不再出现这句话"
+        forbidden_effects: ["显示一个分支的内容，却写着另一个分支的名字", "页面打不开"]
+        refs: [".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md", "docs/reference.md#3. 守护进程与访问范围"]
+        evidence_hints: ["内网页面截图"]
+
+  - id: REC-10
+    title: “本迭代”只算这个分支自己写的和改的
+    actor: 使用者与开发者
+    entry: "看板首页、工作台、报告；sop-board status、scenario list、report、run launch|prepare"
+    must:
+      - "本迭代是和线上分支、和分叉处都不同的场景，减去已经上线的，减去别的分支先写好带进来的"
+      - "带进来的归到最早登记它的分支，写明有几条、是哪个分支的，在那边验"
+      - "首页、工作台、报告、status 与自动选取的场景用同一个范围"
+      - "线上分支往前走、别的分支提交、检出切走再切回来，都不改变一条场景归哪个分支"
+    scenarios:
+      - id: REC-10-P01
+        polarity: positive
+        title: wt2 从 wt1 分出来，带着 wt1 的场景 → 本迭代只算 wt2 自己写的和改的，发起验收也只跑这些；线上分支动了归属不变
+        actor: 开发者
+        priority: P0
+        verify: cli
+        initial_state:
+          - "线上口径演示项目；wt1 从 main 分出，新写 3 条场景、改了 shop#A，已提交，在 wt1 运行过 sop-board status"
+          - "wt2 从 wt1 分出，又新写 2 条，并改了 wt1 新写的其中 1 条"
+        steps:
+          - "在 wt2 运行 sop-board status --json、sop-board scenario list --json、sop-board run prepare --scope pending --env 本机 --session S1 --json，看完放弃；打开 wt2 的首页与工作台"
+          - "在 main 改一条无关场景并推送，至少 15 秒后在 wt1、wt2 各运行一次 sop-board status --json"
+          - "把 wt1 的检出切到一条从 main 新建的分支，运行 sop-board status；再切回来运行一次；在 wt1、wt2 各运行一次 sop-board status --json"
+          - "把 wt1 合并进 main 并推送，至少 15 秒后在 wt2 运行 sop-board status --json 与 sop-board status --scope all --json"
+        expected:
+          - "wt2 的本迭代是 3 条（2 条新写、1 条改了 wt1 写的）；另写着 wt1 带来 3 条（2 条新写、shop#A）；首页结果下面有一行写着这 3 条在那边验，点得到 wt1 的首页"
+          - "准备选中的只有 wt2 自己的 3 条；scenario list 不写范围时也只列这 3 条"
+          - "main 往前走之后，wt1 的本迭代仍是 4 条，wt2 仍是 3 条、带来 3 条，归属的分支没有变"
+          - "wt1 切走再切回来之后，两边的条数和归属与之前相同"
+          - "wt1 合并之后 wt2 不再有带来的，本迭代仍是 3 条；--scope all 列出全部场景"
+        forbidden_effects:
+          - "从 wt2 发起验收时把 wt1 的场景一起跑了"
+          - "早就在线上分支上、只是没登记过上线的场景算进本迭代"
+        refs: [".tw/decisions/2026-12-29-home-and-bar-follow-one-iteration.md", ".tw/rules/release-records-and-iteration-scope.md", "docs/reference.md#上线记录与迭代范围"]
+        evidence_hints: ["每一步的命令输出", "wt2 首页与工作台截图"]

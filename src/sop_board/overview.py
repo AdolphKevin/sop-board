@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import re
 
-from . import checkouts, choices, ledger, review, scenarios, sop_rules, status
+from . import checkouts, choices, inflight, ledger, review, scenarios, sop_rules, status
 from .errors import APIError
 from .store import dumps
 
@@ -55,7 +55,7 @@ def personal(db, store, checkout, items):
 
 
 def doubts(db, product):
-    return [dict(row) for row in db.execute('SELECT id,title,raised_by FROM doubts WHERE product=? '
+    return [dict(row) for row in db.execute('SELECT id,rule,title,raised_by FROM doubts WHERE product=? '
                                            'AND decided_at IS NULL AND closed_at IS NULL ORDER BY id', (product,))]
 
 
@@ -73,21 +73,44 @@ def conclusion(counts, running):
     return 'pass', '都通过了'
 
 
-def results(board, scenes, actions, running):
+def notice(found):
+    """场景文件读不出来时要说的一句和去对话里说的话；都读得出来时为 None。"""
+    invalid = scenarios.invalid_files(found)
+    if not invalid:
+        return None
+    issue = review.file_notice(invalid)
+    return dict(text=f"{issue['amount'][0]} 个{issue['title']}读不出来", say=issue['say'])
+
+
+def running(context):
+    with context.store.local() as local:
+        return local.execute("SELECT 1 FROM launches WHERE checkout=? AND kind='run' AND status='running' "
+                             "UNION ALL SELECT 1 FROM local_work WHERE checkout=? AND kind='run' AND status='prepared'",
+                             (context.checkout.id, context.checkout.id)).fetchone()
+
+
+def results(board, scenes, actions, running, *, compared=False, inherited=()):
     counts = board['counts']
     total = sum(counts[k] for k in LABELS)
     parts = [f'{counts[k]} 条{label}' for k, label in LABELS.items() if counts[k]]
     aside = '，'.join(f"{counts['disposed'][k]} 条{label}" for k, label in [('human', '由人验收'), ('shelved', '先不验')]
                      if counts['disposed'][k])
+    if counts['shipped']:
+        aside = '，'.join(filter(None, (aside, f"{counts['shipped']} 条上线遗留")))
     if total:
         state, headline = conclusion(counts, running)
+        untouched = not running and counts['not-run'] + counts['draft'] == total
+        if untouched:
+            headline = f'{total} 条都还没验'
         detail = (f'共 {total} 条' if len(parts) == 1 else f'{total} 条：' + '，'.join(parts)) + (aside and '，另有 ' + aside)
+        if untouched and len(parts) == 1:
+            detail = '另有 ' + aside if aside else ''
     else:
-        state, headline, detail = 'pending', '没有要 AI 验的' if aside else '还没有场景', aside
+        state, headline, detail = 'pending', '没有要 AI 验的' if aside else ('和线上分支比，没有新写或改过的场景' if compared else '还没有场景'), aside
     failures, groups = [], defaultdict(list)
     reasons = {key: action['title'] for action in actions for key in action['scenarios']}
     for key, info in board['items'].items():
-        if info['disposition'] or info['state'] not in ('fail', 'blocked'):
+        if info['disposition'] or info['leftover'] or info['state'] not in ('fail', 'blocked'):
             continue
         scene = scenes[key]
         row = board['book'].select((key, scene['fingerprint']))[0]
@@ -96,7 +119,7 @@ def results(board, scenes, actions, running):
             failures.append(line)
         else:
             groups[reasons.get(key) or CAUSES.get(row['cause'], '其他原因')].append(line)
-    return dict(state=state, headline=headline, detail=detail, counts=counts, total=total, failures=failures,
+    return dict(inherited=inherited, state=state, headline=headline, detail=detail, counts=counts, total=total, failures=failures,
                 blocked=[dict(reason=reason, count=len(rows), scenes=rows) for reason, rows in groups.items()])
 
 
@@ -111,69 +134,75 @@ def name_of(view, scenes, items):
     return '、'.join(names) + (f'等 {len(counts)} 份' if len(counts) > 2 else '')
 
 
-def section(context, view, db):
+def section(context, view, db, pending, registrations, *, navigation):
     viewer = status.viewer(context)
     checkout = context.checkout
-    view.load(db)
+    view.check, _ = review.assess(db, viewer.product, view.scenes, view.rules, view.base, view.known)
     book = status.Book(db, viewer)
+    registered, others = inflight.partition(registrations, viewer)
+    mine = inflight.current(view.rules, view.scenes, view.base, viewer.branch) if view.base else (
+        registered if context.project.online_branch and context.project.online_branch != viewer.branch else {})
+    spread = status.iteration(context, book, view.scenes, view.base, mine, registered, inflight.live(others, view.base))
     scenes = status.narrow(book, view.scenes, status.scope_of(book, 'current'))
-    from . import source_review
     data = decisions(db, viewer.product, viewer.branch, view.rules, view.base, view.texts)
-    data['check'], _ = source_review.plan(view, db)
-    data['say'] = choices.say(data['waiting'], data['check'])
+    if not navigation:
+        from . import source_review
+        data['check'], _ = source_review.plan(view, db)
+        data['say'] = choices.say(data['waiting'], data['check'])
     board = status.board(book, scenes)
     actions = personal(db, context.store, checkout.name, board['items'])
     items = data['waiting'] + data['unseen'] + data['seen'] + data['answered']
-    invalid = scenarios.invalid_files(view.found)
-    if not scenes and not items and not actions and not invalid and data['check']['state'] == 'none':
-        return
-    with context.store.local() as local:
-        running = local.execute("SELECT 1 FROM launches WHERE checkout=? AND kind='run' AND status='running' "
-                                "UNION ALL SELECT 1 FROM local_work WHERE checkout=? AND kind='run' AND status='prepared'",
-                                (checkout.id, checkout.id)).fetchone()
-    groups = view.groups()
-    ready = any(review.next_action(view, sop, groups[sop])['status'] == 'ready' for sop in view.guides)
-    notice = None
-    if invalid:
-        issue = review.file_notice(invalid)
-        notice = dict(text=f"{issue['amount'][0]} 个{issue['title']}读不出来", say=issue['say'])
-    result = results(board, scenes, actions, running)
-    if result['state'] == 'pass' and data['unseen']:
-        result['headline'] += f"，还有 {len(data['unseen'])} 件你没看过"
+    data['doubts'] = [d for d in pending if ('rule', d['rule']) in mine]
+    result = results(board, scenes, actions, running(context), inherited=spread['inherited'],
+                     compared=bool(view.base and view.base['branch'] != viewer.branch))
     return dict(checkout=checkout.name, branch=status.branch_label(viewer.branch), name=name_of(view, scenes, items),
-                actions=actions, notice=notice, guides=ready, result=result, **data)
+                actions=actions, notice=notice(view.found), result=result, **data)
 
 
 def unreadable(context):
     return dict(checkout=context.checkout.name, branch=status.branch_label(checkouts.branch_of(context.project, context.checkout)),
                 name='', notice=dict(text='场景目录读不出来', say='检查场景目录'), actions=[], waiting=[], unseen=[], seen=[], answered=[],
                 check=dict(state='none', text='场景目录读不出来。', launch=None),
-                behind=0, result=None, guides=False, say='')
+                behind=0, result=None, choices=dict(to_fix=[]), doubts=[], say='')
 
 
-def home(contexts):
-    project, store = contexts[0].project, contexts[0].store
-    views, sections = [], []
-    for context in contexts:
-        if context.checkout.scenarios_dir(project, readable=True) is None:
-            continue
-        try:
-            view = review.Review(context)
-            # 场景已经有了新结论、或内容改过的卡住项先关掉，免得还请人去做。
-            ledger.close_moot_holds(store, context.checkout.name, None if scenarios.invalid_files(view.found) else view.scenes)
-        except (OSError, APIError, ValueError):
-            view = None
-        views.append((context, view))
-    with store.records() as db:
-        open_doubts = doubts(db, store.product)
-        for context, view in views:
-            item = section(context, view, db) if view else unreadable(context)
-            if item:
-                sections.append(item)
-    count = len(open_doubts) + sum(len(s['waiting']) + len(s['actions']) for s in sections)
-    data = dict(ok=True, configured=project.configured, count=count, doubts=open_doubts,
-                sections=sorted(sections, key=lambda s: bool(s['notice'])))
+def product_data(db, product):
+    return doubts(db, product), inflight.load(db, product)
+
+
+def snapshot(context, shared=None):
+    try:
+        view = review.Review(context) if context.checkout.scenarios_dir(context.project, readable=True) else None
+    except (OSError, APIError, ValueError):
+        view = None
+    if view:
+        ledger.close_moot_holds(context.store, context.checkout.name, None if scenarios.invalid_files(view.found) else view.scenes)
+        with context.store.records() as db:
+            data = section(context, view, db, *(shared or product_data(db, context.store.product)), navigation=shared is not None)
+    else:
+        data = unreadable(context)
+    count = sum(len(data[key]) for key in ('waiting', 'actions', 'doubts'))
+    data.update(ok=True, configured=context.project.configured, count=count)
+    return data
+
+
+def home(context):
+    data = snapshot(context)
     return dict(data, revision=sop_rules.digest(dumps(data)))
+
+
+def iterations(contexts):
+    with contexts[0].store.records() as db:
+        shared = product_data(db, contexts[0].store.product)
+    items = []
+    for context in contexts:
+        data = snapshot(context, shared)
+        warning = data['notice']
+        items.append(dict(checkout=data['checkout'], branch=data['branch'], name=data['name'],
+                          state='warn' if warning else data['result']['state'],
+                          headline=warning['text'] if warning else data['result']['headline'],
+                          waiting=data['count'], unseen=len(data['unseen'])))
+    return dict(ok=True, doubts=len(shared[0]), items=items)
 
 
 def leading(items, limit=5):
@@ -191,33 +220,30 @@ def lists_unseen(section, release):
     return release or section['result'] and section['result']['state'] == 'pass'
 
 
-def render(data, release=False):
+def render(s, release=False):
     """会话原样放进答复的汇总，Markdown。"""
     parts = ['**要你定的**']
-    if not data['count']:
+    if not s['count']:
         parts.append('现在没有要你定的。')
-    parts.extend(s['say'] for s in data['sections'] if s['say'])
+    parts.append(s['say'])
     lines = [f"- 要你动手：{a['text']}" + (f" 做好后说一声，我接着验 {len(a['scenarios'])} 条。" if a['scenarios'] else ' 做好后说一声。')
-             for s in data['sections'] for a in s['actions']]
-    lines.extend(f"- {d['title']}（{d['raised_by']} 提出的口径存疑）" for d in data['doubts'])
+             for a in s['actions']]
+    lines.extend(f"- {d['title']}（{d['raised_by']} 提出的口径存疑）" for d in s['doubts'])
     parts.append('\n'.join(lines))
-    for s in data['sections']:
-        if items := s['unseen']:
-            if lists_unseen(s, release):
-                parts.append(choices.say(items, s['check'], release=True))
-            else:
-                parts.append(f'我替你定了 {len(items)} 件，你还没看过，看板首页列着。')
-        if s['behind']:
-            parts.append(f"你定的 {s['behind']} 件我还没照着做。")
+    if items := s['unseen']:
+        parts.append(choices.say(items, s['check'], release=True) if lists_unseen(s, release)
+                     else f'我替你定了 {len(items)} 件，你还没看过，看板首页列着。')
+    if s['behind']:
+        parts.append(f"你定的 {s['behind']} 件我还没照着做。")
     parts.append('**结果**')
     lines = []
-    for s in data['sections']:
-        label = f"{s['name']}（{s['branch']}）" if s['name'] else s['branch']
-        if s['notice']:
-            lines.append(f"- {label}：{s['notice']['text']}。")
-        if (r := s['result']) and (not s['notice'] or r['total']):
-            lines.append(f"- {label}：{r['headline']}" + (f"（{r['detail']}）" if r['detail'] else ''))
-            lines.extend('  ' + line for line in shown(r['failures'], lambda i: f"- {i['title']}：{i['finding']}"))
-            lines.extend(f"  - {g['reason']}：{g['count']} 条没验成" for g in r['blocked'])
-    parts.append('\n'.join(lines) or '还没有场景。')
+    label = f"{s['name']}（{s['branch']}）" if s['name'] else s['branch']
+    if s['notice']:
+        lines.append(f"- {label}：{s['notice']['text']}。")
+    if (r := s['result']) and (not s['notice'] or r['total']):
+        lines.append(f"- {label}：{r['headline']}" + (f"（{r['detail']}）" if r['detail'] else ''))
+        lines.extend(f"- 另有 {i['count']} 条是 {i['branch']} 带来的，在那边验" for i in r['inherited'])
+        lines.extend('  ' + line for line in shown(r['failures'], lambda i: f"- {i['title']}：{i['finding']}"))
+        lines.extend(f"  - {g['reason']}：{g['count']} 条没验成" for g in r['blocked'])
+    parts.append('\n'.join(lines))
     return '\n\n'.join(part for part in parts if part)

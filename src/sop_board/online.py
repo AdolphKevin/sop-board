@@ -35,6 +35,7 @@ CHANGES = {'added': '新增', 'meaning': '口径变更', 'wording': '只改了�
 SEPARATORS = re.compile(r'[\s,，、;；。.!！?？:：()（）\[\]「」《》"“”\'‘’]+')
 _lock = threading.Lock()
 _snapshots = {}          # (仓库, 场景目录, 提交) → Snapshot；一个进程里同一个提交只解析一次
+_sandbox_failures = {}   # 仅本次进程可见，强制刷新后的再次读取也能说明失败原因。
 _fetching = {}           # fetch 记录的位置 → 正在进行的那次 fetch 结束时置位的事件
 
 
@@ -91,8 +92,16 @@ def pull(repo, branch, path, *, force=False):
 
     fetch 期间不占着锁：别的请求照常读上一次取到的内容。要求立刻重新读取的、以及还从没取到过的，等正在进行的那次 fetch 结束。"""
     key = str(path)
-    with _lock:
+    sandbox = os.getenv('CODEX_SANDBOX')
+    failure_key = key, str(repo), branch
+
+    def latest():
         stamp = read_stamp(path, repo, branch)
+        failed = _sandbox_failures.get(failure_key) if sandbox else None
+        return failed if failed and failed['tried'] > stamp.get('tried', 0) else stamp
+
+    with _lock:
+        stamp = latest()
         running = _fetching.get(key)
         if running is None:
             if time.time() - stamp.get('tried', 0) < (FORCED_INTERVAL if force else FETCH_INTERVAL):
@@ -101,7 +110,7 @@ def pull(repo, branch, path, *, force=False):
     if running is not None:
         if force or not stamp.get('at'):
             running.wait(FETCH_TIMEOUT + 5)
-            return read_stamp(path, repo, branch)
+            return latest()
         return stamp
 
     def keep(value):
@@ -115,8 +124,13 @@ def pull(repo, branch, path, *, force=False):
         return value
     try:
         # 先记下这次尝试的时刻：同时运行的别的命令（各是一个进程）看到后不再重复 fetch。
-        keep(dict(tried=time.time(), error=stamp.get('error'), at=stamp.get('at')))
+        if not sandbox:
+            keep(dict(tried=time.time(), error=stamp.get('error'), at=stamp.get('at')))
         error = fetch(repo, branch)
+        if sandbox and error:
+            failed = dict(stamp, tried=time.time(), error=error)
+            _sandbox_failures[failure_key] = failed
+            return failed
         return keep(dict(tried=time.time(), error=error,
                          at=stamp.get('at') if error else datetime.now(timezone.utc).isoformat()))
     finally:
@@ -306,11 +320,11 @@ def baseline(project, root, *, scenes_only=False):
     （merge-base）的内容索引，用来分清“这个分支改了”与“这个分支只是还没合入线上分支后来的改动”，求不出时为 None。
     没有声明线上分支或读不到时底为 None，说明写是哪一种；读不到的原因另给，只在本机显示（git 的报错里可能有远端地址）。"""
     if not project.scenario_repo or not project.online_branch:
-        return None, '还没有声明线上分支，看板不登记各分支进行中的改动：在本机看板“设置 → 线上分支”填写', None
+        return None, '还没有声明线上分支，分不清哪些规则和场景是这个分支改的：在本机看板“设置 → 线上分支”填写', None
     try:
         repo, directory, commit, _ = tip(project)
     except APIError as error:
-        return None, '读不到线上分支，各分支进行中的改动保持上一次登记的样子', '；'.join(item['problem'] for item in error.problems)
+        return None, '读不到线上分支，各分支改了什么按上一次读到的算', '；'.join(item['problem'] for item in error.problems)
     try:
         found = index_of(project, repo, directory, commit, scenes_only=scenes_only)
     except (subprocess.CalledProcessError, OSError) as error:

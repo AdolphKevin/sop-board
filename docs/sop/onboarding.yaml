@@ -210,7 +210,7 @@ sops:
           - "演示项目 demo 只声明了环境“本机”（adapter 为 env.py，基础端口 28080），本机环境没有运行，main 没有 prepared 的运行"
           - "测试环境已在 28480 端口运行，记录它的进程号；记录看板进程号与 config.yaml 的内容"
         steps:
-          - "本机浏览器打开看板，从“查细节”进“设置”，打开“验收环境”查看“本机”"
+          - "本机浏览器打开看板，从顶栏进“设置”，打开“验收环境”查看“本机”"
           - "新增环境：名称 test，说明“演示测试环境，测试者在终端启动”，api 与 web 的入口地址都填 http://127.0.0.1:28480；保存"
           - "查看 config.yaml 与 config.yaml.prev；运行 sop-board status --json，刷新工作台"
           - "运行 sop-board run prepare --scope shop#A --env test --session S1 --json，查看运行材料中的入口地址与入口探测结果；运行 sop-board env status --json；运行 run abandon"
@@ -242,14 +242,14 @@ sops:
           - "双机项目的机器 A：已在设置页保存共享库密码 PW；看板启动时 DEMO_MERCHANT_PASSWORD 设为测试者随机生成的取值 V1"
           - "记录 config.yaml 的 sha256"
         steps:
-          - "内网设备打开 A 的看板查看“查细节”，再直接访问 /p/demo/settings"
+          - "内网设备打开 A 的看板查看顶栏，再直接访问 /p/demo/settings"
           - "从内网地址对 /api/settings 发 GET，并对保存环境的接口发内容合格的 JSON POST"
           - "从本机回环地址发同样的 POST，带上别的站点的 Origin 头；再发一次内容类型为 text/plain 的 POST"
           - "本机打开设置页，查看“共享记录库”与“测试账号”里的凭据变量清单"
           - "在这些地方查找 PW 与 V1：本机设置页源码、本机 /api/settings 响应、sop-board status --json 与 sop-board check --json 的输出、serve 的启动输出、内网工作台页面与 /api/board 响应"
           - "计算 config.yaml 的 sha256"
         expected:
-          - "内网“查细节”里没有“设置”；内网访问设置页与两个接口都返回 403 local-only，响应里没有配置内容"
+          - "内网顶栏里没有“设置”；内网访问设置页与两个接口都返回 403 local-only，响应里没有配置内容"
           - "带别的站点 Origin 的本机 POST 返回 403 cross-origin；text/plain 的 POST 被拒绝"
           - "本机设置页的“共享记录库”只显示密码已保存；凭据变量清单列出 DEMO_MERCHANT_PASSWORD 等名称及“已设置”，不显示取值"
           - "上面列出的页面、接口响应与命令输出里都找不到 PW 与 V1"

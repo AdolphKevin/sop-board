@@ -76,7 +76,7 @@ class Gate:
             return {r['id']: r['name'] for r in db.execute('SELECT id, name FROM checkouts')}
 
     def snapshot(self):
-        """看板概况页：本机环境当前由哪个分支上的哪些运行与身份在用、谁在等（选了别的环境的运行不占用本机环境，不列在这里）。
+        """给工作台“验收环境和统计”：本机环境当前由哪个分支上的哪些运行与身份在用、谁在等（选了别的环境的运行不占用本机环境，不列在这里）。
         页面只写分支名，不写检出。"""
         from .checkouts import branch_of
         from .status import branch_label

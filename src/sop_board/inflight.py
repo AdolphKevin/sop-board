@@ -4,6 +4,7 @@
   与线上不同、并且是这个分支自己改出来的才算进行中的改动：内容与分叉处（merge-base）相同的，只是还没合入线上分支后来的改动，不算。
   没有声明线上分支时没有可比的内容，不登记。
 - 登记随检出的内容同步（sync，由 cli.scene_board 调用）：没提交的改动也算；内容与线上相同（合并进线上分支）之后，登记随之消失。
+- 每一版内容第一次登记时在哪个分支上另记在 inflight_origins，不随登记消失：本迭代据此分清场景是谁先写出来的（status.iteration）。
 - 别处：别的机器，或本机别的检出。内容与本检出相同的不算别处在改（同一个分支在两处检出）。
 - 规则编号是口径的锚点：别处改了规则、本检出在这条规则下新增或改过场景（或反过来），也算相交。
 删掉的规则与场景不登记：从检出的内容分不出“这边删了”与“这边还没合入别人的新增”，合并分支时由 conflicts 按三版列出。
@@ -41,12 +42,17 @@ def current(rules, scenes, base, branch):
     return items
 
 
-def load(db, viewer):
-    """业务记录库里登记的改动（不带内容，内容按需另取）：(本检出的 {(kind, target): row}, 别处的 [row])。"""
+def load(db, product):
+    """按产品一次读出所有登记，不带正文；origin 是先写出这一版的分支。多个检出共用这批记录。"""
+    rows = db.all('SELECT i.machine, i.checkout, i.kind, i.target, i.branch, i.digest, i.base, i.title, i.refs, i.file, i."by", i.at, o.branch AS origin '
+                  'FROM inflight i LEFT JOIN inflight_origins o ON o.product=i.product AND o.kind=i.kind AND o.target=i.target AND o.digest=i.digest '
+                  'WHERE i.product=?', (product,))
+    return [dict(row, refs=loads(row['refs'], [])) for row in rows]
+
+
+def partition(rows, viewer):
     own, others = {}, []
-    for row in db.all('SELECT machine, checkout, kind, target, branch, digest, base, title, refs, file, "by", at FROM inflight WHERE product=?',
-                      (viewer.product,)):
-        item = dict(row, refs=loads(row['refs'], []))
+    for item in rows:
         if (item['machine'], item['checkout']) == (viewer.machine, viewer.checkout):
             own[(item['kind'], item['target'])] = item
         else:
@@ -65,11 +71,13 @@ def live(others, base):
                                   else online['rules'].get(row['target'], {}).get('digest'))]
 
 
+def unchanged(old, item, branch):
+    return old and old['branch'] == branch and all(old[k] == item[k] for k in ('digest', 'file', 'base', 'title', 'refs'))
+
+
 def stale(mine, registered, branch):
-    """本检出的改动与登记的不一致（内容、位置、分支或线上那一版变了）。"""
-    return set(mine) != set(registered) or any(
-        (registered[key]['digest'], registered[key]['file'], registered[key]['branch'], registered[key]['base'])
-        != (item['digest'], item['file'], branch, item['base']) for key, item in mine.items())
+    """本检出的改动与登记的内容、位置、分支或比较基准不一致。"""
+    return set(mine) != set(registered) or any(not unchanged(registered[key], item, branch) for key, item in mine.items())
 
 
 def sync(store, viewer, mine, registered, *, by):
@@ -81,14 +89,18 @@ def sync(store, viewer, mine, registered, *, by):
                        (viewer.product, viewer.machine, viewer.checkout, kind, target))
         for key, item in mine.items():
             old = registered.get(key)
-            if old and (old['digest'], old['file'], old['branch'], old['base']) == (item['digest'], item['file'], viewer.branch, item['base']):
+            if unchanged(old, item, viewer.branch):
                 continue
             db.execute('INSERT INTO inflight(product, machine, checkout, kind, target, branch, digest, base, title, content, refs, file, "by", at) '
                        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(product, machine, checkout, kind, target) DO UPDATE SET '
                        'branch=excluded.branch, digest=excluded.digest, base=excluded.base, title=excluded.title, content=excluded.content, '
-                       'refs=excluded.refs, file=excluded.file, "by"=excluded."by", at=excluded.at',
+                       'refs=excluded.refs, file=excluded.file, "by"=CASE WHEN inflight.digest=excluded.digest THEN inflight."by" ELSE excluded."by" END, '
+                       'at=CASE WHEN inflight.digest=excluded.digest THEN inflight.at ELSE excluded.at END',
                        (viewer.product, viewer.machine, viewer.checkout, item['kind'], item['target'], viewer.branch, item['digest'],
                         item['base'], item['title'], item['content'], dumps(item['refs']), item['file'], by, at))
+            if viewer.branch:
+                db.execute('INSERT INTO inflight_origins(product, kind, target, digest, branch, at) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING',
+                           (viewer.product, item['kind'], item['target'], item['digest'], viewer.branch, at))
 
 
 def forget(db, product, machine, checkout):

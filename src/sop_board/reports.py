@@ -37,7 +37,7 @@ def _undecided(counts):
 def release_lines(derived):
     """报告开头的范围与上线记录：有上线记录时写范围、最近一次上线与本迭代、已上线各多少条。"""
     if not derived['releases']:
-        return []
+        return [f"- 范围：{derived['scope']['label']}"]
     latest, spread = derived['releases'][0], derived['iteration']
     return [f"- 范围：{derived['scope']['label']}",
             f"- 上线记录 {len(derived['releases'])} 次，最近一次 #{latest['id']} {_cell(latest['name'])}（{_when(latest['at'])}"
@@ -70,8 +70,8 @@ def left_behind_section(context, derived, file):
     lines = [f"## 上线遗留（{len(rows)}）：上线 #{release['id']} {_cell(release['name'])}", '',
              f"上线记录里的快照：{_when(release['at'])} 由 {release['by']} 登记，分支 {status.branch_label(release['branch'])}"
              + ('，人工整体验收' if release['human_accepted'] else '') + '。下面是那次上线时没有通过的场景与当时的状态，'
-             '之后的结果与改动不改这一节；现在的状态在工作台看，补验用 `sop-board run prepare --scope shipped`。'
-             + ('更早的上线见上线记录页或 `sop-board release show <编号>`。' if len(derived['releases']) > 1 else ''), '']
+             '之后的结果与改动不改这一节。现在的状态在工作台看。'
+             + ('更早的上线见上线记录页。' if len(derived['releases']) > 1 else ''), '']
     if not rows:
         return lines + ['- 无', '']
     for state in status.ORDER:
@@ -90,7 +90,7 @@ def left_behind_section(context, derived, file):
 def collect(context, *, file=None, active=None, scope=None):
     """报告范围内的场景与推导结果。"""
     from .cli import scene_board
-    found, derived = scene_board(context, active, scope)
+    found, derived = scene_board(context, active, scope or 'current')
     if file is not None and file not in found['files']:
         raise ValueError(f'场景文件不存在：{file}')
     scenes = {k: v for k, v in found['scenarios'].items() if file is None or v['file'] == file}
@@ -150,7 +150,7 @@ def render(context, scenes, derived, *, file=None, local=True):
               if derived['filters'] else '- 筛选：无'),
              *release_lines(derived),
              '- 状态取场景当前内容上最新的结论（Agent 的通过与失败、人工复测），不分分支与环境；受阻与跳过只取这台机器这个分支上的。',
-             '- 证据在工作台各场景的详情里查看' + ('；`sop-board report --zip` 另导出结论所引证据的原文与清单。' if local else '。'), '']
+             '- 证据在工作台各场景的详情里查看' + ('，也可以单独导出证据原文与清单。' if local else '。'), '']
     counts = derived['counts']
     lines += ['## 概况', '', '| 状态 | 场景数 |', '| --- | --- |']
     lines += [f"| {status.LABELS[state]} | {counts[state]} |" for state in status.ORDER if counts.get(state)]

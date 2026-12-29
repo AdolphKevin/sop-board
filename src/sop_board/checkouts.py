@@ -44,6 +44,11 @@ class Checkout:
         return result
 
 
+def home_path(project, name):
+    from urllib.parse import quote, urlencode
+    return '/p/' + quote(project.name) + '?' + urlencode(dict(checkout=name))
+
+
 def branch_of(project, checkout):
     """检出的分支：场景文件所在仓库的当前分支（结论按它归属）；不在任何分支上（游离 HEAD）时为 None。"""
     if not project.scenario_repo or project.scenario_repo not in checkout.paths:
@@ -58,6 +63,16 @@ def from_row(row):
 
 def active(db):
     return [from_row(row) for row in db.execute('SELECT * FROM checkouts WHERE removed_at IS NULL ORDER BY slot')]
+
+
+def recent(store, project):
+    with store.local_tx() as db:
+        ensure_main(db, project)
+        checkouts = active(db)
+        activity = {r['checkout']: r['at'] for r in db.execute(
+            'SELECT checkout, MAX(at) AS at FROM (SELECT checkout,created_at AS at FROM local_work '
+            'UNION ALL SELECT checkout,started_at FROM launches) GROUP BY checkout')}
+    return sorted(checkouts, key=lambda c: activity.get(c.id, ''), reverse=True)
 
 
 def find_by_name(db, name):

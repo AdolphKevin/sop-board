@@ -1,9 +1,7 @@
 // Flow Board 页面脚本。
 // - 顶栏署名：姓名在页面上填一次，存 localStorage，所有页面与场景共用，使用者主动修改才变。
-// - 分支：选中的分支写在地址的 checkout 里，通往本项目其他页面的链接都带上它；上次选的分支按项目记在 localStorage，
-//   打开没写分支的地址时用它。
 // - 工作台：左栏 文件→节点→场景 树（展开状态按项目记在 localStorage；点击场景只切换右栏，不重建树、不动滚动位置），
-//   场景只认编号：地址里的 # 后面是场景编号。有上线记录时左栏顶部出现“本迭代 / 全部”两段切换（缺省本迭代；从上线记录进入某次上线时多出“上线 #N ×”），选择放在地址的 scope 里；
+//   场景只认编号：地址里的 # 后面是场景编号。两个范围条数不同时左栏顶部出现“本迭代 / 全部”两段切换（缺省本迭代；从上线记录进入某次上线时多出“上线 #N ×”），选择放在地址的 scope 里；
 //   上线遗留（已上线、现在不是通过、上线之后没有新结果）单列为“已上线”，不计入各状态。
 //   右栏单栏，从上到下：标题与徽标、状态与原因、四要素、最新结果与证据、复测（通过 / 不通过 / 阻塞 / 需求变更，
 //   缺陷链接与姓名都可不填）、本机按钮、历史。
@@ -17,7 +15,6 @@
 (() => {
   const config = JSON.parse(document.getElementById('board-config').textContent);
   const NAME_KEY = 'sop-board-name';
-  const CHECKOUT_KEY = `sop-board-checkout:${config.project}`;
   const TREE_KEY = `sop-board-tree:${config.project}:${config.page}`;
   const SIDEBAR_KEY = 'sop-board-sidebar-hidden';
   const WIDTH_KEY = 'sop-board-sidebar-width';
@@ -42,7 +39,6 @@
   const $ = selector => document.querySelector(selector);
 
   const params = () => new URLSearchParams(location.search);
-  const checkoutName = () => params().get('checkout') || '';
   const api = async (path, options = {}) => {
     const response = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
     const body = await response.json().catch(() => ({ok: false, problems: [{problem: `HTTP ${response.status}`}]}));
@@ -68,8 +64,7 @@
   const whereText = item => [item.branch, item.environment ? `环境 ${item.environment}` : null, item.at || item.executed_at]
     .filter(Boolean).join(' · ');
   const query = (extra = {}) => {
-    const search = new URLSearchParams({checkout: checkoutName(), ...extra});
-    if (!checkoutName()) search.delete('checkout');
+    const search = new URLSearchParams({checkout: config.checkout, ...extra});
     for (const field of FILTER_FIELDS) if (params().get(field) && !search.has(field)) search.set(field, params().get(field));
     return search.toString();
   };
@@ -805,6 +800,7 @@
   // 改地址里的一个查询参数后整段重新赋值（保留 #场景键 或面板，不能把 # 拼进 location.search）。
   const goWith = (name, value) => {
     const search = params();
+    search.set('checkout', config.checkout);
     if (value) search.set(name, value); else search.delete(name);
     location.assign(location.pathname + '?' + search.toString() + location.hash);
   };
@@ -832,53 +828,19 @@
       title: `清除这项筛选`, onclick: () => goWith(name, '')}, `${label}：${filters[name]}`, el('span', {'aria-hidden': 'true'}, '×'))));
   }
 
-  // 范围：有上线记录时才出现，本迭代与全部两段切换。本迭代是上次上线以来新增或改过口径的场景，全部再加上已上线的；
-  // 某次上线的场景从上线记录页进入，这时多出第三段，点它回到本迭代。
   function fillScope(data) {
     const host = $('#scope-field');
-    if (!host) return;
-    const releases = data.releases || [];
-    host.hidden = !releases.length;
-    if (!releases.length) return;
     const spread = data.iteration, current = data.scope.kind;
+    const extra = spread.shipped + spread.inherited.reduce((sum, i) => sum + i.count, 0);
+    host.hidden = !extra && current !== 'release';
+    if (host.hidden) return;
     const part = (value, label, count) => el('button', {type: 'button', role: 'radio', 'aria-checked': String(current === value),
       class: current === value ? 'active' : '', onclick: () => { if (current !== value) goWith('scope', value); }},
       label, el('span', {class: 'count'}, count));
-    host.replaceChildren(part('current', '本迭代', spread.new + spread.changed), part('all', '全部', spread.new + spread.changed + spread.shipped),
+    host.replaceChildren(part('current', '本迭代', spread.new + spread.changed), part('all', '全部', spread.new + spread.changed + extra),
       ...(current === 'release' ? [el('button', {type: 'button', role: 'radio', 'aria-checked': 'true', class: 'active',
         title: `${data.scope.label}；点击回到本迭代`, onclick: () => goWith('scope', 'current')},
         `上线 #${data.scope.release}`, el('span', {'aria-hidden': 'true'}, '×'))] : []));
-  }
-
-  // 顶栏的分支切换：页面不出现“检出”，选项只写分支名（不在分支上写“无分支”）；
-  // 几项写法相同时依次加（2）（3）区分。只有一项时只显示分支名，不能切换。
-  function fillCheckouts(checkouts, current) {
-    const host = $('#version-switch'), select = $('#checkout'), name = $('#version-name');
-    if (!host || !select || !name || !checkouts?.length) return;
-    const seen = {};
-    const labels = new Map(checkouts.map(c => {
-      const text = branchName(c.branch);
-      seen[text] = (seen[text] || 0) + 1;
-      return [c.name, seen[text] > 1 ? `${text}（${seen[text]}）` : text];
-    }));
-    const label = c => labels.get(c.name);
-    const only = checkouts.length < 2;
-    host.hidden = false;
-    select.hidden = only;
-    name.hidden = !only;
-    name.textContent = only ? label(checkouts[0]) : '';
-    select.replaceChildren(...checkouts.map(c => el('option', {value: c.name, selected: c.name === current}, label(c))));
-    select.onchange = () => goWith('checkout', select.value);
-    const search = params(), requested = search.get('checkout');
-    if (labels.has(requested)) localStorage.setItem(CHECKOUT_KEY, requested);
-    if (!requested || labels.has(requested) || !labels.has(current)) return false;
-    localStorage.removeItem(CHECKOUT_KEY);
-    $('main').prepend(el('p', {class: 'notice view-notice', role: 'status'},
-      `链接里的那个分支已不在本机看板上（可能已经移除），下面显示的是分支 ${labels.get(current)}。`));
-    search.delete('checkout');
-    const remaining = search.toString();
-    history.replaceState(history.state, '', location.pathname + (remaining ? '?' + remaining : '') + location.hash);
-    return true;
   }
 
   // ---- 署名 ----
@@ -1091,22 +1053,19 @@
   }
 
   async function loadBoard() {
-    const requested = checkoutName();
     let data;
     try { data = await api('/api/board?' + query()); }
     catch (error) {
-      if (requested !== checkoutName()) return;
       boardProblem(error.message);
       throw error;
     }
-    if (requested !== checkoutName()) return;
     boardProblem(null);
     const hint = $('#configuration-hint');
     if (hint) {
       hint.hidden = data.configured;
       hint.replaceChildren(...(data.configured ? [] : [el('h2', {}, '项目配置还没完成'),
         el('ul', {}, (data.problems || []).map(p => el('li', {}, problemText(p)))),
-        config.local ? el('a', {href: `/p/${encodeURIComponent(config.project)}/settings`}, '去设置页补全配置') : null]));
+        config.local ? el('a', {href: `/p/${encodeURIComponent(config.project)}/settings?checkout=${encodeURIComponent(config.checkout)}`}, '去设置页补全配置') : null]));
     }
     // 筛选选项（业务记录里出现过的分支、声明与出现过的环境）可能随新结果变化：变了就重填，选择取地址里的当前筛选。
     const options = JSON.stringify([data.branches || [], (data.environments || []).map(e => e.name)]);
@@ -1125,22 +1084,14 @@
     }
     const signature = JSON.stringify([data.counts, data.files.map(f => [f.name, f.invalid, f.nodes]),
       Object.entries(data.items).map(([k, v]) => [k, v.state, v.distill, v.review, v.title, v.disposition,
-        v.leftover?.label, v.release?.id, v.release?.changed]), data.stats, scopes]);
+        v.leftover?.label, v.release?.id, v.release?.changed]), data.stats, data.result, data.notice, data.notes, data.inflight, data.guard_index, data.environment, scopes]);
     const first = !board.signature;
-    const viewChanged = !first && data.checkout !== board.data.checkout;
     board.data = data;
-    if (!viewChanged && signature === board.signature) return;
+    if (signature === board.signature) return;
     board.signature = signature;
-    if (first || viewChanged) fillCheckouts(data.checkouts, data.checkout);
-    if (viewChanged) {
-      board.selected = null;
-    }
     renderFilters();
     renderTree();
-    if (viewChanged) {
-      $('#detail').replaceChildren();
-      showWorkbenchLocation();
-    } else if (!first && !board.selected) renderOverview();
+    if (!first && !board.selected) renderOverview();
   }
 
   const setHash = value => {
@@ -1548,14 +1499,14 @@
     const rerun = event => {
       if (environment && !environment.value) { message.textContent = '先选择在哪个环境重跑'; return; }
       return call('/api/launch', {checkout: data.checkout, scenario: data.key, environment: environment ? environment.value : null},
-        r => `已在环境 ${r.launch.environment} 启动无头会话 #${r.launch.id}，结果会回到这里；进度见运行记录`)(event);
+        r => `已在环境 ${r.launch.environment} 启动验收 #${r.launch.id}，结果会回到这里；进度见运行记录`)(event);
     };
     return el('div', {class: 'card'}, el('h3', {}, '本机操作'),
       environment ? el('label', {class: 'field'}, el('span', {}, 'AI 重跑的环境'), environment) : null,
       el('div', {class: 'actions'},
-        action('AI 重跑此场景', '启动无头会话经真实入口执行', rerun),
-        action('沉淀', data.state.distill ? '启动沉淀会话写测试并登记进守护索引' : '需要当前状态为通过且满足待沉淀条件', call('/api/distill', {checkout: data.checkout, scenario: data.key},
-          r => `已启动沉淀会话 #${r.launch.id}`), !data.state.distill)),
+        action('AI 重跑此场景', '让 AI 从实际入口重新验收', rerun),
+        action('写回归测试', data.state.distill ? '让 AI 写回归测试并登记' : '需先由未参与实现的 AI 独立验收通过', call('/api/distill', {checkout: data.checkout, scenario: data.key},
+          r => `已开始写回归测试 #${r.launch.id}`), !data.state.distill)),
       message);
   }
 
@@ -1588,7 +1539,7 @@
       el('p', {}, '下面这些分支上的内容与这里不同，还没有合并进线上分支；合并分支前由人决定取哪一版。'), inflightVersions(target));
   }
 
-  // 概况里两边都改了的规则：点开时才读对方那版与线上的那一版。
+  // 两边都改了的规则：点开时才读对方那版与线上的那一版。
   function inflightRuleDetails(rule) {
     const details = el('details', {}, el('summary', {}, '展开对方那版与线上的那一版'));
     details.addEventListener('toggle', () => {
@@ -1597,18 +1548,9 @@
     return details;
   }
 
-  // 工作台概况里的口径存疑：还有几条等人决定、几条已决定等写回业务 SOP。
-  function doubtsOverview(counts) {
-    if (!counts || !(counts.open || counts.decided)) return null;
-    return el('section', {class: 'block'}, el('h3', {}, '口径存疑'),
-      el('p', {}, `${counts.open || 0} 条等人决定，${counts.decided || 0} 条已决定、等写回业务 SOP。`,
-        el('a', {href: `/p/${encodeURIComponent(board.data.project)}/rules#doubts`}, '到“线上口径”页处理')));
-  }
-
-  // 工作台概况里的“别处在改”：别的分支在改多少，以及与这里相交的地方。
+  // 工作台“要注意的”里的“别处也在改”：别的分支在改多少，以及与这里相交的地方。
   function inflightOverview(data) {
-    // 没有比较的底（没有声明线上分支，或读不到）时写明不知道的原因。
-    if (!data?.others?.length) return data?.note ? el('section', {class: 'block inflight'}, el('h3', {}, '别处在改'), el('p', {class: 'muted'}, '不知道。' + data.note)) : null;
+    if (!data?.others?.length) return null;
     const scene = key => board.data.items[key]
       ? el('a', {href: '#' + encodeURIComponent(key), onclick: event => { event.preventDefault(); select(key, {fromHash: true}); }}, key) : key;
     const list = values => values.flatMap((value, index) => index ? ['、', value] : [value]);
@@ -1620,22 +1562,23 @@
       ...data.theirs_rule.map(item => el('li', {}, `分支 ${branches(item.others)} 改了规则 ${item.rule}，这里在这条规则下新增或改过场景：`,
         ...list(item.scenarios.map(scene)))),
       ...data.mine_rule.map(item => el('li', {}, `这里改了规则 ${item.rule}，分支 ${branches(item.scenarios)} 在这条规则下新增或改过场景：`,
-        item.scenarios.map(s => s.scenario).join('、')))];
-    return el('section', {class: 'block inflight'}, el('h3', {}, '别处在改'),
-      el('ul', {class: 'plain'}, data.others.map(group => el('li', {},
-        `${group.by || '未署名'} · ${group.machine} · 分支 ${group.branch}：规则 ${group.rules} 条、场景 ${group.scenarios} 条（${group.at}）`))),
-      crossing.length ? [el('p', {}, '与这里的改动相交：'), el('ul', {class: 'plain'}, crossing),
-        el('p', {class: 'muted'}, '两边都改了的规则在这里或“业务 SOP”页展开对方那版，场景在各自的详情里展开；合并分支前运行 sop-board inflight conflicts。')]
-        : el('p', {class: 'muted'}, '与这里的改动没有相交。'));
+        [...new Set(item.scenarios.map(s => s.scenario))].join('、')))];
+    if (!crossing.length) return null;
+    const listed = el('ul', {class: 'plain'}, crossing);
+    return el('div', {class: 'warning'}, el('h3', {}, '别处也在改'),
+      el('p', {class: 'muted'}, data.others.map(group =>
+        `${group.by || '未署名'} 在分支 ${group.branch} 上改了 ${group.rules} 条规则、${group.scenarios} 条场景（${minute(group.at)}，${group.machine}）`).join('；')),
+      crossing.length > 3 ? el('details', {'data-key': 'crossing'}, el('summary', {}, `和这里碰到一起的有 ${crossing.length} 处`), listed) : listed,
+      data.both.length ? el('p', {class: 'muted'}, '两边都改了的规则在这里或“业务 SOP”页展开对方那版，场景在各自的详情里展开。') : null);
   }
 
   // 场景相对上线记录的位置：上线遗留、已上线（有通过或上线后有新结果）、口径变更（上一版上线过）；新增的不显示。
   function releaseNote(data) {
     const release = data.state.release, leftover = data.disposition ? null : data.state.leftover;
     if (!release) return null;
-    const link = el('a', {href: `/p/${encodeURIComponent(config.project)}/releases#release-${release.id}`}, `上线 #${release.id} ${release.name}`);
+    const link = el('a', {href: `/p/${encodeURIComponent(config.project)}/releases?checkout=${encodeURIComponent(config.checkout)}#release-${release.id}`}, `上线 #${release.id} ${release.name}`);
     if (leftover) return el('div', {class: 'banner shipped'}, pill('shipped', leftover.label), el('span', {class: 'reason'},
-      '随 ', link, `（${release.at}）上线，上线之后没有新的结果。不在待验范围里，也不算 Agent 的通过；补验用 --scope shipped，或在下面执行、标注。`));
+      '随 ', link, `（${release.at}）上线，上线之后没有新的结果。不在待验范围里，也不算 AI 验收通过。可在下面重跑或标注。`));
     if (release.changed) return el('p', {class: 'muted'}, '口径变更：上一版随 ', link, `（${release.at}）上线，当时${release.label}；现在的内容还没有上线。`);
     return el('p', {class: 'muted'}, '已上线：现在的内容随 ', link, `（${release.at}）上线，当时${release.label}。`);
   }
@@ -1726,7 +1669,9 @@
     return el('section', {class: 'block services'}, el('h3', {}, `分支 ${branchName(board.data.branch)} 的服务（环境“${environment.name || '本机'}”${ENV[environment.state] || environment.state}）`),
       el('ul', {class: 'service-list'}, environment.services.map(s => el('li', {},
         pill(tone[s.state] || 'skip', s.label), el('span', {class: 'mono'}, ' ' + s.name), el('span', {class: 'muted'}, `（${s.about}）`),
-        s.stoppable ? el('span', {class: 'tag'}, '可停') : null))));
+        s.stoppable ? el('span', {class: 'tag'}, '可停') : null))),
+      environment.events?.length ? el('details', {}, el('summary', {}, '最近的服务停启'),
+        el('ul', {}, environment.events.map(e => el('li', {}, `${minute(e.at)} ${e.operator} ${SERVICE_ACTIONS[e.action]} ${e.service}` + (e.ok ? '' : '（未完成）'))))) : null);
   }
 
   // 环境当前由哪个分支上的哪些运行与身份在用、排队的会话，只在本机页面显示。
@@ -1749,47 +1694,30 @@
   function notesHint(notes) {
     if (!notes || !(notes.disputed || notes.unconfirmed)) return null;
     const parts = [notes.disputed ? `${notes.disputed} 条有不符报告` : null,
-      notes.unconfirmed ? `${notes.unconfirmed} 条是运行提出、未经人确认的` + (notes.expired ? `（其中 ${notes.expired} 条已停止下发）` : '') : null];
-    return el('p', {class: 'notice'}, `产品备注等人处理：${parts.filter(Boolean).join('，')}。`,
-      el('a', {href: `/p/${encodeURIComponent(config.project)}/notes`}, '去备注页处理'));
+      notes.unconfirmed ? `${notes.unconfirmed} 条由 AI 提出，还没有人确认` + (notes.expired ? `（其中 ${notes.expired} 条已暂停使用）` : '') : null];
+    return el('p', {class: 'warning'}, `产品备注等人处理：${parts.filter(Boolean).join('，')}。`,
+      el('a', {href: `/p/${encodeURIComponent(config.project)}/notes?checkout=${encodeURIComponent(config.checkout)}`}, '去备注页处理'));
   }
 
   function renderOverview() {
-    const pane = $('#detail');
-    const {counts, total, items} = board.data;
-    const tile = (state, label) => el('button', {type: 'button', class: `tile ${state}`,
-      onclick: () => { board.filter = state; renderFilters(); renderTree(); }},
-      el('strong', {}, counts.disposed[state] ?? counts[state] ?? 0), el('span', {}, label));
-    const urgent = Object.entries(items).filter(([, item]) => !item.disposition && !item.leftover && ['fail', 'blocked', 'changed'].includes(item.state));
-    const releases = board.data.releases || [], spread = board.data.iteration;
-    const {agent_confirm_rate, agent_review_coverage, review_undecided} = board.data.stats;
+    const pane = $('#detail'), data = board.data;
+    const latest = data.releases[0], {agent_confirm_rate, agent_review_coverage, review_undecided} = data.stats;
+    const warnings = [data.notice && el('p', {class: 'warning'}, `${data.notice.text}，在写场景的那个对话里说：`, el('strong', {}, data.notice.say)),
+      data.guard_index && el('p', {class: 'warning finding'}, '守护索引不合格：' + data.guard_index.problem),
+      data.inflight.note && el('p', {class: 'warning'}, data.inflight.note),
+      inflightOverview(data.inflight), notesHint(data.notes)].filter(Boolean);
+    const open = new Set([...pane.querySelectorAll('details[open]')].map(d => d.dataset.key));
     pane.replaceChildren(el('div', {class: 'overview'},
-      el('div', {}, el('h1', {}, `${branchName(board.data.branch)} · ${releases.length ? board.data.scope.label + ' ' : ''}${total} 条场景`),
-        el('p', {class: 'muted'}, `产品 ${board.data.product.name}` + (board.data.product.shared ? '（共享库' + (board.data.product.database ? ' ' + board.data.product.database : '') + '）' : '（本机）')
-          + ` · 本机 ${board.data.machine}`),
-        filterText(board.data.filters) ? el('p', {}, `筛选：${filterText(board.data.filters)}，状态、计数与统计只用符合条件的结论。`) : null,
-        releases.length ? el('p', {}, `最近一次上线 #${releases[0].id} ${releases[0].name}（${releases[0].at}）。`
-          + `本迭代 ${spread.new + spread.changed} 条（新增 ${spread.new}、口径变更 ${spread.changed}），已上线 ${spread.shipped} 条；左栏“本迭代 / 全部”可切换。`,
-          el('a', {href: `/p/${encodeURIComponent(config.project)}/releases`}, '上线记录')) : null,
-        environmentsBlock(board.data.environments),
-        board.data.guard_index ? el('p', {class: 'finding'}, '守护索引不合格：' + board.data.guard_index.problem) : null,
-        notesHint(board.data.notes),
-        el('p', {class: 'muted'}, '从左侧选择场景查看四要素、证据并复测。状态取场景当前内容上最新的结论，旁边标出分支、环境与时间；代码改动不改变场景状态。')),
-      el('div', {class: 'tiles'}, [['fail', '失败'], ['blocked', '受阻'], ['changed', '需求变更'],
-        ['not-run', '未执行'], ['pass', '通过'], ...(counts.shipped ? [['shipped', '已上线']] : []), ['review', '待人工复核'], ['distill', '待沉淀'],
-        ['human', '由人验收'], ['shelved', '搁置']].map(([s, l]) => tile(s, l))),
-      el('p', {class: 'muted metrics'}, `Agent 独立通过的人工确认率 ${ratio(agent_confirm_rate)} · 复核覆盖 ${ratio(agent_review_coverage)}`
-        + ` · 未决：阻塞 ${review_undecided.blocked}，需求变更 ${review_undecided.changed}`),
-      servicesBlock(board.data.environment),
-      occupancyBlock(board.data.environment),
-      inflightOverview(board.data.inflight),
-      doubtsOverview(board.data.doubts),
-      el('section', {class: 'block'}, el('h3', {}, `需要处理（${urgent.length}）`),
-        urgent.length ? el('ul', {class: 'todo'}, urgent.map(([key, item]) => el('li', {},
-          el('div', {class: 'row selectable', onclick: () => select(key, {fromHash: true})},
-            el('span', {class: `dot ${item.state}`}), el('span', {class: 'sid'}, key), el('span', {class: 'stitle'}, item.title),
-            el('span', {class: 'reason'}, item.label + (item.reason ? '：' + item.reason : ''))))))
-          : el('p', {class: 'muted'}, '没有失败、受阻或需求变更的场景'))));
+      data.result_html ? el('div', {html: data.result_html}) : null,
+      warnings.length ? el('section', {class: 'block'}, el('h2', {}, '要注意的'), warnings) : null,
+      el('details', {class: 'block', 'data-key': 'stats'}, el('summary', {}, '验收环境和统计'),
+        environmentsBlock(data.environments), servicesBlock(data.environment), occupancyBlock(data.environment),
+        latest ? el('p', {}, `最近一次上线 #${latest.id} ${latest.name}（${latest.at}）`) : null,
+        el('p', {}, `AI 独立通过的人工确认率 ${ratio(agent_confirm_rate)} · 复核覆盖 ${ratio(agent_review_coverage)}`
+          + ` · 未决：阻塞 ${review_undecided.blocked}，需求变更 ${review_undecided.changed}`),
+        el('p', {class: 'muted'}, `产品 ${data.product.name}` + (data.product.shared ? '（共享库' + (data.product.database ? ' ' + data.product.database : '') + '）' : '（本机）')
+          + ` · 本机 ${data.machine}`))));
+    for (const detail of pane.querySelectorAll('details[data-key]')) detail.open = open.has(detail.dataset.key);
   }
 
   function showWorkbenchLocation({restoreScroll = false} = {}) {
@@ -2027,7 +1955,6 @@
 
   async function startSop() {
     docs.data = await api('/api/sop?' + query());
-    const missingView = fillCheckouts(docs.data.checkouts, docs.data.checkout);
     $('#search').addEventListener('input', event => { docs.search = event.target.value; renderDocTree(); });
     renderDocFilters();
     renderDocTree();
@@ -2035,7 +1962,7 @@
     if (key && findSection(key)) selectSection(key, {fromHash: true, initial: true});
     else if (docs.data.documents[0]?.sections.length) {
       const first = docs.data.documents[0];
-      selectSection(`${first.name}::${first.sections[0].anchor}`, {fromHash: true, initial: true, updateHash: !missingView});
+      selectSection(`${first.name}::${first.sections[0].anchor}`, {fromHash: true, initial: true});
     }
     window.addEventListener('hashchange', () => {
       const next = decodeURIComponent(location.hash.slice(1));
@@ -2046,7 +1973,7 @@
   // ---- 运行记录 ----
 
   const SERVICE_ACTIONS = {stop: '停止', start: '启动', restore: '自动恢复'};
-  const LAUNCH_STATE = {running: ['warn', '运行中'], exited: ['pass', '已结束'], 'no-work': ['fail', '未产生运行'], failed: ['fail', '失败'],
+  const LAUNCH_STATE = {running: ['warn', '运行中'], exited: ['pass', '已结束'], 'no-work': ['fail', '未开始执行'], failed: ['fail', '失败'],
     stopped: ['skip', '已停止']};
   const RUN_STATE = {prepared: ['warn', '进行中'], submitted: ['pass', '已提交'], abandoned: ['skip', '已放弃']};
   const RESULT_ORDER = [['pass', '通过'], ['fail', '失败'], ['blocked', '受阻'], ['skip', '跳过'], ['not-executed', '未执行'], ['voided', '作废']];
@@ -2059,20 +1986,20 @@
     return LAUNCH_STATE[item.status] || ['skip', item.status];
   }
 
-  // 一行写得下的结果：各裁决的条数，进行中与尚未裁决的条数。
+  // 一行写得下的结果：各裁决的条数，进行中与还没有结果的条数。
   function runResult(item) {
     const parts = RESULT_ORDER.filter(([key]) => item.counts?.[key]).map(([key, label]) => `${label} ${item.counts[key]}`);
     const running = item.type === 'run' ? item.status === 'prepared' : item.status === 'running';
     if (item.in_progress) parts.push(`进行中 ${item.in_progress}`);
-    if (item.unadjudicated) parts.push(`${running ? '待裁决' : '未裁决'} ${item.unadjudicated}`);
+    if (item.unadjudicated) parts.push(`${running ? '待出结果' : '没有结果'} ${item.unadjudicated}`);
     if (item.guide_check || item.kind === 'check' || item.kind === 'draft') {
       const result = item.findings;
       if (result && item.step === 'checking-rules') return `核对了 ${result.checked} 条规则，批注 ${result.annotations} 处，要定的事 ${result.choices} 件，已改动 ${result.stale} 条`;
       if (result && item.guide_check) return `判断了 ${result.checked} 行，${result.problems} 处不一致，漏了 ${result.missing} 处`;
       return result ? `缺口 ${result.gaps} 处，标题 ${result.titles} 条，没写明 ${result.unspecified} 条` : '';
     }
-    if (item.kind === 'distill' && !parts.length) return item.status === 'submitted' ? '已登记守护索引' : '';
-    return parts.join(' · ') || (item.total ? `已裁决 0/${item.total}` : '');
+    if (item.kind === 'distill' && !parts.length) return item.status === 'submitted' ? '已登记回归测试' : '';
+    return parts.join(' · ') || (item.total ? `已有结果 0/${item.total}` : '');
   }
 
   // 运行的详情：范围、进度、登记与未执行；本机另有会话与服务停启。
@@ -2086,9 +2013,9 @@
         el('span', {class: 'muted'}, ` ${minute(run.started_at)}${run.ended_at ? ' ～ ' + minute(run.ended_at) : ''}`),
         executor ? el('span', {class: 'muted mono'}, ' ', executor) : null),
       el('div', {class: 'mono small'}, (run.guide_check || run.kind === 'guide' ? '说明' : run.kind === 'draft' ? '规则' : '场景') + `（${run.scope.length}）：` + run.scope.join('、')),
-      p ? el('div', {}, `已裁决 ${p.adjudicated}/${p.total} · 已登记 ${p.registered} · 本机暂记 ${p.local}`) : null,
+      p ? el('div', {}, `已有结果 ${p.adjudicated}/${p.total} · 已登记 ${p.registered} · 仅保存在本机 ${p.local}`) : null,
       p?.in_progress?.length ? el('div', {}, '进行中：' + p.in_progress.map(x => `${x.scenario}（${minute(x.started_at)} 开始）`).join('；')) : null,
-      run.unadjudicated?.length ? el('div', {}, '尚未裁决：' + run.unadjudicated.join('、')) : null,
+      run.unadjudicated?.length ? el('div', {}, '还没有结果：' + run.unadjudicated.join('、')) : null,
       run.kind === 'guide' ? null : run.kind === 'draft' ? el('div', {}, runResult(run)) : el('div', {}, `登记 ${run.recorded}` + (run.voided.length ? `；内容变化未登记 ${run.voided.join('、')}` : '')
         + (run.not_executed.length ? `；未执行 ${run.not_executed.join('、')}` : '')),
       run.service_events?.length ? el('ul', {class: 'service-events'}, run.service_events.map(e => el('li', {class: 'muted'},
@@ -2103,30 +2030,21 @@
       item.problem ? el('p', {class: 'finding'}, item.problem) : null,
       item.attempts?.length ? el('ul', {class: 'plain'}, item.attempts.map(a => el('li', {},
         `第 ${a.attempt} 次会话 · ${minute(a.started_at)}${a.ended_at ? ' ～ ' + minute(a.ended_at) : ''}`
-        + (typeof a.new_verdicts === 'number' ? ` · 新裁决 ${a.new_verdicts}` : '')
+        + (typeof a.new_verdicts === 'number' ? ` · 新增结果 ${a.new_verdicts}` : '')
         + (a.exit_code !== undefined && a.exit_code !== null ? ` · 退出码 ${a.exit_code}` : '')
         + (a.retry_at && item.status === 'running' && item.attempts.at(-1) === a ? ` · 计划续跑 ${minute(a.retry_at)}` : '')
         + (config.local && a.session ? ` · 会话 ${a.session}` : '')))) : null,
-      config.local ? el('div', {}, el('a', {href: `/api/launches/${item.id}/log`, target: '_blank'}, '查看会话日志')) : null,
+      config.local ? el('div', {}, el('a', {href: `/api/launches/${item.id}/log`, target: '_blank'}, '查看执行日志')) : null,
       item.log_tail ? el('pre', {class: 'log-tail'}, item.log_tail) : null,
-      item.runs?.length ? item.runs.map(runBlock) : el('p', {class: 'muted'}, item.kind === 'guide' ? '尚未准备说明' : '这次启动没有产生运行'));
+      item.runs?.length ? item.runs.map(runBlock) : el('p', {class: 'muted'}, item.kind === 'guide' ? '尚未准备说明' : '这次没有开始执行'));
   }
 
   async function startRuns() {
     const body = $('#runs-body'), more = $('#runs-more');
-    let next = null, checkout = null;
+    let next = null;
     const load = async () => {
       more.disabled = true;
-      let data = await api('/api/runs?' + query(next ? {before: next} : {}));
-      if (data.checkout !== checkout) {
-        const missingView = fillCheckouts(data.checkouts, data.checkout);
-        if (next && missingView) {
-          next = null;
-          body.replaceChildren();
-          data = await api('/api/runs?' + query());
-        }
-      }
-      checkout = data.checkout;
+      const data = await api('/api/runs?' + query(next ? {before: next} : {}));
       next = data.next;
       if (!body.children.length && !data.items.length) body.append(el('tr', {}, el('td', {colspan: 7, class: 'muted center'}, '没有运行记录')));
       for (const item of data.items) {
@@ -2148,7 +2066,7 @@
             onkeydown: event => { if (event.key === 'Enter') toggle(); }},
           el('td', {class: 'mono nowrap'}, (item.type === 'launch' ? '启动 #' : (item.kind === 'run' ? '运行 #' : item.kind === 'guide' ? '写说明 #' : item.kind === 'check' ? '核对 #' : '沉淀 #')) + item.id),
           el('td', {class: 'nowrap'}, pill(cls, label + (item.type === 'launch' && item.exit_code !== null && item.exit_code !== undefined && item.status !== 'exited' ? `（退出码 ${item.exit_code}）` : ''))),
-          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.step === 'checking-rules' ? '拿资料核对规则' : item.guide_check ? '说明核对' : item.kind === 'guide' ? '写说明' : item.kind === 'check' ? '场景核对' : '回归沉淀',
+          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.step === 'checking-rules' ? '拿资料核对规则' : item.guide_check ? '说明核对' : item.kind === 'guide' ? '写说明' : item.kind === 'check' ? '场景核对' : '编写回归测试',
             item.agent ? el('span', {class: 'muted'}, ' · ' + item.agent) : null,
             item.environment ? el('div', {class: 'muted small'}, '环境 ' + item.environment) : null),
           el('td', {class: 'nowrap'}, item.guide_check ? item.sops + ' 份 SOP' : item.kind === 'guide' ? item.scenarios + ' 份 SOP' : item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),
@@ -2212,7 +2130,7 @@
       bar.addEventListener('click', event => {
         const action = event.target.closest('button')?.dataset.action;
         if (action === 'confirm') send('/api/note/confirm', {id}, message);
-        else if (action === 'remove' && window.confirm(`删除备注 #${id}？删除后不再写进 brief。`)) send('/api/note/remove', {id}, message);
+        else if (action === 'remove' && window.confirm(`删除备注 #${id}？删除后 AI 验收前不再收到这条备注。`)) send('/api/note/remove', {id}, message);
         else if (action === 'edit') { form.hidden = false; bar.hidden = true; form.elements.namedItem('text').focus(); }
       });
       form.addEventListener('click', event => {
@@ -2228,6 +2146,25 @@
   // 上线记录页（只在本机有表单与按钮）：登记一次上线、删除登记错的记录，成功后重新载入页面。
   async function startReleases() {
     const form = $('#release-add');
+    if (form) {
+      const host = $('#release-pending'), {branch, ref} = form.elements;
+      const show = pending => host.replaceChildren(...[['unseen', '没看过'], ['waiting', '在等你选']].filter(([key]) => pending[key]?.length)
+        .map(([key, label]) => el('details', {}, el('summary', {}, `${pending[key].length} 件${label}`),
+          pending[key].map(i => el('p', {}, `#${i.id} ${i.line || i.title}`)))));
+      show(JSON.parse(form.dataset.pending));
+      let version = 0;
+      const update = async () => {
+        const request = ++version;
+        const name = branch.value.trim() && (!ref.value.trim() || branch.value !== branch.defaultValue)
+          ? branch.value.trim() : ref.value.trim().replace(/^origin\//, '');
+        host.textContent = '正在读取…';
+        try {
+          const data = await api('/api/release/pending?' + new URLSearchParams({checkout: config.checkout, branch: name, ref: ref.value.trim()}));
+          if (version === request) show(data.pending);
+        } catch (error) { if (version === request) host.textContent = error.message; }
+      };
+      for (const input of [branch, ref]) input.oninput = update;
+    }
     form?.addEventListener('submit', async event => {
       event.preventDefault();
       const message = form.querySelector('.message'), field = name => form.elements.namedItem(name);
@@ -2236,16 +2173,16 @@
       const ref = field('ref').value.trim(), branchField = field('branch');
       const branch = ref && branchField.value === branchField.defaultValue ? '' : branchField.value;
       try {
-        const result = await post('/api/release/add', {checkout: form.dataset.checkout, name: field('name').value, note: field('note').value,
+        await post('/api/release/add', {checkout: form.dataset.checkout, name: field('name').value, note: field('note').value,
           branch, ref, human_accepted: field('human_accepted').checked});
-        message.textContent = `已登记：${result.scenarios} 条场景、${result.rules} 条规则`;
+        message.textContent = '已登记';
         location.reload();
       } catch (error) { message.textContent = '没有登记：' + error.message; }
     });
     for (const button of document.querySelectorAll('[data-release-remove]')) {
       button.addEventListener('click', async () => {
         const id = Number(button.dataset.releaseRemove), message = button.parentElement.querySelector('.message');
-        if (!window.confirm(`删除上线记录 #${id} ${button.dataset.name}？场景的状态与历史不受影响，这次上线的场景会回到本迭代。`)) return;
+        if (!window.confirm(`删除上线记录 #${id} ${button.dataset.name}？场景的状态与历史不受影响，看板会重新计算本迭代的范围。`)) return;
         try { await post('/api/release/remove', {checkout: form.dataset.checkout, id}); location.reload(); }
         catch (error) { message.textContent = '没有删除：' + error.message; }
       });
@@ -2355,7 +2292,6 @@
   }
 
   async function startGuides() {
-    fillCheckouts(config.checkouts, config.checkout);
     const message = $('#review-message');
     const send = async (button, path, body) => {
       button.disabled = true;
@@ -2452,14 +2388,16 @@
       receipt.scrollIntoView({block: 'center'});
     };
     // 刷新前后保持展开的内容；刚做完的事刷新后再告诉使用者。
-    const key = 'home:' + config.project;
+    const key = 'home:' + config.project + ':' + config.checkout;
     const kept = JSON.parse(sessionStorage.getItem(key) || '{}');
     sessionStorage.removeItem(key);
     for (const item of document.querySelectorAll('.home details')) item.open = (kept.open || []).includes(item.dataset.key);
     if (kept.notice) {
-      notice(...kept.notice);
-      // 回执已经写了要在对话里说的话，下面同一句提醒等下次打开再出现。
-      $(`.home aside [data-copy="${kept.notice[1]}"]`)?.closest('aside').remove();
+      // 下面的提醒里有同一句话时，回执用提醒里的那句，提醒等下次打开再出现。
+      const [said, phrase, bad] = kept.notice;
+      const same = phrase && $(`.home aside [data-copy^="${phrase}"]`);
+      notice(said, same ? same.dataset.copy : phrase, bad);
+      if (same) same.closest('aside').remove();
     }
     const reload = said => {
       history.scrollRestoration = said ? 'manual' : 'auto';     // 回执在最上面，别停在原来的位置
@@ -2497,7 +2435,7 @@
           const input = box.querySelector('input[type=text]');
           input.hidden = input.disabled = box.querySelector(':checked')?.value !== '';
         }
-        const button = form.querySelector('.primary');
+        const button = form.querySelector('button[type=submit]');
         if (form.id !== 'decide' || !button) return;
         const answers = selection(form), changes = answers.filter(a => a.option !== 1).length;
         // 你定了才动的那几件没有预先选中，选了就不能只说“按建议”。
@@ -2522,42 +2460,79 @@
       button.onclick = () => send('/api/attention/resolve', {ids: JSON.parse(button.dataset.resolve),
         checkout: button.dataset.checkout, note: '使用者在看板上确认做好了'}, () => ['记下了。在对话里说一声，AI 就接着验：', '我做好了，接着验']);
     }
-    const refreshable = () => !saving && !document.hidden && !forms.some(dirty) && !$('.signer-editor');
+    const seen = $('[data-seen]');
+    if (seen) seen.onclick = () => send('/api/choice/seen', {ids: JSON.parse(seen.dataset.seen), by: displayName()}, () => ['已记为看过。']);
+    const retry = $('#retry-check');
+    if (retry) retry.onclick = async () => {
+      retry.disabled = true;
+      try {
+        await post('/api/choice/check', {checkout: config.checkout});
+        reload(['已请求重新核对。']);
+      } catch (error) { retry.disabled = false; notice(error.message, '', true); }
+    };
+    const refreshable = () => !saving && !document.hidden && !forms.some(dirty) && !$('.signer-editor') && !menu?.open;
+    let round = 0;
     setInterval(async () => {
       if (!refreshable()) return;
-      const data = await api('/api/home');
-      if (refreshable() && data.revision !== config.revision) reload();
+      const data = await api('/api/home?' + query());
+      if (refreshable() && data.revision !== config.revision) return reload();
+      // 别的迭代的件数要把每个分支都算一遍，一分钟取一次就够。
+      if (++round % 3 === 0 && refreshable()) iterations(await api('/api/iterations'));
     }, 20000);
   }
 
-  const menu = $('#details-menu');
-  document.addEventListener('click', event => { if (!menu.contains(event.target)) menu.open = false; });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && menu.open) {
-      menu.open = false;
-      menu.querySelector('summary').focus();
-    }
-  });
-  const showCount = count => { $('#home-link').textContent = count ? '首页 ' + count : '首页'; };
-  const remembered = localStorage.getItem(CHECKOUT_KEY);
-  if (config.page !== 'home' && !checkoutName() && remembered) {
-    const search = params();
-    search.set('checkout', remembered);
-    location.replace(location.pathname + '?' + search.toString() + location.hash);
-    return;
+  function revealCurrentPage() {
+    const active = $('.top a.active');
+    if (!active) return;
+    const nav = active.parentElement;
+    const edge = active.getBoundingClientRect(), bounds = nav.getBoundingClientRect();
+    if (edge.right > bounds.right) nav.scrollLeft += edge.right - bounds.right;
+    if (edge.left < bounds.left) nav.scrollLeft -= bounds.left - edge.left;
   }
-  // 链接在按下时补上分支，页面里后来画出来的链接也管得到；链接自己写了分支的不动。
-  const carryCheckout = event => {
-    const link = event.target.closest?.('a[href]'), home = '/p/' + encodeURIComponent(config.project);
-    if (!link || !checkoutName() || link.origin !== location.origin
-      || config.page === 'home' || !link.pathname.startsWith(home + '/')) return;
-    const search = new URLSearchParams(link.search);
-    if (search.has('checkout')) return;
-    search.set('checkout', checkoutName());
-    link.search = search.toString();
-  };
-  for (const type of ['pointerdown', 'click']) document.addEventListener(type, carryCheckout, true);
+  window.addEventListener('resize', revealCurrentPage);
+  const menu = $('details.iteration');
+  if (menu) {
+    menu.addEventListener('toggle', () => {
+      if (menu.open) for (const link of menu.querySelectorAll('a')) {
+        if (link.pathname === location.pathname) link.hash = location.hash;
+      }
+    });
+    document.addEventListener('click', event => { if (!menu.contains(event.target)) menu.open = false; });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
+    });
+  }
+  function iterations(data) {
+    const others = data.items.filter(i => i.checkout !== config.checkout && i.waiting).sort((a, b) => b.waiting - a.waiting);
+    const counts = {others: others.reduce((n, i) => n + i.waiting, 0), doubts: data.doubts,
+      waiting: data.items.find(i => i.checkout === config.checkout)?.waiting || 0};
+    for (const badge of document.querySelectorAll('.top [data-count]')) {
+      const n = counts[badge.dataset.count];
+      badge.hidden = !n;
+      badge.textContent = n || '';
+    }
+    revealCurrentPage();
+    const next = others[0];
+    if (!next && $('#other-waiting')) $('#other-waiting').textContent = '有要你定的事时会写在这里。';
+    if (next) $('#other-waiting')?.replaceChildren(el('a', {href: '?checkout=' + encodeURIComponent(next.checkout)},
+      `${next.branch} 有 ${next.waiting} 件等你定`));
+    for (const row of document.querySelectorAll('[data-iteration]')) {
+      const item = data.items.find(i => i.checkout === row.dataset.iteration);
+      if (!item) continue;
+      row.querySelector('small').textContent = item.name;
+      row.querySelector('em').className = item.state;
+      row.querySelector('em').textContent = item.headline;
+      row.querySelector('i').textContent = item.waiting ? `${item.waiting} 件等你定` : '';
+    }
+  }
+  if (config.page === 'report') for (const copy of document.querySelectorAll('[data-copy]')) {
+    copy.onclick = () => copyText(copy.dataset.copy, '已复制', said => { copy.textContent = said; });
+  }
   renderSigner();
+  revealCurrentPage();
   setupSidebar();
   setupTreeToggle();
   setupClamp();
@@ -2565,6 +2540,5 @@
     notes: startNotes, releases: startReleases, attention: startAttention, rules: startRules}[config.page];
   const ready = start ? start().catch(error => $('main').prepend(el('p', {class: 'error-bar'}, error.message))) : Promise.resolve();
   // 件数要把每个分支都算一遍，等这一页自己的内容出来再取。
-  if (config.page === 'home') showCount(config.count);
-  else ready.then(() => api('/api/home/count')).then(data => showCount(data.count)).catch(() => {});
+  ready.then(() => api('/api/iterations')).then(iterations).catch(() => {});
 })();

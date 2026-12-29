@@ -289,7 +289,7 @@ invalid_files = scenarios.invalid_files
 def validate_scope(context, requested, *, environment, session=None, launch=None):
     """准备与启动共用的只读前置检查；场景占用只看本检出选了同一环境的 prepared 运行。"""
     from .cli import scene_board
-    found, derived = scene_board(context)
+    found, derived = scene_board(context, scope='current' if requested == ['pending'] else 'all')
     if requested not in AUTOMATIC:
         scenarios.require_known(found, requested)
     scope = scope_for(context, found['scenarios'], derived, requested)
@@ -361,7 +361,15 @@ def resume_prepared(context, requested, executor, launch, environment):
         if not path.is_file():
             continue
         output = json.loads(path.read_text(encoding='utf-8'))
-        if requested not in AUTOMATIC:
+        if requested == ['pending']:
+            # 同一会话先前可能按全部或点名准备过，不能把别的迭代一起接回来。
+            if keys is None:
+                from .cli import scene_board
+                current, _ = scene_board(context, scope='current')
+                keys = set(current['scenarios'])
+            if any(i['scenario'] not in keys for i in output['scope'] + output.get('probe_skipped', [])):
+                continue
+        elif requested not in AUTOMATIC:
             if keys is None:
                 keys = set(requested)
             original = {item['scenario'] for item in output['scope'] + output.get('probe_skipped', [])}

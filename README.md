@@ -45,7 +45,7 @@ sop-board check
 
 从 Git 安装的，仓库有新提交时，会话里的 Agent 用到 Flow Board 时会转告“有新版本”，附改动页和更新命令（`uv tool upgrade sop-board && sop-board skills install`，再 `sop-board restart <项目>`）；更新与否由你决定，旧版本照常可用。`sop-board --version` 也会当场查一次。
 
-看板首页只有三块：要你定的、AI 替你定的、结果。工作台、图文说明、业务 SOP、运行记录这些页面收在“查细节”里，想细看时再打开。
+看板顶上一直写着你在看哪个迭代，可以换。首页只讲这个迭代：要你选的、AI 替你定了而你还没看过的、结果。旁边是图文说明、工作台、业务 SOP、运行记录这些页面，想细看时再打开。
 
 装好以后，在产品仓库的 Codex / Claude Code 会话里直接说“开始验收”“这条规则改成……”“把通过的场景写成自动测试”“合并收件箱里的用例”“这几步改动怎么安排验收”，随包 `sop-board` 技能会调用对应命令。
 
@@ -113,7 +113,7 @@ agent 可以查口径、查场景和提出存疑。只有人在对话里明确�
 
 | 场景 | 命令 |
 | --- | --- |
-| 看状态 | `sop-board status`（`--branch <分支>` 只用该分支的结论）；`sop-board summary` 列出要定的、替你定的与结果 |
+| 看状态 | `sop-board status`（`--branch <分支>` 只用该分支的结论）；`sop-board summary` 列出要你定的、你还没看过的与结果 |
 | 回答要定的事 | 在看板首页点，或 `sop-board choice answer <编号>=<选项序号或原话> … [--rest]` |
 | 执行待执行场景 | `sop-board run prepare` → 按 prompt.md 执行 → `sop-board run submit --run N` |
 | 让独立会话执行 | `sop-board run launch --scope <场景>…`，`sop-board run wait` |

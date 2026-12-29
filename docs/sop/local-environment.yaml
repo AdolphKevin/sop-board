@@ -9,7 +9,7 @@
 #   - “执行者”指按准备输出经真实入口执行场景并裁决的会话或人；cli 场景里由验收者在终端照做。
 
 metadata:
-  requirement: "本机环境：声明了 adapter 的环境由看板拉起；检出之间共用端口时由 prepared 运行占住、空闲时自动换给等待的检出，--wait 按到达先后排队，占用者不能插队；同一环境上按身份并行多个运行；准备时按代码变化重启，结果里不记代码快照；服务按声明上报状态，部分就绪即可执行，运行中可用 env stop|start 停启可停的服务，提交或放弃时自动恢复，停启只在声明了 services 的 adapter 环境可用；restart 换守护进程而不打断任务空间、租约、启动的会话与运行；概况页以分支称呼代码版本，运行记录分页，打开一行查看详情"
+  requirement: "本机环境：声明了 adapter 的环境由看板拉起；检出之间共用端口时由 prepared 运行占住、空闲时自动换给等待的检出，--wait 按到达先后排队，占用者不能插队；同一环境上按身份并行多个运行；准备时按代码变化重启，结果里不记代码快照；服务按声明上报状态，部分就绪即可执行，运行中可用 env stop|start 停启可停的服务，提交或放弃时自动恢复，停启只在声明了 services 的 adapter 环境可用；restart 换守护进程而不打断任务空间、租约、启动的会话与运行；工作台以分支称呼代码版本，运行记录分页，打开一行查看详情"
   version: 4
   owner: "blur.yin"
   sources:
@@ -46,7 +46,7 @@ sops:
   - id: LEN-01
     title: 检出之间轮流用、按身份并行用一套本机环境
     actor: 开发者
-    entry: sop-board run prepare --env 本机 [--wait 秒] [--identity X]、run submit、env status、browser status；本机看板概况页
+    entry: sop-board run prepare --env 本机 [--wait 秒] [--identity X]、run submit、env status、browser status；本机看板工作台
     must:
       - "共用端口时环境由当前检出的 prepared 运行占住；没有运行在用就是空闲，别的检出要用时停掉它、为那个检出拉起"
       - "--wait 按到达先后排队；有别的检出在等时，占用的检出不能插队开始新运行"
@@ -67,13 +67,13 @@ sops:
           - "身份 merchant、merchant2 都没有被运行或真人占用"
         steps:
           - "在 wt1 后台运行 sop-board run prepare --scope shop#W --identity merchant --env 本机 --session S2 --wait 300 --json 并计时"
-          - "等待期间本机浏览器打开看板概况页"
+          - "等待期间本机浏览器打开看板工作台，不选场景，展开“验收环境和统计”"
           - "执行者经 R1 执行 shop#A，在 main 运行 sop-board run submit --run R1"
           - "wt1 的命令返回后，curl 入口首页，运行 sop-board env status --all --json，记录环境进程号"
           - "在 wt1 运行 sop-board run prepare --scope shop#W2 --identity merchant2 --env 本机 --session S3 --json；运行 sop-board browser status --json 与 env status --all --json"
           - "经 browser do，R2 的执行者以 merchant 执行 shop#W，R3 的执行者以 merchant2 执行 shop#W2；各自 run submit，在工作台查看两条结果"
         expected:
-          - "等待期间 wt1 的命令没有返回；概况页显示环境正由分支 main 的运行 R1 使用，wt1 分支的会话 S2 在排队、排第 1"
+          - "等待期间 wt1 的命令没有返回；“验收环境和统计”显示环境正由分支 main 的运行 R1 使用，wt1 分支的会话 S2 在排队、排第 1"
           - "R1 提交后，wt1 的准备在环境拉起所需的时间内成功并得到运行 R2，输出写明环境从 main 换到了 wt1"
           - "main 原来的环境进程已结束；入口首页的正文标题是“wt1 版本”；env status 显示环境属于 wt1、就绪"
           - "S3 的准备立即成功并得到运行 R3，环境进程号与换到 wt1 后相同，没有重启"
@@ -91,7 +91,7 @@ sops:
           - "docs/reference.md#准备"
         evidence_hints:
           - "各命令的输出与耗时"
-          - "等待期间的概况页截图"
+          - "等待期间的工作台截图"
           - "环境进程号前后对照与 curl 响应"
           - "browser status 输出"
       - id: LEN-01-N01
@@ -125,7 +125,7 @@ sops:
           - "docs/reference.md#准备"
         evidence_hints:
           - "各命令原文、输出与耗时"
-          - "排队期间的概况页截图"
+          - "排队期间的工作台截图"
       - id: LEN-01-P02
         polarity: positive
         title: 提交代码改动后，下一次准备按新代码重启本机环境；结果只记分支、环境与时间，不记代码快照
@@ -250,13 +250,13 @@ sops:
           - "在 app 目录运行 sop-board env up，再运行 sop-board env status --json，curl 商城入口首页"
           - "运行 sop-board check --json"
           - "运行 sop-board run prepare --scope all --env 本机 --session S1 --json，查看输出后 run abandon"
-          - "本机浏览器打开看板概况页，查看当前分支的服务"
+          - "本机浏览器打开看板工作台，不选场景，展开“验收环境和统计”，查看当前分支的服务"
         expected:
           - "env up 成功（退出码 0），商城入口首页应答 200"
           - "env status 列出两个服务：shop 为运行中，stock 为本机未搭建，分别带业务说明“商城网页与接口”“库存查询与扣减”"
           - "check 以退出码 0 结束，各项通过，并列出没在运行的服务 stock（本机未搭建）"
           - "run prepare 成功并得到运行编号，输出列出没在运行的服务 stock（本机未搭建）及业务说明"
-          - "看板概况页显示 shop 运行中、stock 本机未搭建"
+          - "“验收环境和统计”显示 shop 运行中、stock 本机未搭建"
         forbidden_effects:
           - "check 或 run prepare 因 stock 没在运行而失败"
           - "stock 显示为运行中、已停止或异常退出"
@@ -266,7 +266,7 @@ sops:
           - "docs/reference.md#check"
         evidence_hints:
           - "env status、check 与 run prepare 的输出"
-          - "看板概况页截图"
+          - "看板工作台截图"
 
   - id: LEN-03
     title: 停止与重启看板不打断进行中的工作

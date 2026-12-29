@@ -4,7 +4,8 @@
 内网响应只含业务字段：不返回会话编号、本机路径、命令与凭据变量名（server 另做遮蔽）。
 """
 import json
-from urllib.parse import quote
+from http.cookies import SimpleCookie, CookieError
+from urllib.parse import quote, unquote, urlencode
 
 from . import checkouts as checkout_store, dispositions, doubts, scenarios, sources, status
 from .cli import Context, scene_board
@@ -22,14 +23,14 @@ def operator_for(request):
     return config.operator() if request.local else None
 
 
-def context_for(app, name, *, fallback=False):
+def context_for(app, name):
     app.reload()
     with app.store.local_tx() as db:
         main = checkout_store.ensure_main(db, app.project)
         checkout = checkout_store.find_by_name(db, name) if name else main
-        if checkout is None and not fallback:
+        if checkout is None:
             reject(404, 'view-not-found', 'checkout', '这个分支已不在本机看板上（可能已经移除）；刷新页面后再操作。')
-    return Context(app.project, app.store, checkout or main)
+    return Context(app.project, app.store, checkout)
 
 
 def active_filters(request):
@@ -55,7 +56,7 @@ def inflight_people(items):
 
 
 def inflight_view(summary):
-    """别处在改的概要，给工作台概况用。"""
+    """别处在改的概要，给工作台“要注意的”用。"""
     return dict(baseline=summary['baseline'], note=summary['note'], mine=summary['mine'], others=inflight_people(summary['others']),
                 both=[dict(item, others=inflight_people(item['others'])) for item in summary['both']],
                 theirs_rule=[dict(item, others=inflight_people(item['others'])) for item in summary['theirs_rule']],
@@ -65,8 +66,8 @@ def inflight_view(summary):
 def board(app, request):
     from . import peers
     peers.ensure_registered(app)
-    context = context_for(app, request.query.get('checkout'), fallback=True)
-    # 工作台缺省显示本迭代：没有上线记录时本迭代就是全部。
+    context = read_context(app, request)
+    from . import overview, pages
     found, derived = scene_board(context, active_filters(request), request.query.get('scope') or 'current')
     files = []
     for name, info in sorted(found['files'].items()):
@@ -99,18 +100,27 @@ def board(app, request):
                   filters=derived['filters'], branches=derived['branches'], environments=derived['environments'],
                   scope=derived['scope'], iteration=derived['iteration'],
                   releases=[dict(item, at=local_time(item['at'])) for item in derived['releases']],
-                  inflight=inflight_view(derived['inflight'].summary(local=request.local)), doubts=doubts.counts_for(store),
+                  inflight=inflight_view(derived['inflight'].summary(local=request.local)),
                   guard_index=guard_index_view(derived['guard_index'], local=request.local),
                   product=dict(name=store.product_name(), shared=bool(store.shared)),
-                  checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()],
                   labels=status.LABELS, counts=counts, total=derived['total'], files=files, items=items, held=derived['held'],
                   stats=dict(agent_confirm_rate=stats['agent_confirm_rate'], agent_review_coverage=stats['agent_review_coverage'],
                              review_undecided={state: stats['review_undecided'].get(state, 0) for state in ('blocked', 'changed')}),
                   configured=app.project.configured, problems=public_problems(app.project.problems, local=request.local))
     from . import notes
     with store.records() as db:
-        # 等人处理的备注条数，概况据此提示去备注页。
+        actions = overview.personal(db, store, context.checkout.name, derived['items'])
+        # 等人处理的备注条数，工作台据此提示去备注页。
         result['notes'] = {key: len(ids) for key, ids in notes.awaiting(db, store).items()}
+    current = derived['scope']['kind'] == 'current'
+    baseline = derived['inflight'].baseline
+    result['result'] = overview.results(derived, found['scenarios'], actions, overview.running(context),
+                                          compared=current and baseline and baseline['branch'] != result['branch'],
+                                          inherited=derived['iteration']['inherited'] if current else [])
+    result['notice'] = overview.notice(found)
+    # 场景文件都读不出来时没有结果可说，只说读不出来。
+    unread = result['notice'] and not result['result']['total']
+    result['result_html'] = '' if unread else pages.result_card(app.project.name, context.checkout.name, result['result'], request.query)
     if request.local:
         # 本检出的本机环境与各服务状态只在本机页面显示，内网不返回；共享库的位置也只在本机页面显示。
         # 没有声明环境“本机”的项目看板不启停任何环境，没有这一项。
@@ -120,6 +130,12 @@ def board(app, request):
             result['environment'] = dict(name=environment['name'], state=environment['state'], services=[
                 dict(name=s['name'], about=s['about'], state=s['state'], label=s['label'], stoppable=s['stoppable'])
                 for s in environment['services']])
+            if environment['services']:
+                with store.local() as db:
+                    result['environment']['events'] = [dict(service=e['service'], action=e['action'], ok=bool(e['ok']),
+                                                              at=local_time(e['at']), operator=e['operator'])
+                                                       for e in db.execute('SELECT * FROM service_events WHERE checkout=? ORDER BY id DESC LIMIT 10',
+                                                                           (context.checkout.id,))]
             # 环境当前由哪个分支上的哪些运行与身份在用、谁在等（页面只写分支名）。
             if hasattr(app, 'gate'):
                 result['environment'].update(app.gate.snapshot())
@@ -186,7 +202,7 @@ def history_entry(db, store, book, row, *, local, stopped=None, project=None, av
 
 
 def detail(app, request):
-    context = context_for(app, request.query.get('checkout'), fallback=True)
+    context = read_context(app, request)
     key = request.query.get('key', '')
     found, derived = scene_board(context, active_filters(request))
     if key not in found['scenarios']:
@@ -244,32 +260,84 @@ def note_entry(note):
                 resolved_at=local_time(note['resolved_at']) if note['resolved_at'] else None)
 
 
+def recent(app):
+    app.reload()
+    return checkout_store.recent(app.store, app.project)
+
+
+def read_context(app, request):
+    if hasattr(request, 'context'):
+        return request.context
+    checkouts = recent(app)
+    _, name, _ = selected(app, request, checkouts)
+    return Context(app.project, app.store, next(c for c in checkouts if c.name == name))
+
+
+def selected(app, request, checkouts):
+    cookie = SimpleCookie()
+    try:
+        cookie.load(request.headers.get('Cookie', ''))
+    except CookieError:
+        pass
+    key = 'iteration-' + app.project.name.encode().hex()
+    names = {c.name for c in checkouts}
+    requested = request.query.get('checkout')
+    last = unquote(cookie[key].value) if key in cookie else None
+    current = next(name for name in (requested, last, checkouts[0].name) if name in names)
+    return key, current, bool(requested and requested not in names)
+
+
+def board_page(path, access='lan'):
+    from . import pages
+
+    def decorate(handler):
+        @route('GET', r'/p/([^/]+)' + path, access)
+        def show(app, request):
+            if request.arg(1) != app.project.name:
+                reject(404, 'project-not-found', 'project', '项目不存在')
+            checkouts = recent(app)
+            key, current, missing = selected(app, request, checkouts)
+            redirect = path in pages.ITERATION and not request.query.get('checkout')
+            request.query['checkout'] = current
+            if redirect:
+                response = Response(302, b'', 'text/plain', [('Location', request.path + '?' + urlencode(request.query))])
+            else:
+                request.context = Context(app.project, app.store, next(c for c in checkouts if c.name == current))
+                request.frame = dict(current=current, missing=missing, cached=app.iterations, query=request.query,
+                                     branches={c.name: status.branch_label(checkout_store.branch_of(app.project, c)) for c in checkouts})
+                response = handler(app, request)
+            response.headers.append(('Set-Cookie', f'{key}={quote(current, safe="")}; Path=/; SameSite=Lax; Max-Age=31536000'))
+            return response
+        return show
+    return decorate
+
+
 @route('GET', '/', 'lan')
 def home(app, request):
-    return Response(302, b'', 'text/plain; charset=utf-8', [('Location', f'/p/{quote(app.project.name)}')])
+    query = urlencode(request.query)
+    location = '/p/' + quote(app.project.name) + ('?' + query if query else '')
+    return Response(302, b'', 'text/plain', [('Location', location)])
 
 
-@route('GET', r'/p/([^/]+)', 'lan')
+@board_page('')
 def home_page(app, request):
-    from . import pages
-    if request.arg(1) != app.project.name:
-        reject(404, 'project-not-found', 'project', '项目不存在')
-    return html_response(pages.home(app.project.name, home_data(app), local=request.local, operator=operator_for(request)))
-
-
-def home_data(app):
-    from . import overview
-    return overview.home([Context(app.project, app.store, checkout) for checkout in app.checkouts()])
+    from . import pages, overview
+    data = overview.home(request.context)
+    return html_response(pages.home(app.project.name, data, local=request.local, frame=request.frame, operator=operator_for(request)))
 
 
 @route('GET', '/api/home', 'lan')
 def home_api(app, request):
-    return json_response(home_data(app))
+    from . import overview
+    return json_response(overview.home(read_context(app, request)))
 
 
-@route('GET', '/api/home/count', 'lan')
-def home_count(app, request):
-    return json_response(dict(count=home_data(app)['count']))
+@route('GET', '/api/iterations', 'lan')
+def iterations_api(app, request):
+    from . import overview
+    data = overview.iterations([Context(app.project, app.store, c) for c in recent(app)])
+    app.iterations = data
+    return json_response(data)
 
 
 @route('POST', '/api/choice/seen', 'lan')
@@ -290,20 +358,16 @@ def choice_answer(app, request):
     return json_response(choices.answer(app.store, request.json_field('answers'), signer_for(request), 'board'))
 
 
-@route('GET', r'/p/([^/]+)/scenes', 'lan')
+@board_page('/scenes')
 def workbench(app, request):
-    if request.arg(1) != app.project.name:
-        reject(404, 'project-not-found', 'project', '项目不存在')
     from .pages import workbench as page
-    return html_response(page(app.project.name, local=request.local, operator=operator_for(request)))
+    return html_response(page(app.project.name, local=request.local, frame=request.frame, operator=operator_for(request)))
 
 
-@route('GET', r'/p/([^/]+)/settings', 'local')
+@board_page('/settings', 'local')
 def settings_page(app, request):
-    if request.arg(1) != app.project.name:
-        reject(404, 'project-not-found', 'project', '项目不存在')
     from .pages import settings as page
-    return html_response(page(app.project.name, operator=operator_for(request)))
+    return html_response(page(app.project.name, frame=request.frame, operator=operator_for(request)))
 
 
 @route('GET', '/api/board', 'lan')
@@ -480,7 +544,7 @@ VISIBLE_WORK = "(kind IN ('run', 'distill') OR (kind='draft' AND json_extract(sc
 def runs_api(app, request):
     """运行记录：每行一次执行（一次无头会话启动连同它产生的运行，或会话自己准备的一次运行），新到旧每页 20 条。
     before 是上一页最后一行的开始时间；还有更早的记录时返回 next。各次会话、日志、尚未裁决的场景与服务停启经 /api/runs/detail 取。"""
-    context = context_for(app, request.query.get('checkout'), fallback=True)
+    context = read_context(app, request)
     before = request.query.get('before') or None
     clause = ' AND {column} < ?' if before else ''
     sql = ("SELECT 'launch' AS type, id, started_at AS at FROM launches WHERE checkout=?" + clause.format(column='started_at')
@@ -520,7 +584,6 @@ def runs_api(app, request):
             item['at'] = entry['at']
             items.append(item)
     return json_response(dict(ok=True, local=request.local, checkout=context.checkout.name,
-                              checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()],
                               items=items, next=rows[RUNS_PAGE - 1]['at'] if len(rows) > RUNS_PAGE else None))
 
 
@@ -555,21 +618,20 @@ def launch_log(app, request):
     return Response(200, raw, 'text/plain; charset=utf-8')
 
 
-@route('GET', r'/p/([^/]+)/runs', 'lan')
+@board_page('/runs')
 def runs_page(app, request):
     from .pages import runs as page
-    return html_response(page(app.project.name, local=request.local, operator=operator_for(request)))
+    return html_response(page(app.project.name, local=request.local, frame=request.frame, operator=operator_for(request)))
 
 
-@route('GET', r'/p/([^/]+)/report', 'lan')
+@board_page('/report')
 def report_page(app, request):
     from . import reports
     from .pages import report as page
-    requested = request.query.get('checkout')
-    context = context_for(app, requested, fallback=True)
+    context = request.context
     active = active_filters(request)
     file = request.query.get('file') or None
-    scope = request.query.get('scope') or None
+    scope = request.query.get('scope') or 'current'
     try:
         scenes, derived = reports.collect(context, file=file, active=active, scope=scope)
     except ValueError as error:
@@ -590,33 +652,42 @@ def report_page(app, request):
         shipped = releases.load(db, app.store.product).listing()
     environments = list(app.project.environments) + [name for name in recorded if name not in app.project.environments]
     return html_response(page(app.project.name, context.checkout.name, markdown, set(scenes), local=request.local,
-                              branch=branch, missing_view=bool(requested and requested != context.checkout.name),
-                              operator=operator_for(request), file=file, active=active, branches=branches,
+                              branch=branch,
+                              frame=request.frame, operator=operator_for(request), file=file, active=active, branches=branches,
                               environments=environments, scope=scope, releases=shipped))
 
 
-@route('GET', r'/p/([^/]+)/releases', 'lan')
+@board_page('/releases')
 def releases_page(app, request):
     """上线记录：每次上线的名称、时间、分支、场景数，上线时各状态的条数与现在的差别。内网只能查看，登记与删除只在本机。"""
     from . import releases
     from .pages import releases as page
-    requested = request.query.get('checkout')
-    context = context_for(app, requested, fallback=True)
+    context = request.context
     with app.store.records() as db:
         listing = releases.load(db, app.store.product).listing()
     directory = context.checkout.scenarios_dir(app.project, readable=True)
     found = scenarios.scan(directory, set(app.project.entries)) if directory else dict(files={}, scenarios={})
     items = [dict(item, at=local_time(item['at']), detail=releases.summary(context, item['id'], found=found)) for item in listing]
-    return html_response(page(app.project.name, context.checkout.name, items, pending=releases.pending_choices(context), local=request.local, operator=operator_for(request),
-                              branch=checkout_store.branch_of(app.project, context.checkout),
-                              missing_view=bool(requested and requested != context.checkout.name)))
+    pending = releases.pending_choices(context) if request.local else {}
+    return html_response(page(app.project.name, context.checkout.name, items, pending=pending, local=request.local,
+                              frame=request.frame, operator=operator_for(request),
+                              branch=checkout_store.branch_of(app.project, context.checkout)))
+
+
+@route('GET', '/api/release/pending', 'local')
+def release_pending(app, request):
+    from . import releases
+    context = context_for(app, request.query.get('checkout'))
+    ref = request.query.get('ref')
+    rules = releases._at_ref(context, ref)[2] if ref else None
+    return json_response(dict(ok=True, pending=releases.pending_choices(context, request.query.get('branch'), rules)))
 
 
 @route('GET', '/api/release', 'lan')
 def release_api(app, request):
     """一次上线的记录；给 scenario 时带那条场景上线时的那一版内容。"""
     from . import releases
-    context = context_for(app, request.query.get('checkout'), fallback=True)
+    context = read_context(app, request)
     number = request.query.get('id', '')
     if not number.isdigit():
         reject(422, 'release-invalid', 'id', '须给出上线编号')
@@ -642,12 +713,11 @@ def release_remove_api(app, request):
     return json_response(releases.remove(context, release))
 
 
-@route('GET', r'/p/([^/]+)/attention', 'lan')
+@board_page('/attention')
 def attention_page(app, request):
     from . import ledger
     from .pages import attention as page
-    requested = request.query.get('checkout')
-    context = context_for(app, requested, fallback=True)
+    context = request.context
     directory = context.checkout.scenarios_dir(app.project, readable=True)
     found = scenarios.scan(directory, set(app.project.entries)) if directory else dict(files={}, scenarios={})
     scenes = found['scenarios']
@@ -657,10 +727,8 @@ def attention_page(app, request):
         items = ledger.open_attention(db, app.store, local=request.local, checkout=context.checkout.name, scenes=scenes)
         waiting = notes.awaiting(db, app.store)
     items = [dict(item, created_at=local_time(item['created_at'])) for item in items]
-    return html_response(page(app.project.name, context.checkout.name, items, local=request.local, operator=operator_for(request),
-                              notes=waiting, branch=checkout_store.branch_of(app.project, context.checkout),
-                              missing_view=bool(requested and requested != context.checkout.name),
-                              branches={c.name: checkout_store.branch_of(app.project, c) for c in app.checkouts()}))
+    return html_response(page(app.project.name, context.checkout.name, items, local=request.local, frame=request.frame, operator=operator_for(request),
+                              notes=waiting, branch=checkout_store.branch_of(app.project, context.checkout)))
 
 
 @route('POST', '/api/attention/resolve', 'local')
@@ -676,7 +744,7 @@ def attention_resolve_api(app, request):
                                                        note=note if isinstance(note, str) else None, checkout=context.checkout))
 
 
-@route('GET', r'/p/([^/]+)/notes', 'lan')
+@board_page('/notes')
 def notes_page(app, request):
     """产品备注：等人处理的（不符报告、运行提出未经人确认）排在前面；本机可以确认、改写、删除，内网只读。"""
     from . import notes
@@ -686,7 +754,7 @@ def notes_page(app, request):
     with app.store.records() as db:
         chars = notes.product_chars(db, app.store)
     return html_response(page(app.project.name, items, chars=chars, limit=notes.PRODUCT_LIMIT, days=notes.PROPOSAL_DAYS,
-                              local=request.local, operator=operator_for(request)))
+                              local=request.local, frame=request.frame, operator=operator_for(request)))
 
 
 def note_change(app, request, **options):
@@ -721,7 +789,7 @@ def attach(app):
 
 # ---- 收件箱、答复、场景批注、SOP 原文 ----
 
-@route('GET', r'/p/([^/]+)/inbox', 'lan')
+@board_page('/inbox')
 def inbox_page(app, request):
     from . import authoring
     from .pages import inbox as page
@@ -729,7 +797,7 @@ def inbox_page(app, request):
         # 收件箱列出全部条目（待合并在前），同一产品各台机器看到的是同一份。
         items = authoring.inbox_rows(db, app.store.product)
     items = [i for i in items if i['status'] == 'pending'] + [i for i in reversed(items) if i['status'] != 'pending'][:20]
-    return html_response(page(app.project.name, items, local=request.local, operator=operator_for(request)))
+    return html_response(page(app.project.name, items, local=request.local, frame=request.frame, operator=operator_for(request)))
 
 
 @route('POST', '/api/inbox', 'lan')
@@ -770,19 +838,16 @@ def signer_for(request):
 
 def guide_data(app, request):
     from . import review
-    context = context_for(app, request.query.get('checkout'), fallback=True)
+    context = read_context(app, request)
     result = review.show(context, local=request.local)
     result['selected'] = request.query.get('sop')
-    result['checkouts'] = [dict(name=c.name, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()]
     return result
 
 
-@route('GET', r'/p/([^/]+)/guides', 'lan')
+@board_page('/guides')
 def guides_page(app, request):
     from . import pages
-    if request.arg(1) != app.project.name:
-        reject(404, 'project-not-found', 'project', '项目不存在')
-    return html_response(pages.guides(app.project.name, guide_data(app, request), local=request.local, operator=operator_for(request)))
+    return html_response(pages.guides(app.project.name, guide_data(app, request), local=request.local, frame=request.frame, operator=operator_for(request)))
 
 
 @route('GET', '/api/guides', 'lan')
@@ -799,10 +864,10 @@ def check_api(app, request):
     return json_response(dict(ok=True, **app.launcher.advance(context.checkout, sop)))
 
 
-@route('GET', r'/p/([^/]+)/sop', 'lan')
+@board_page('/sop')
 def sop_page(app, request):
     from .pages import sop as page
-    return html_response(page(app.project.name, local=request.local, operator=operator_for(request)))
+    return html_response(page(app.project.name, local=request.local, frame=request.frame, operator=operator_for(request)))
 
 
 @route('GET', '/api/sop', 'lan')
@@ -811,7 +876,7 @@ def sop_api(app, request):
     from . import authoring
     from .sop_markdown import sections
     from . import sop_rules
-    context = context_for(app, request.query.get('checkout'), fallback=True)
+    context = read_context(app, request)
     directory = context.checkout.scenarios_dir(app.project, readable=True)
     changes = scene_board(context)[1]['inflight'] if directory else None
     with context.store.records() as db:
@@ -851,15 +916,14 @@ def sop_api(app, request):
         # 只写了哪几份只在本机的，没有要处理的，左树不标。
         documents.append(dict(name=path.name, sections=parts, source_prompts=mine['text'] if mine else [], source_alert=bool(
             mine and any(mine[field] for field in ('changed', 'behind', 'others', 'elsewhere', 'note', 'unread')))))
-    return json_response(dict(ok=True, checkout=context.checkout.name,
-                              checkouts=[dict(name=c.name, kind=c.kind, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()], documents=documents))
+    return json_response(dict(ok=True, checkout=context.checkout.name, documents=documents))
 
 
 @route('GET', '/api/inflight', 'lan')
 def inflight_api(app, request):
     """一条规则或场景的线上、本检出、别处各版内容；别处也在改时工作台与 SOP 页据此展开对方那版。"""
     from . import inflight
-    context = context_for(app, request.query.get('checkout'), fallback=True)
+    context = read_context(app, request)
     result = inflight.show(context, request.query.get('target', ''))
     result['others'] = inflight_people(result['others'])
     return json_response(result)
@@ -875,7 +939,7 @@ def mcp_addresses(app, request):
     return [address + '/mcp' for address in app.addresses]
 
 
-@route('GET', r'/p/([^/]+)/rules', 'lan')
+@board_page('/rules')
 def rules_page(app, request):
     from . import online
     from .errors import APIError
@@ -898,7 +962,7 @@ def rules_page(app, request):
     listed = doubts.listing(context)
     return html_response(page(app.project.name, catalog=catalog, results=results, query=query, detail=detail, problem=problem,
                               doubts=listed['doubts'], counts=listed['counts'], addresses=mcp_addresses(app, request), lan=app.lan,
-                              local=request.local, operator=operator_for(request)))
+                              local=request.local, frame=request.frame, operator=operator_for(request)))
 
 
 @route('GET', '/api/rules', 'lan')

@@ -9,7 +9,7 @@ related: ["decisions/2026-12-01-fix-and-guard-reduced-to-facts.md", "decisions/2
 ---
 # 守护索引只记场景沉淀成了哪些测试：看板不运行测试、不删改已有条目，代码改动不改变场景状态
 
-守护索引是产品仓库的 `<scenarios.path>/regression.yaml`，随检出与分支走，只回答“这个场景沉淀成了哪些测试”。只接受 `version: 3`：`guards` 是场景编号 → `{fingerprint, tests: [{repo, path, name}]}`，`fingerprint` 是沉淀时的场景指纹。出现格式外字段或值不合格时整份索引不合格；`regression.yaml` 是符号链接（含失效的，先判 `is_symlink()`）、目录等非普通文件也不合格，路径确实不存在才按空索引：`status --json` 的 `guard_index` 与工作台概况写明文件与问题，各场景按没有条目显示，`distill submit` 拒绝写入；不读其他格式。校验先看键的类型再排序。旧版不转换：问题文字写明怎样改写（`version: 2` 去掉键里的“<文件>#”、`version` 改为 3），由使用者改写。
+守护索引是产品仓库的 `<scenarios.path>/regression.yaml`，随检出与分支走，只回答“这个场景沉淀成了哪些测试”。只接受 `version: 3`：`guards` 是场景编号 → `{fingerprint, tests: [{repo, path, name}]}`，`fingerprint` 是沉淀时的场景指纹。出现格式外字段或值不合格时整份索引不合格；`regression.yaml` 是符号链接（含失效的，先判 `is_symlink()`）、目录等非普通文件也不合格，路径确实不存在才按空索引：`status --json` 的 `guard_index` 与工作台“要注意的”写明文件与问题，各场景按没有条目显示，`distill submit` 拒绝写入。校验先看键的类型再排序。旧版不转换：问题文字写明怎样改写（`version: 2` 去掉键里的“<文件>#”、`version` 改为 3），由使用者改写。
 
 测试由项目自己的 CI 运行、开发者审核。看板不运行测试、不记测试结果；代码改动不改变场景状态，没有“待复测”。
 

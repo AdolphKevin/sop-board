@@ -30,7 +30,7 @@
 
 - **提出**：`sop-board doubt raise --title <一句话> --text <现象、原来的预期、为什么与口径对不上> [--rule <规则引用>]`。没有规则覆盖这个业务点时不带 `--rule`；别人提出的加 `--as <姓名>`。
 - **查看**：`sop-board doubt list`（缺省列还没写回的）、`sop-board doubt show <编号>`。`rule_changed` 为 true 表示提出之后线上这条规则改过，决定与写回时对照现在的原文。
-- **转达决定**：使用者在对话里说出了决定时，`sop-board doubt decide <编号> --text <使用者的决定原文>`；决定是别人做的，加 `--as <做决定的人>`。他也可以在看板首页点“去定”，在“线上口径”页署名决定。
+- **转达决定**：使用者在对话里说出了决定时，`sop-board doubt decide <编号> --text <使用者的决定原文>`；决定是别人做的，加 `--as <做决定的人>`。他也可以在看板的“线上口径”页署名决定，顶栏“线上口径”旁的数字就是等人定的件数。
 - **写回**：`state` 为 `decided` 的存疑，按决定改业务 SOP 的对应规则（没有规则覆盖的，新增一条规则），步骤见 [author-sop.md](author-sop.md)，提交时带上存疑编号：`sop-board sop submit --file <该 SOP> --settles <编号>`，提交成功后这条存疑随之关闭。决定是维持现有口径并作了澄清的，把澄清写进这条规则，同样带 `--settles` 提交。决定是原文已经写明、一个字都不用改的，`sop-board doubt close <编号> --note <原文里回答这个疑问的那句话>`。
 
 完成的标志：`sop-board doubt list` 里没有 `decided` 的存疑，剩下的 `open` 逐条报告给了使用者。

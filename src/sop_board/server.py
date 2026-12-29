@@ -91,6 +91,7 @@ class App:
         from . import envs
         self.project, self.store = project, store
         self.port, self.lan = port, lan
+        self.iterations = dict(items=[], doubts=0)
         self.addresses, self.registered = [], False
         # 对等令牌：带 --lan 时登记到业务记录库，别的看板凭它读取本机证据。
         self.peer_token = __import__('secrets').token_urlsafe(24) if lan else None
@@ -552,7 +553,7 @@ def serve(project, *, port=8787, lan=False, after_pid=None):
     from . import peers
     peers.ensure_registered(app)
     app.token = daemon.write_state(project, os.getpid(), actual, addresses, app.started_at)
-    app.checkouts()
+    home = checkouts.home_path(project, checkouts.recent(store, project)[0].name)
     app.activity.start()
     if app.handed_over:
         # 状态文件写好之后再删交接记录：等待重启的 CLI 看到的总是旧进程、正在重启或新进程之一。
@@ -567,9 +568,9 @@ def serve(project, *, port=8787, lan=False, after_pid=None):
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
     print(f'Flow Board · 项目 {project.name}', flush=True)
-    print(f'本机：http://127.0.0.1:{actual}', flush=True)
+    print(f'本机：http://127.0.0.1:{actual}{home}', flush=True)
     for address in addresses:
-        print(f'内网：{address}', flush=True)
+        print(f'内网：{address}{home}', flush=True)
     try:
         server.serve_forever(poll_interval=.5)
     except KeyboardInterrupt:

@@ -18,11 +18,11 @@
 每条带着当时运行的分支、环境与产出机器。
 未执行记录（运行记录里的未执行清单）不参与推导，只显示在场景详情里。
 
-上线登记（releases.py）不改变状态，只把场景分成两类：
+上线登记（releases.py）不改变状态。场景范围还取决于分支归属：
 - 已上线：当前内容（编号 + 指纹）出现在某次上线记录里，归到带它上线的那一次（与上一次上线相比新增或改过时登记的那次）。
   其中现在不是通过、上线之后也没有新结果的是“上线遗留”，
   单列为“已上线”，不进自动范围、不计入各状态的计数；上线之后有了新结果的照新结果算。
-- 本迭代：其余的场景版本，新增（编号没上线过）或口径变更（编号上线过别的内容）。
+- 本迭代：本分支自己新增或改过、未上线的场景。没有可用的分支信息时只扣掉上线记录。
 范围（scope_of）决定工作台、status、scenario list 与报告列出哪些场景：current 只列本迭代，all 列全部，release:<上线编号> 列那次带上线的。
 """
 from collections import namedtuple
@@ -41,7 +41,7 @@ ELSEWHERE = {'blocked': '受阻', 'skip': '跳过', 'not-executed': '未执行'}
 NO_BRANCH = '（无分支）'
 # 结论可以按哪些结果字段筛选；接口与页面接受同名查询参数，CLI 的参数名见 cli.FILTER_FLAGS。
 FILTER_FIELDS = {'branch': '分支', 'environment': '环境'}
-# 列出哪些场景：本迭代（上次上线以来新增或改过口径的）、全部，或某次上线（release:<上线编号>）。没有上线记录时本迭代与全部相同。
+# 列出哪些场景：本迭代（本分支自己的改动）、全部，或某次上线（release:<上线编号>）。
 SCOPES = {'current': '本迭代', 'all': '全部'}
 SCOPE_RELEASE = re.compile(r'release:([0-9]+)')
 SHIPPED = '已上线'
@@ -299,25 +299,45 @@ def scope_of(book, value):
 
 
 def narrow(book, scenes, scope):
-    """按范围取场景：本迭代是当前内容没上线过的（新增与口径变更，含待核对）；某次上线是当前内容由那次上线带上线的。"""
+    """按范围取场景：本迭代取归属本分支的改动；某次上线是当前内容由那次上线带上线的。"""
     if scope['kind'] == 'all':
         return scenes
     if scope['kind'] == 'current':
-        return {key: scene for key, scene in scenes.items() if book.releases.shipped(scene['id'], scene['fingerprint']) is None}
+        return {key: scene for key, scene in scenes.items() if key in book.current}
     members = book.releases.members[scope['release']]
     return {key: scene for key, scene in scenes.items() if (scene['id'], scene['fingerprint']) in members}
 
 
-def iteration(book, scenes):
-    """全部场景相对上线记录的分布：本迭代新增、本迭代口径变更、已上线。没有上线记录时都算新增。"""
-    counts = dict(new=0, changed=0, shipped=0)
-    for scene in scenes.values():
-        if book.releases.shipped(scene['id'], scene['fingerprint']):
+def iteration(context, book, scenes, base, mine, registered, others):
+    """一次划分全部场景。别的分支先写出的那一版，那个分支现在还在改这条场景时归它：它后来又改过、这里留着旧版的也一样。
+    others 已滤去合入线上的改动。"""
+    from . import checkouts
+    branch = book.viewer.branch
+    compare = context.project.online_branch and branch != context.project.online_branch and (base or registered)
+    online = base['online']['scenes'] if base else {}
+    elsewhere = [row for row in others if row['kind'] == 'scenario']
+    changing = {(row['target'], row['branch']) for row in elsewhere}
+    origins = {(row['target'], row['digest']): row['origin'] for row in (*registered.values(), *elsewhere)}
+    counts = dict(new=0, changed=0, shipped=0, inherited=[])
+    inherited = {}
+    book.current = set()
+    for key, scene in scenes.items():
+        target, digest = scene['id'], scene['fingerprint']
+        ref = ('scenario', target)
+        if book.releases.shipped(target, digest) or (compare and mine.get(ref, {}).get('digest') != digest):
             counts['shipped'] += 1
-        elif book.releases.previous(scene['id']):
-            counts['changed'] += 1
-        else:
-            counts['new'] += 1
+            continue
+        origin = origins.get((target, digest))
+        if compare and origin and origin != branch and (target, origin) in changing:
+            inherited[origin] = inherited.get(origin, 0) + 1
+            continue
+        book.current.add(key)
+        changed = book.releases.previous(target) or (compare and (target in online or mine[ref]['base']))
+        counts['changed' if changed else 'new'] += 1
+    if inherited:
+        with context.store.local() as db:
+            local = {checkouts.branch_of(context.project, c): c.name for c in checkouts.active(db)}
+        counts['inherited'] = [dict(branch=branch_label(name), checkout=local.get(name), count=n) for name, n in inherited.items()]
     return counts
 
 

@@ -172,7 +172,7 @@ def counts(db, product):
 
 
 def counts_for(store):
-    """口径存疑各状态的条数，给 status 与工作台概况提示还有几条等人决定、几条等写回。"""
+    """口径存疑各状态的条数，给 status 提示还有几条等人决定、几条等写回。"""
     with store.records() as db:
         return counts(db, store.product)
 
