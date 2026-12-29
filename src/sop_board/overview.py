@@ -15,17 +15,20 @@ LABELS = {'pass': '通过', 'fail': '和说好的不一样', 'blocked': '没验�
           'not-run': '还没验', 'skip': '跳过', 'draft': '待核对'}
 
 
-def decisions(db, product, branch, rules, base):
+def decisions(db, product, branch, rules, base, texts=None):
     items = choices.select(db, product, branch or '', rules, base)
-    public = ('id', 'sop', 'kind', 'late', 'title', 'situation', 'options', 'reason', 'answer', 'answered_by', 'effective',
+    public = ('id', 'sop', 'kind', 'line', 'quotes', 'unseen', 'title', 'situation', 'options', 'reason', 'answer', 'answered_by', 'effective',
               'waiting', 'owner', 'written', 'rules', 'behind')
-    items = [{field: item[field] for field in public} for item in items]
+    items = [dict({field: item[field] for field in public}, group=choices.group(item['sop'], texts or {})) for item in items]
     waiting = [i for i in items if i['waiting']]
-    decided = [i for i in items if i['owner'] == 'ai' and not i['answer']]
+    unseen = [i for i in items if i['unseen']]
+    seen = [i for i in items if i['kind'] == 'tell' and not i['unseen'] and not i['answer']]
     answered = [i for i in items if i['answer']]
-    groups = dict(waiting=waiting, decided=decided, to_write=choices.unwritten(items))
+    groups = dict(waiting=waiting, unseen=unseen, to_write=choices.unwritten(items))
     short = {key: [dict(id=i['id'], title=i['title']) for i in values] for key, values in groups.items()}
-    return dict(choices=short, waiting=waiting, decided=decided, answered=answered, say=choices.say(waiting),
+    refs = {sop_rules.reference(file, rule['rule']) for file, entries in rules.items() for rule in entries}
+    short['to_fix'] = [dict(id=i['id'], title=i['title'], rule=i['rule']) for i in choices.fixes(db, product, branch or '', refs)]
+    return dict(choices=short, waiting=waiting, unseen=unseen, seen=seen, answered=answered,
                 behind=sum(i['behind'] for i in answered))
 
 
@@ -104,8 +107,7 @@ def name_of(view, scenes, items):
         counts[items[0]['sop']] = 1
     names = []
     for sop, _ in counts.most_common(2):
-        title = re.search(r'^#[ \t]+(.+)$', view.texts.get(sop, ''), re.M)
-        names.append(re.sub(r'（[^）]*）|\([^)]*\)', '', title[1]).strip() if title else sop)
+        names.append(choices.group(sop, view.texts))
     return '、'.join(names) + (f'等 {len(counts)} 份' if len(counts) > 2 else '')
 
 
@@ -115,12 +117,15 @@ def section(context, view, db):
     view.load(db)
     book = status.Book(db, viewer)
     scenes = status.narrow(book, view.scenes, status.scope_of(book, 'current'))
-    data = decisions(db, viewer.product, viewer.branch, view.rules, view.base)
+    from . import source_review
+    data = decisions(db, viewer.product, viewer.branch, view.rules, view.base, view.texts)
+    data['check'], _ = source_review.plan(view, db)
+    data['say'] = choices.say(data['waiting'], data['check'])
     board = status.board(book, scenes)
     actions = personal(db, context.store, checkout.name, board['items'])
-    items = data['waiting'] + data['decided'] + data['answered']
+    items = data['waiting'] + data['unseen'] + data['seen'] + data['answered']
     invalid = scenarios.invalid_files(view.found)
-    if not scenes and not items and not actions and not invalid:
+    if not scenes and not items and not actions and not invalid and data['check']['state'] == 'none':
         return
     with context.store.local() as local:
         running = local.execute("SELECT 1 FROM launches WHERE checkout=? AND kind='run' AND status='running' "
@@ -132,13 +137,17 @@ def section(context, view, db):
     if invalid:
         issue = review.file_notice(invalid)
         notice = dict(text=f"{issue['amount'][0]} 个{issue['title']}读不出来", say=issue['say'])
+    result = results(board, scenes, actions, running)
+    if result['state'] == 'pass' and data['unseen']:
+        result['headline'] += f"，还有 {len(data['unseen'])} 件你没看过"
     return dict(checkout=checkout.name, branch=status.branch_label(viewer.branch), name=name_of(view, scenes, items),
-                actions=actions, notice=notice, guides=ready, result=results(board, scenes, actions, running), **data)
+                actions=actions, notice=notice, guides=ready, result=result, **data)
 
 
 def unreadable(context):
     return dict(checkout=context.checkout.name, branch=status.branch_label(checkouts.branch_of(context.project, context.checkout)),
-                name='', notice=dict(text='场景目录读不出来', say='检查场景目录'), actions=[], waiting=[], decided=[], answered=[],
+                name='', notice=dict(text='场景目录读不出来', say='检查场景目录'), actions=[], waiting=[], unseen=[], seen=[], answered=[],
+                check=dict(state='none', text='场景目录读不出来。', launch=None),
                 behind=0, result=None, guides=False, say='')
 
 
@@ -177,7 +186,12 @@ def shown(items, line):
     return [*map(line, head), *([f'- 另有 {len(items) - len(head)} 件，看板首页都列着'] if len(head) < len(items) else [])]
 
 
-def render(data):
+def lists_unseen(section, release):
+    """AI 替他定的、他没看过的，这次要不要逐件列：都通过了，或准备上线。"""
+    return release or section['result'] and section['result']['state'] == 'pass'
+
+
+def render(data, release=False):
     """会话原样放进答复的汇总，Markdown。"""
     parts = ['**要你定的**']
     if not data['count']:
@@ -188,10 +202,11 @@ def render(data):
     lines.extend(f"- {d['title']}（{d['raised_by']} 提出的口径存疑）" for d in data['doubts'])
     parts.append('\n'.join(lines))
     for s in data['sections']:
-        if s['decided']:
-            parts.append('**我替你定的**')
-            parts.append('\n'.join(shown(s['decided'], lambda i: '- ' + ('后来发现：' if i['late'] else '')
-                                         + f"{i['title']} → {i['effective']}。依据：{choices.sentence(i['reason'])}")))
+        if items := s['unseen']:
+            if lists_unseen(s, release):
+                parts.append(choices.say(items, s['check'], release=True))
+            else:
+                parts.append(f'我替你定了 {len(items)} 件，你还没看过，看板首页列着。')
         if s['behind']:
             parts.append(f"你定的 {s['behind']} 件我还没照着做。")
     parts.append('**结果**')

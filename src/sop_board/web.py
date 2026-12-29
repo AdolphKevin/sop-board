@@ -272,6 +272,18 @@ def home_count(app, request):
     return json_response(dict(count=home_data(app)['count']))
 
 
+@route('POST', '/api/choice/seen', 'lan')
+def choice_seen(app, request):
+    from . import choices
+    return json_response(choices.seen(app.store, request.json_field('ids'), signer_for(request)))
+
+
+@route('POST', '/api/choice/check', 'local')
+def choice_check(app, request):
+    context = context_for(app, request.json_field('checkout'))
+    return json_response(dict(ok=True, **app.launcher.advance(context.checkout, retry_rules=True)))
+
+
 @route('POST', '/api/choice/answer', 'lan')
 def choice_answer(app, request):
     from . import choices
@@ -402,6 +414,10 @@ def run_detail(app, db, row, *, local):
         item['guide_check'] = True
         if 'problems' in summary:
             item['findings'] = {k: summary[k] for k in ('checked', 'problems', 'missing')}
+    if row['kind'] == 'draft' and json.loads(row['scope'])[0] == 'check-sources':
+        item['step'] = 'checking-rules'
+        if 'checked' in summary:
+            item['findings'] = {k: len(summary[k]) for k in ('checked', 'annotations', 'choices', 'stale')}
     if row['kind'] == 'draft' and 'gaps' in summary:
         item['findings'] = {k: summary[k] for k in ('gaps', 'titles', 'unspecified')}
     if row['kind'] == 'run':
@@ -457,7 +473,7 @@ def run_counts(runs):
 
 
 # 会话直接准备的核对也进运行记录，编写工作不在这里显示。
-VISIBLE_WORK = "(kind IN ('run', 'distill') OR (kind='draft' AND json_extract(scope,'$[0]') IN ('check','check-guide','guide')))"
+VISIBLE_WORK = "(kind IN ('run', 'distill') OR (kind='draft' AND json_extract(scope,'$[0]') IN ('check','check-guide','check-sources','guide')))"
 
 
 @route('GET', '/api/runs', 'lan')
@@ -489,6 +505,7 @@ def runs_api(app, request):
                     item['rules'] = len({ref for run in detail['runs'] for ref in run['scope']})
                     results = [run['findings'] for run in detail['runs'] if 'findings' in run]
                     item['guide_check'] = detail['guide_check']
+                    item['step'] = detail.get('step')
                     if results:
                         item['findings'] = {k: sum(result.get(k, 0) for result in results) for k in results[-1]}
             else:
@@ -498,7 +515,7 @@ def runs_api(app, request):
                             started_at=detail['started_at'], ended_at=detail['ended_at'], scenarios=len(detail['scope']),
                             requested_by=detail.get('operator'), **run_counts([detail]))
                 if detail['kind'] == 'draft':
-                    item.update(kind='check', guide_check=detail.get('guide_check'), findings=detail.get('findings'),
+                    item.update(kind='check', step=detail.get('step'), guide_check=detail.get('guide_check'), findings=detail.get('findings'),
                                 sops=len({r.split('#')[0] for r in detail['scope']}), rules=len(detail['scope']))
             item['at'] = entry['at']
             items.append(item)
@@ -590,7 +607,7 @@ def releases_page(app, request):
     directory = context.checkout.scenarios_dir(app.project, readable=True)
     found = scenarios.scan(directory, set(app.project.entries)) if directory else dict(files={}, scenarios={})
     items = [dict(item, at=local_time(item['at']), detail=releases.summary(context, item['id'], found=found)) for item in listing]
-    return html_response(page(app.project.name, context.checkout.name, items, local=request.local, operator=operator_for(request),
+    return html_response(page(app.project.name, context.checkout.name, items, pending=releases.pending_choices(context), local=request.local, operator=operator_for(request),
                               branch=checkout_store.branch_of(app.project, context.checkout),
                               missing_view=bool(requested and requested != context.checkout.name)))
 

@@ -2067,6 +2067,7 @@
     if (item.unadjudicated) parts.push(`${running ? '待裁决' : '未裁决'} ${item.unadjudicated}`);
     if (item.guide_check || item.kind === 'check' || item.kind === 'draft') {
       const result = item.findings;
+      if (result && item.step === 'checking-rules') return `核对了 ${result.checked} 条规则，批注 ${result.annotations} 处，要定的事 ${result.choices} 件，已改动 ${result.stale} 条`;
       if (result && item.guide_check) return `判断了 ${result.checked} 行，${result.problems} 处不一致，漏了 ${result.missing} 处`;
       return result ? `缺口 ${result.gaps} 处，标题 ${result.titles} 条，没写明 ${result.unspecified} 条` : '';
     }
@@ -2147,7 +2148,7 @@
             onkeydown: event => { if (event.key === 'Enter') toggle(); }},
           el('td', {class: 'mono nowrap'}, (item.type === 'launch' ? '启动 #' : (item.kind === 'run' ? '运行 #' : item.kind === 'guide' ? '写说明 #' : item.kind === 'check' ? '核对 #' : '沉淀 #')) + item.id),
           el('td', {class: 'nowrap'}, pill(cls, label + (item.type === 'launch' && item.exit_code !== null && item.exit_code !== undefined && item.status !== 'exited' ? `（退出码 ${item.exit_code}）` : ''))),
-          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.guide_check ? '说明核对' : item.kind === 'guide' ? '写说明' : item.kind === 'check' ? '场景核对' : '回归沉淀',
+          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.step === 'checking-rules' ? '拿资料核对规则' : item.guide_check ? '说明核对' : item.kind === 'guide' ? '写说明' : item.kind === 'check' ? '场景核对' : '回归沉淀',
             item.agent ? el('span', {class: 'muted'}, ' · ' + item.agent) : null,
             item.environment ? el('div', {class: 'muted small'}, '环境 ' + item.environment) : null),
           el('td', {class: 'nowrap'}, item.guide_check ? item.sops + ' 份 SOP' : item.kind === 'guide' ? item.scenarios + ' 份 SOP' : item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),

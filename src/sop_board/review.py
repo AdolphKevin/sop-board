@@ -16,7 +16,7 @@ WAITING = re.compile(r'有 (\d+) 处批注没处理')
 
 CHECKER = '独立核对'
 WRITER = '写说明的 AI'
-ACTIONS = {'checking-scenes': '核对场景', 'writing-guide': '写说明', 'checking-guide': '核对说明'}
+ACTIONS = {'checking-rules': '拿资料核对规则', 'checking-scenes': '核对场景', 'writing-guide': '写说明', 'checking-guide': '核对说明'}
 ANSWER, REPLACE = '处理说明页的批注', '把放错位置或引用不到规则的场景改好'       # 使用者在对话里说的话
 LIMIT = 2   # 同样的内容，每一步最多自动做几次
 # 提示词也算“同样的内容”：换了新版，旧版没做成的重新做。
@@ -409,6 +409,8 @@ def preparation(context, view, groups):
             try:
                 entry = launch_batch(row['log']).copy()
             except FileNotFoundError:
+                continue
+            if entry['step'] == 'checking-rules':
                 continue
             if entry['sop'] not in groups and row['status'] != 'running':
                 continue

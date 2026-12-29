@@ -22,7 +22,7 @@ def work_for(context, action, number):
         args.append(number)
     with context.store.local() as db:
         for row in db.execute(sql + ' ORDER BY id DESC', args):
-            if json.loads(row['scope'])[0] in (('check', 'check-guide') if action == 'check' else (action,)):
+            if json.loads(row['scope'])[0] in (('check', 'check-guide', 'check-sources') if action == 'check' else (action,)):
                 return dict(row)
     command = {'write': 'prepare', 'guide': 'guide'}.get(action, 'check --here')
     reject(404, 'work-not-found', 'work', f'本检出没有对应的待提交工作，请核对编号或运行 draft {command}')
@@ -250,7 +250,9 @@ def material(view, selected, directory, *, sections=False, sops=None, extra=()):
             for note in view.notes.get(target, ()):
                 if note['status'] == 'rejected':
                     gap = note['gap']
-                    if gap and 'unspecified' in gap:
+                    if gap and 'says' in gap:
+                        about = f"原句：{gap['text']}\n资料：{gap['source']} 写“{gap['quote']}”\n"
+                    elif gap and 'unspecified' in gap:
                         about = f"可选答复：{'；'.join(gap['answers'])}\n影响：{gap['who']}\n"
                     else:
                         about = f"原句：{gap['clause']}\n原因：{gap['why']}\n建议：{gap['fix']}\n" if gap else ''
@@ -264,11 +266,12 @@ def independent_session(context):
     session = runs.session_id(None, required=False)
     if session:
         with context.store.local() as db:
-            rows = db.execute("SELECT scope,session,result FROM local_work WHERE checkout=? AND kind='draft' "
+            rows = db.execute("SELECT kind,scope,session,result FROM local_work WHERE checkout=? AND kind IN ('draft','author') "
                               "AND status IN ('prepared','submitted')", (context.checkout.id,))
-            if any(json.loads(row['scope'])[0] in ('write', 'guide') and
-                   session in (row['session'], json.loads(row['result'] or '{}').get('submitted_session')) for row in rows):
-                reject(409, 'check-not-independent', 'session', '本会话在这个检出编写过场景或说明，请用 draft check 启动独立核对')
+            if any((row['kind'] == 'author' or json.loads(row['scope'])[0] in ('write', 'guide')) and
+                   session in (row['session'], json.loads(row['result'] or '{}').get('submitted_session'),
+                               *json.loads(row['result'] or '{}').get('submitted_sessions', [])) for row in rows):
+                reject(409, 'check-not-independent', 'session', '本会话在这个检出编写过 SOP、场景或说明，请用 draft check 启动独立核对')
     return session
 
 
@@ -326,8 +329,11 @@ def launch_number():
 
 def check_here(context, sops):
     session = independent_session(context)
-    view = review.read(context, strict=True)
     launch = launch_number()
+    if os.environ.get('SOP_BOARD_CHECK_STEP') == 'checking-rules':
+        from . import source_review
+        return source_review.prepare(context, review.read(context), sops, session, launch)
+    view = review.read(context, strict=True)
     if launch and os.environ.get('SOP_BOARD_CHECK_STEP') == 'checking-guide':
         selected = view.tasks(sops)['guides_to_check']
         if not selected:
@@ -446,6 +452,9 @@ def findings(context, number):
     session = independent_session(context)
     directory = Path(work['dir'])
     document = read_json(directory / 'scope.json', 'work-invalid')
+    if json.loads(work['scope'])[0] == 'check-sources':
+        from . import source_review
+        return source_review.findings(context, work, session, document)
     if json.loads(work['scope'])[0] == 'check-guide':
         return guide_findings(context, work, session, document)
     scope = document.get('rules') if isinstance(document, dict) else None
@@ -518,10 +527,12 @@ def annotate(context, target, text, by, *, at=None, guide=None):
     return dict(ok=True, annotation=number)
 
 
-def resolve(store, items):
+def resolve(context, items):
+    from . import source_review
+    store = context.store
     if not isinstance(items, list) or not items:
         reject(422, 'annotation-invalid', 'file', '请提供非空的处理结果数组')
-    resolved, problems = {}, []
+    resolved, problems, source_notes = {}, [], {}
     with store.records_tx() as db:
         db.lock_sequence()
         for index, item in enumerate(items):
@@ -530,16 +541,25 @@ def resolve(store, items):
                 problems.append(dict(field=str(index), problem='请写明批注编号、是否采纳和处理说明 note'))
                 continue
             key = item['id']
-            if key in resolved or db.value('SELECT status FROM annotations WHERE product=? AND id=?', (store.product, key)) != 'open':
+            row = db.one("SELECT target,gap FROM annotations WHERE product=? AND id=? AND status='open'", (store.product, key))
+            if key in resolved or not row:
                 problems.append(dict(field=str(key), problem=f'批注 #{key} 不存在、重复或已经处理'))
                 continue
             resolved[key] = 'adopted' if item['adopted'] else 'rejected'
+            gap = json.loads(row['gap'] or '{}')
+            if gap.get('says') in ('stated', 'differs'):
+                source_notes[key] = (row['target'], gap)
         if problems:
             raise APIError(422, 'annotation-invalid', problems)
         for item in items:
+            if item['adopted'] and item['id'] in source_notes:
+                source_review.adopt(context, db, item['id'], *source_notes[item['id']])
             db.execute('UPDATE annotations SET status=?, note=?, resolved_at=? WHERE id=? AND product=?',
                        (resolved[item['id']], item['note'].strip(), now(), item['id'], store.product))
-    return dict(ok=True, resolved=[dict(id=k, status=v) for k, v in resolved.items()])
+    result = dict(ok=True, resolved=[dict(id=k, status=v) for k, v in resolved.items()], **progress(context))
+    if source_notes:
+        result['next'] = '重新运行 sop-board choice wait 查看核对结果。'
+    return result
 
 
 def progress(context):

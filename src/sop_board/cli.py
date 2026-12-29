@@ -326,7 +326,8 @@ def cmd_status(args):
         return 0
     decisions = result.get('choices')
     if decisions and any(decisions.values()):
-        print(f"要使用者定 {len(decisions['waiting'])} 件，按建议定了 {len(decisions['decided'])} 件，待写进规则 {len(decisions['to_write'])} 件")
+        print(f"要使用者定 {len(decisions['waiting'])} 件，还没看过 {len(decisions['unseen'])} 件，"
+              f"要照资料改 {len(decisions['to_fix'])} 处，待写进规则 {len(decisions['to_write'])} 件")
     for item in result['notices']:
         print(f"{item['field']}：{item['problem']}")
     print(f"项目 {project.name} · 检出 {context.checkout.name} · 操作者 {result['operator'] or '未设置'}"
@@ -1078,6 +1079,10 @@ def cmd_choice(args):
     context = load(args)
     if args.action == 'add':
         result = choices.add(context, drafts.read_json(Path(args.file), 'choice-invalid'), signer(args))
+    elif args.action == 'wait':
+        result = choices.wait(context, args.timeout)
+        emit(result)
+        return 3 if result.get('timeout') else 0
     elif args.action == 'close':
         result = choices.close(context.store, args.id, args.note)
     elif args.action == 'list':
@@ -1091,15 +1096,29 @@ def cmd_choice(args):
             answer = answer.strip()
             answers.append(dict(id=int(number), **({'option': int(answer)} if answer.isdecimal() else {'text': answer})))
         result = choices.answer(context.store, answers, signer(args), 'session', choices.current(context) if args.rest else None)
-        result['waiting'] = [i for i in choices.current(context) if i['waiting']]
+        current = choices.current(context)
+        result['waiting'] = [i for i in current if i['waiting']]
+        result['unseen'] = sum(i['unseen'] for i in current)
     emit(result)
     return 0
 
 
 def cmd_summary(args):
     from . import overview
-    result = overview.home([load(args)])
-    emit(result) if args.json else print(overview.render(result))
+    context = load(args)
+    result = overview.home([context])
+    if args.json:
+        emit(result)
+    else:
+        from . import choices
+        text = overview.render(result, args.release)
+        with context.store.records_tx() as db:
+            db.lock_sequence()
+            for section in result['sections']:
+                choices.mark_told(db, section['waiting'])
+                if overview.lists_unseen(section, args.release):
+                    choices.mark_told(db, section['unseen'])
+        print(text)
     return 0
 
 
@@ -1114,8 +1133,17 @@ def cmd_sop(args):
         note = (args.note or '').strip()
         if bool(args.source_ok) != bool(note):
             return fail('invalid-arguments', [dict(field='note', problem='--source-ok 与 --note 一起用：--source-ok <规则编号> --note <不用改的理由>')], 2)
-        emit(authoring.sop_submit(context, args.file, by=signer(args), work_id=args.work, settles=args.settles or [],
-                                  source_ok=list(dict.fromkeys(args.source_ok or [])), note=note))
+        from . import daemon, source_review
+        result = authoring.sop_submit(context, args.file, by=signer(args), work_id=args.work, settles=args.settles or [],
+                                      source_ok=list(dict.fromkeys(args.source_ok or [])), note=note)
+        try:
+            daemon.call(context.project, 'POST', '/local/advance', dict(checkout=context.checkout.name))
+        except (APIError, OSError, ValueError):
+            pass
+        result['check'] = source_review.status(context)
+        result['next'] = ('看板正请另一个会话拿资料核对，运行 sop-board choice wait 等结果。'
+                          if result['check']['state'] in ('queued', 'running') else '运行 sop-board choice wait 查看结果。')
+        emit(result)
     return 0
 
 
@@ -1167,8 +1195,7 @@ def cmd_draft(args):
             return fail('invalid-arguments', [dict(field='file', problem='批量处理只给 --file')], 2)
         items = drafts.read_json(args.file, 'annotation-invalid') if args.file else [
             dict(id=args.number, adopted=not args.reject, note=args.note)]
-        result = drafts.resolve(context.store, items)
-        result.update(drafts.progress(context))
+        result = drafts.resolve(context, items)
     elif args.action in ('show', 'wait'):
         import time
         deadline = time.monotonic() + args.timeout if args.action == 'wait' and args.timeout else None
@@ -1587,9 +1614,12 @@ def parser():
     p.add_argument('--as', dest='as_name', metavar='姓名', help='别人上传时写他的姓名')
     p.set_defaults(handler=cmd_inbox)
 
-    common(sub.add_parser('summary')).set_defaults(handler=cmd_summary)
+    p = common(sub.add_parser('summary'))
+    p.add_argument('--release', action='store_true', help='准备上线：把 AI 替使用者定的、他还没看过的逐件列出来')
+    p.set_defaults(handler=cmd_summary)
     choice = actions('choice', cmd_choice)
     action(choice, 'add', '从文件登记要定的事').add_argument('--file', required=True)
+    action(choice, 'wait', '等另一个会话拿资料核对规则').add_argument('--timeout', type=int, default=1800)
     p = action(choice, 'answer', '转达使用者的答复')
     p.add_argument('values', nargs='*', default=[])
     p.add_argument('--rest', action='store_true', default=False)

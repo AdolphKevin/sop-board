@@ -29,7 +29,7 @@ SEARCH_LIMIT = 20
 SCENARIO_LIMIT = 50
 QUERY_LIMIT = 200        # 查询最长这么多字：搜索的耗时随查询长度增长
 INDEX_KEPT = 16          # 内容索引（见 index_of）在数据目录里留最近用过的这么多个提交
-INDEX_FORMAT = 3         # 场景指纹或规则口径摘要的算法变了就加一，存着的索引随之作废
+INDEX_FORMAT = 4         # 场景指纹或规则口径摘要的算法变了就加一，存着的索引随之作废
 SHIPPED = 'shipped'      # 线上这一版内容没有结论、但随某次上线登记过
 CHANGES = {'added': '新增', 'meaning': '口径变更', 'wording': '只改了写法', 'removed': '删除'}
 SEPARATORS = re.compile(r'[\s,，、;；。.!！?？:：()（）\[\]「」《》"“”\'‘’]+')
@@ -275,7 +275,7 @@ def index_of(project, repo, directory, commit, *, scenes_only=False):
     if scenes_only:
         return dict(scenes=snapshot.scenes())
     found = dict(committed_at=snapshot.committed_at,
-                 rules={ref: dict(digest=rule['digest'], meaning=rule['meaning'], body=quotes.mark(rule['text'])['body'])
+                 rules={ref: dict(text=rule['text'], digest=rule['digest'], meaning=rule['meaning'], body=quotes.mark(rule['text'])['body'])
                         for ref, rule in snapshot.rules.items()},
                  scenes={scene['id']: scene['fingerprint'] for scene in snapshot.scenes().values()})
     try:

@@ -79,6 +79,7 @@ Flow Board（命令 `sop-board`）让 AI 像真实用户一样按业务场景验
 
 命令（登记与删除只在本机，内网页面只能查看）：
 
+- 登记页提供未看与待答清单。命令和 `POST /api/release/add` 登记成功后附上非空的 `unseen`、`waiting`，每项含 `id,title,line`，有未看或待答事项也能登记。
 - `release add <名称> [--note <说明>] [--human-accepted] [--branch <上线的分支>] [--ref <分支、标签或提交>]`：保存每条可执行场景的那一版与场景目录里每条 SOP 规则的原文，缺省取当前检出的场景目录；`--ref` 改为取场景仓库里那个提交上的场景目录（如 `origin/main` 或发版标签），用 `git archive` 读出，不切分支、不动工作区，文件头与节点忽略格式外字段，其余校验和执行资格判断与工作区相同，上线以后已经在下一个分支上工作也能登记；找不到这个提交或它上面没有场景目录返回 `release-ref-not-found`。名称不超过 80 字、在产品内唯一（重名返回 `release-exists`），说明不超过 2000 字（不合格返回 `release-invalid`）；`--branch` 缺省取当前分支（给了 `--ref` 时取 ref 去掉 `origin/` 的写法），上线的分支已合并或删除时写它的名字，记下那条分支上登记的处置；`--human-accepted` 表示这次上线整体经人工验收。场景目录有不合格的文件返回 `scenario-file-invalid`，没有已确认的场景返回 `release-empty`。署名取操作者。输出 `{ok, release: {id, name, branch, note, human_accepted, by, at}, source, total, shipped, new, changed, states, without_pass, rules, drafts}`（`source` 为 `{ref, commit}`，没给 `--ref` 时为 null）。一次上线**带上线**的场景是与上一次上线的快照相比新增（`new`，编号不在上一次上线里）或口径变更（`changed`，指纹不同）的，第一次上线是全部：`shipped` 是带上线的条数，`states` 是这些场景上线时各状态的条数，`without_pass` 是其中不是通过的条数；内容没变、沿用之前上线的场景归在当初带它上线的那一次，不计入。`total` 是上线时全部可执行场景的条数（快照仍保存全部）。`rules` 为 `{total, new, changed, removed}`：上线时 SOP 规则的条数，与上一次上线相比新增、原文改过与删除的条数。`drafts` 是没进上线记录的待核对场景键。
 - `release list`：`{ok, releases: [{id, name, at, by, branch, note, human_accepted, shipped, total}]}`，新到旧；`shipped` 是带上线的场景条数，`total` 是上线时全部可执行场景的条数。
 - `release show <上线编号> [--scenario <场景编号>]`：`{ok, release, total, shipped, new, changed, states, without_pass, rules, scenarios}`，条数含义同 `release add`；`scenarios` 列出快照里的全部场景，每条为 `{scenario, file, node, title, fingerprint, state, label, result, disposition, change, today, today_label}`，`change` 是与上一次上线相比的变化：`new`、`changed`，沿用的为 null；`today` 是它与当前检出的差别：`same` 内容未变、`changed` 之后改过、`removed` 已不在场景目录。带 `--scenario` 时改为单条 `scenario`，另带那一版的 `content`。编号不存在返回 `release-not-found`，场景不在这次上线记录里返回 `scenario-not-found`。
@@ -386,8 +387,8 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | 沉淀 | `distill prepare [键…] [--session]`、`distill submit [--report guard.json] [--work N]`、`distill abandon [--work N]` | 见 §8 |
 | 编写 | `inbox add <文件> [--kind cases\|sop] [--as]`、`inbox list [--all]`、`inbox show\|done\|reject <编号> [--note]` | 见 §9 |
 | | `draft prepare [--sop 文件]… [--inbox N]…`、`draft submit [--work N]` | 写场景与登记用例去处 |
-| | `choice add --file 文件`、`choice answer [编号=答复…] [--rest] [--as 姓名]`、`choice list [--sop 文件] [--all]`、`choice close 编号 --note 说明` | 登记、转达答复、查询、关掉，见 §9 |
-| | `summary [--json]` | 当前检出的要你定的、AI 替你定的和本迭代结果 |
+| | `choice add --file 文件`、`choice wait [--timeout 秒]`、`choice answer [编号=答复…] [--rest] [--as 姓名]`、`choice list [--sop 文件] [--all]`、`choice close 编号 --note 说明` | 登记、转达答复、查询、关掉，见 §9 |
+| | `summary [--release] [--json]` | 当前检出的要你定的、AI 替你定的和本迭代结果。`--release` 准备上线时用，没看过的逐件列出 |
 | | `sop prepare --source <文件或 Notion 页面链接>...`、`sop submit --file <md> [--work] [--as] [--settles 存疑编号]... [--source-ok 规则编号... --note 理由]` | `--settles` 关闭这份 SOP 写回了决定的口径存疑；`--source-ok` 写明这几条规则和资料对不上但不用改，见 §9“业务 SOP” |
 | | `source diff <页面> <旧版> [<新版>]`、`source edit <页面> --old <原文> --new <换成的原文>` | Notion 页面取到过的两版之间改了什么；把页面里的一段话换成使用者同意的那一段。见 §9“业务 SOP” |
 | | `draft guide [--sop 文件]…`、`draft publish [--work N]` | 准备和发布说明 |
@@ -668,12 +669,15 @@ sops:
 
 ### 要定的事
 
-`choice add --file 文件` 读取非空 JSON 数组。每项含 `sop`（如 refund.md）、`kind`、`title`（40 字）、`situation`（160 字）、`options`（2～4 项，每项含 `text` 60 字和 `effect` 80 字）、`reason`（160 字）。括号内是上限，文字必填，去掉用例、场景和规则编号、HTML，`title` 与 `text` 末尾的句号自动去掉。第一项是建议。同产品、同分支、同 SOP 的有效标题不能重复。一次最多问人 5 件改变日常结果的事，整批成功或整批拒绝，拒绝时写明是第几件的哪一项。
+`choice add --file 文件` 读取非空 JSON 数组。每项含 `sop`（如 refund.md）、`kind`、`title`（40 字）、`situation`（160 字）、`options`（2～4 项，每项含 `text` 60 字和 `effect` 80 字）、`reason`（160 字）。括号内是上限，文字必填，去掉用例、场景和规则编号、HTML，`title` 与 `text` 末尾的句号自动去掉。第一项是建议。同产品、同分支、同 SOP 的有效标题不能重复。整批登记，件数不限。有一处不合格就整批拒绝，指出第几件的哪一项。
 
-- `visible` 改变买家或商家平常看到的结果。这个分支的这份 SOP 之前有过没关掉、还没随规则上线的首批问题，再登记时标 `late=1`，由 AI 按建议定。`minor` 也由 AI 定。`irreversible` 必须等人明确答复才能做。只有本人能动手的事登记到待人处理。
-- 返回 `ask`、`decided`、`say`、`next`。有要问的，把 `say`（Markdown）原样转告使用者。等待时按建议继续，难以撤回的事项除外。
-- `choice answer 12=2 13=按自然日计算 --rest --as 姓名` 转达答复。纯数字是从 1 起的选项序号，其他为答复原话。可改任何没关掉的决定，保留此前答复。`--rest` 只把本分支其余待答的 `visible` 按建议登记。返回 `saved`（编号）、`answered_by`（署名）、`to_write`（做法改变的编号、标题和现行做法）、`waiting`（本分支还在等答复的事）。
-- `choice list [--sop 文件] [--all]` 返回 `choices`，缺省列本分支没关掉且还没上线的事，含 `owner`（human 或 ai）、`effective`（答复优先，否则取建议，难以撤回的未答时为空）、`waiting`、`written`、`rules`（引用正确的规则）、`behind`（答复和原来的做法不同、还没跟上：规则引用着旧的那句，或难以撤回的还没做）、`reason` 和 `online`。加 `--all` 包含已上线和关掉的记录。`choice close 12 --note 说明` 关掉做完了的或不用再定的，返回 `closed`。难以撤回的只是做一次的事（真实付款、清理数据）不写进规则，做完就这样关掉。
+- `ask` 用于拿不准或资料互相矛盾的事，请人选，没答复时先按建议。资料里没写明、用户看得见而 AI 能定的用 `tell`，另写 `line`，一行 1～80 字说明谁会看到什么，文字限制同上。其余种类不许带 `line`。难以撤回的用 `irreversible`，没答复不能做。只有本人能动手的事登记到待人处理。
+- 返回 `asked`、`told` 两组编号与标题，以及 `next`。先按建议写规则，运行 `sop submit`，再运行 `choice wait`。只有难以撤回的事时直接运行 `choice wait`。
+- `choice wait [--timeout 秒]` 等看板拿资料核对本检出的规则。默认等 1800 秒，0 不限时。看板重启时接着等，有任务但看板未运行时报错。返回 `check: {state,text,launch}`，状态为 `done`（核对过）、`none`（没有待核对内容或本机没有资料）、`stuck`（没做成）。超时退出码 3，状态为 `running` 或 `queued`。
+- `to_fix` 列本分支核对出来的批注：编号、规则、规则原句、资料名与原文、改法和关联的决定编号。先照资料改规则、提交并用 `draft resolve` 登记，再等一次。`to_write` 列定了还没引用正确的事。`next` 说明下一步。
+- 没有待改批注且有新的事时才返回 `say`。原样转告使用者，先列请他选的，再列定了才能动的，最后逐件告知 AI 定的，多份 SOP 按一级标题分组。全程使用记录编号如 #12。只对本次逐件列出的记录更新 `told_at`，先前说过、仍未答复或没看过的只报件数。
+- `choice answer 12=2 13=按自然日计算 --rest --as 姓名` 转达答复。纯数字是从 1 起的选项序号，其他为答复原话。可改任何没关掉的决定，保留此前答复，答复也算看过。`--rest` 可单用，只处理本分支已告知的其余事项。未答的 `ask` 按建议登记，未看的 `tell` 只记看过，难以撤回的保留。返回 `saved`（答复编号）、`seen`（这次记成看过的编号）、`unseen`（剩余未看件数）、`answered_by`、`to_write` 和 `waiting`。
+- `choice list [--sop 文件] [--all]` 返回 `choices`，缺省列本分支没关掉且还没上线的事，含 `owner`（human 或 ai）、`effective`（答复优先，否则取建议，难以撤回的未答时为空）、`waiting`（等人答复）、`unseen`（未答复、未看且未关闭的告知项）、`written`、`rules`（引用正确的规则）、`behind`（答复和原来的做法不同、还没跟上：规则引用着旧的那句，或难以撤回的还没做）、`reason` 和 `online`。加 `--all` 包含已上线和关掉的记录。`choice close 12 --note 说明` 关掉做完了的或不用再定的，返回 `closed`。难以撤回的只是做一次的事（真实付款、清理数据）不写进规则，做完就这样关掉。
 - 在业务规则内写两行，第二行照抄现行做法。按 `quotes.norm` 比较。引用正确且规则自己的口径与线上一致即不再列出。引用不去产品资料中查，也计入原文是否已经更换的判断。
 
 ```markdown
@@ -681,17 +685,36 @@ sops:
 > 收，按自然日算满 7 天
 ```
 
-`sop submit` 和口径存疑写回都核对引用。编号不属于本产品、已关掉、需要明确答复却未答或引文不符，返回 `sop-invalid`。提交成功时 `choices_to_write` 列出本分支该 SOP 尚未引用正确的 `{id,kind,title,effective}`。`status --json` 的 `choices` 含 `waiting`、`to_write`、`decided` 三组编号和标题。`run wait` 与 `draft wait` 的 JSON 在有待写内容时附 `to_write`。`summary --json` 与首页使用同一结构，只汇总本检出及全产品的待决定存疑。
+`sop submit` 和口径存疑写回都核对引用。编号不属于本产品、已关掉、需要明确答复却未答或引文不符，返回 `sop-invalid`。提交成功时 `choices_to_write` 列出本分支该 SOP 尚未引用正确的 `{id,kind,title,effective}`。`status --json` 的 `choices` 含 `waiting`、`unseen`、`to_write`、`to_fix` 四组编号和标题，最后一组另有规则引用 `rule`。`run wait` 与 `draft wait` 的 JSON 在有待写内容时附 `to_write`。`summary --json` 与首页使用同一结构，只汇总本检出及全产品的待决定存疑。
+
+### 拿资料核对规则
+
+`sop submit` 返回 `check` 与 `next`，请看板优先启动 `checking-rules`，和核对场景共用 `check`。本检出提交过 SOP 就能自动开始，看板启动时继续。编写过 SOP、场景或说明的会话不能核对。同批未核对句子和同版提示词自动最多启动两次，失败后显示原因和运行编号，可在本机重试。
+
+仅核对与线上口径不同、在本检出编写过而且资料还在、本分支没有待处理资料批注的规则。历次编写给出的资料都算：有出处的同一份取最近给的一版，没有出处的后来又给了同名文件时换成新的。正文去掉引用与来源行后分句，跳过线上同一条规则和历次资料核对中已有的句子。引用的决定有答复、由独立核对登记或带冲突原文时，与现行做法互相包含的句子也跳过。超过 40 条按 SOP 分批，一份不拆。
+
+启动会话在 `SOP_BOARD_CHECK_STEP=checking-rules` 下运行 `draft check --here`。工作目录有 `rules/`（全文、待核对句子、引用的决定）、`sop/`（范围内的、规则引用到的、用同一份资料写的 SOP，去掉确认记录）、`sources/`、`sources.json`（名字、位置和给出的时间，不同的资料同名时后面加编号）和 `prompt.md`。声明了 Git 资料位置时还给出列文件和读文件的命令。
+
+`draft findings --work 编号` 读取 `findings.json`，形如 `{"rules":[{"rule":"refund.md#R2","found":[]}]}`。每条范围内规则恰好一次，没有发现留空数组。每项发现给出 `says` 和规则正文原句 `text`。引用须在清单对应资料或 Git 资料位置内的文件中找到，后者写仓库内路径，或从资料目录写起的路径。给出 `choice` 时须是该规则引用且未关闭、未答复的编号。校验失败整份拒绝，核对期间已改的规则列入 `stale`，不登记。
+
+| says | 另外给出的内容与处理 |
+| --- | --- |
+| stated | AI 定的事其实有明确依据。给 `choice,source,quote,fix`，记规则批注，处理前暂不向人列出这件事 |
+| differs | 规则与资料不符或缺条件。给 `source,quote,fix`，记规则批注。带 `choice` 时那件事同样暂不列出 |
+| conflict | 给至少两处 `quotes: [{source,quote}]` 和 `entry`。有 `choice` 就改为提问，清空告知行和已告知、已看记录，否则新增提问 |
+| untold | 给 `entry`，补登记遗漏的 `ask` 或 `tell` |
+
+`entry` 复用登记校验，SOP 取自规则。冲突固定为 `ask`，遗漏项的 `kind` 和告知用的 `line` 都放在 `entry` 内。每条有效规则记录核对时的规范化句子。采纳批注后用 `draft resolve 编号 --note 说明` 记录改后的各句，关闭关联决定并写明资料原文。不采纳加 `--reject` 并写明理由，关联决定恢复显示。
 
 ### 首页与结果
 
-首页和 `summary` 用同一份数据，列出本机全部检出，不用选分支，从上到下三块：
+首页列出本机全部检出，`summary` 只汇总当前检出。两者共用以下三块数据。
 
-- **要你定的**：还没答复的决定、只有本人能做的事、整个项目还没决定的口径存疑。先列 `visible`，预先选中建议；再列 `irreversible`，标“你定了才动”，不预先选中，没选的不提交。只有本人能做的事取自待人处理里本机这个检出产生的：关联的场景还有没通过的才列，没有关联场景的只留最近 7 天，内容相同的合成一条，第一句作标题。打开首页时先自动关闭不用人处理的卡住项（见「待人处理」）。
-- **AI 替你定的**：归 AI 定、没人答复过的，每件写按什么做和依据，随时能改。答复过的收在「你定过的」里，写明是谁定的，也能改。`behind` 的写明有几件，并给出要在对话里说的话。
+- **要你定的**：还没答复的决定、只有本人能做的事、整个项目还没决定的口径存疑。先列 `ask`，预先选中建议；再列 `irreversible`，标“你定了才动”，不预先选中，没选的不提交。只有本人能做的事取自待人处理里本机这个检出产生的：关联的场景还有没通过的才列，没有关联场景的只留最近 7 天，内容相同的合成一条，第一句作标题。打开首页时先自动关闭不用人处理的卡住项（见「待人处理」）。
+- **AI 替你定的**。首页区分没看过、看过但没改过、答复过的事。汇总只提醒没看过的，平时报件数，全部通过或带 `--release` 时写“上线前请看一眼”并逐件列出，全部通过时结论还补上未看件数。文字汇总更新逐件列出事项的 `told_at`，`summary --json` 只读。
 - **结果**：每个分支一行，只算本迭代，由人验收、先不验的另写。结论取第一个成立的：失败、需求变更、正在验收、受阻、还没验（未执行、跳过、待核对）、都通过了。展开后，失败列标题与第一句发现，受阻按要本人做的事或原因分组。
 
-没有场景目录的分支不列。场景文件或目录读不出来的排在最后，写明要在对话里说的话；项目配置没完成时在最上面写明。同一类超过 6 件时先列 5 件，其余收起。`summary` 输出 Markdown，只写三块，答复过的只写还有几件没照着做；`--json` 输出全部。
+没有场景目录的分支不列。场景文件或目录读不出来的排在最后，写明要在对话里说的话；项目配置没完成时在最上面写明。`summary` 输出 Markdown，只写三块，答复过的只写还有几件没照着做；`--json` 输出全部。
 
 ### 业务 SOP
 
@@ -738,7 +761,7 @@ sops:
 | `open` | 已核对，规则仍有未处理批注 |
 | `checked` | 已核对，规则批注已处理完 |
 
-规则核对用 `quotes.mark(text)["body"]` 比较规则自己的话。只改引用其他规则的写法、空白、反引号、资料原文（`>` 引用行）或紧挨引用的出处说明，不会触发核对。线上内容索引格式为 3，每条规则另存这份摘要，其他分支改动的比较仍用 `sop_rules.meaning`。改场景不影响核对状态。工作目录在 `<数据目录>/drafts/<工作编号>/`，以命令返回的 `directory` 为准。编写与核对都属于 `draft` 工作，范围第一项为 `write`（写场景）、`check`（核对场景）、`guide`（写说明）或 `check-guide`（核对说明）。省略 `--work` 时各取当前检出同类工作中最新的未提交项。
+规则核对用 `quotes.mark(text)["body"]` 比较规则自己的话。只改引用其他规则的写法、空白、反引号、资料原文（`>` 引用行）或紧挨引用的出处说明，不会触发核对。线上内容索引格式为 4，每条规则另存这份摘要与规则全文，供逐句核对，其他分支改动的比较仍用 `sop_rules.meaning`。改场景不影响核对状态。工作目录在 `<数据目录>/drafts/<工作编号>/`，以命令返回的 `directory` 为准。编写与核对都属于 `draft` 工作，范围第一项为 `write`（写场景）、`check-sources`（拿资料核对规则）、`check`（核对场景）、`guide`（写说明）或 `check-guide`（核对说明）。省略 `--work` 时各取当前检出同类工作中最新的未提交项。
 
 #### 写场景
 
@@ -766,7 +789,7 @@ sops:
 
 `draft check` 经守护进程启动类型为 `check` 的新会话，一次启动只做一份 SOP，优先选有待核对规则的第一份，重复给 `--sop` 可限定选择范围。代理参数与 `run launch` 相同。用 `launch status`、`run wait --launch N`、`launch stop --launch N` 查看、等待或停止，正常退出却没有登记核对结果时为 `no-work`。
 
-核对会话运行 `draft check --here` 生成材料，输出 `{ok, work, directory, prompt, rules}`。准备和登记时都会查本检出的编写记录。本会话在本检出准备或提交过场景或说明编写，都会收到 `check-not-independent`，应改用 `draft check` 另起会话。取不到会话编号时照常办理。
+核对会话运行 `draft check --here` 生成材料，输出 `{ok, work, directory, prompt, rules}`。准备和登记时都会查本检出的编写记录。本会话在本检出准备或提交过 SOP、场景或说明编写，都会收到 `check-not-independent`，应改用 `draft check` 另起会话。取不到会话编号时照常办理。
 
 - `sop.md` 包含范围内各份业务 SOP 的全文（去掉确认记录），以及这些场景引用到的其他 SOP 的规则原文。
 - `rules/01-refund-R1.md` 等文件按输出的规则顺序编号，每条规则一份。先是规则原文，再是验证它的所有场景（编号、标题、是否待核对、角色、入口、规则引用与四要素），最后列出以前没有采纳的缺口与理由。没有场景时明确标出。材料不带用例编号和收件箱标记。
@@ -953,10 +976,12 @@ fixtures:
 | `POST /api/disposition/set`、`/api/disposition/clear` | local | 本机设置（`{keys: [场景键…], kind, reason}`）、撤销（`{keys: [场景键…]}`）。用 `checkout` 查询参数选视图。署名取操作者，请求无 `by`。校验与成功响应同 CLI；键不存在或视图已失效为 404，待核对禁止设置或当前代码未在分支上为 409，种类及原因不合格为 422；内网请求为 403 `local-only` |
 | `POST /api/inbox`、`/api/annotate` | lan | 上传、批注。批注用 `{checkout, target, text, by}`，目标是规则引用、场景编号或 `文件名.md#guide`（另带说明编号 `guide` 和单元 `at`），正文最多 4000 字；须有姓名（顶栏署名填一次，浏览器 localStorage 记住，各页面共用；批注在本机不填时为操作者） |
 | `GET /p/<项目>/guides[?checkout=&sop=]`、`GET /api/guides[?checkout=&sop=]` | lan | 说明与准备情况。只有一份写好时直接打开，多份时按标题选择 |
-| `GET /p/<项目>`、`GET /api/home` | lan | 跨本机检出的首页。返回 `configured`、`count`、`doubts`、`sections` 和 `revision`。`sections` 每个检出一份，含 `checkout`、`branch`、`name`、`waiting`、`actions`、`decided`、`answered`、`behind`、`result`、`guides`（有没有写好的说明）和 `notice`（场景读不出来时写明原因与要说的话）。可见且没有未提交的改动时每 20 秒检查变化。首页不记分支 |
+| `GET /p/<项目>`、`GET /api/home` | lan | 跨本机检出的首页。返回 `configured`、`count`、`doubts`、`sections` 和 `revision`。`sections` 每个检出一份，含 `checkout`、`branch`、`name`、`waiting`、`actions`、`unseen`、`seen`、`answered`、`check`（决定另带 line、quotes、sop、group）、`behind`、`result`、`guides`（有没有写好的说明）和 `notice`（场景读不出来时写明原因与要说的话）。可见且没有未提交的改动时每 20 秒检查变化。首页不记分支 |
 | `GET /api/home/count` | lan | 导航上的件数 `{count}`，和首页同一算法 |
 | `POST /api/check` | local | `{checkout, sop}` 现在就准备或重试，按当前需要启动一次核对或写说明 |
-| `POST /api/choice/answer` | lan | `{answers:[{id,option} 或 {id,text}],by}`。署名同批注。只提交明确列出的编号，返回 `saved`、`answered_by` 和 `to_write` |
+| `POST /api/choice/seen` | lan | `{ids,by}` 记为看过，署名同答复。含不存在、已关闭或非告知项时整批拒绝 |
+| `POST /api/choice/check` | local | `{checkout}` 重试拿资料核对规则，返回启动编号和步骤 |
+| `POST /api/choice/answer` | lan | `{answers:[{id,option} 或 {id,text}],by}`。署名同批注。只提交明确列出的编号，返回 `saved`、`seen`、`answered_by` 和 `to_write` |
 | `GET /p/<项目>/sop[?checkout=]`、`GET /api/sop[?checkout=]` | lan | 业务 SOP：场景目录下的 Markdown 按 1～3 级标题分节，左树右文；含“答复”小节的节标出已答复 / 待答复；别处也在改、内容与这里不同的规则小节带 `rule`（规则引用）与 `inflight_elsewhere`（出处），页面标出并可展开对方那版与线上的那一版；规则上有还没写回的口径存疑时带 `rule` 与 `doubts`（条数），页面标“疑”并链接到线上口径页的这条规则；文档带 `source_prompts`（这份业务 SOP 的资料提示，逐行文字；没有时为 `[]`，内网不带原因与本机命令，§9；`source_alert` 写有没有要处理的，只在本机的不算），资料还没写上、引用的原文改了或用到的资料有新的一版的规则小节带 `source_note`（一句说明），页面在文档上标“资料”、在规则上标“资”，打开后列出提示 |
 | `POST /api/launch`、`/api/distill` | local | AI 重跑此场景（`environment` 选环境，规则同 `run launch --env`）、沉淀。`checkout` 取页面所看的视图 |
 | `GET /api/launches/<编号>/log` | local | 启动日志末尾 512 KiB |
@@ -1078,7 +1103,7 @@ fixtures:
 
 ### 数据库表
 
-两组表。业务记录在业务记录库：配了 `shared_database` 时是共享的 PostgreSQL，否则在本机 `board.sqlite3`；两种库同一套表与 SQL（`?` 占位、`RETURNING id`、`ON CONFLICT DO NOTHING`），只有自增主键的写法、连接、事务与加锁按库分开（SQLite 用本机文件锁串行，PostgreSQL 靠事务、唯一约束与序号行锁）。本机状态始终在 `board.sqlite3`，本机状态格式仍为 `PRAGMA user_version=8`，不符返回 `project-format`。业务记录格式为 17，两种库均用 `meta` 的 `key='format'` 记录，版本不符返回 `database-version`。
+两组表。业务记录在业务记录库：配了 `shared_database` 时是共享的 PostgreSQL，否则在本机 `board.sqlite3`；两种库同一套表与 SQL（`?` 占位、`RETURNING id`、`ON CONFLICT DO NOTHING`），只有自增主键的写法、连接、事务与加锁按库分开（SQLite 用本机文件锁串行，PostgreSQL 靠事务、唯一约束与序号行锁）。本机状态始终在 `board.sqlite3`，本机状态格式仍为 `PRAGMA user_version=8`，不符返回 `project-format`。业务记录格式为 18，两种库均用 `meta` 的 `key='format'` 记录，版本不符返回 `database-version`。
 
 **业务记录**（每条带产品 `product`）：
 
@@ -1091,9 +1116,10 @@ fixtures:
 | `results` | agent 与 manual 结果：序号、运行、产出机器、检出名与分支、文件、场景、指纹、状态、actual/finding/defect/note、reused_from、of_result、执行者、实现者、独立性、复测人；格式 9 新增 `cause TEXT`（可空）、`suspect_defect INTEGER NOT NULL DEFAULT 0`（0 或 1）；格式 10 新增可空的 `reservation TEXT`、`gap TEXT`（§5）；格式 11 新增可空的 `environment TEXT`（Agent 结果取运行所选的环境，人工标注可为空）。同一运行 + 文件 + 场景唯一，即 `UNIQUE(work, file, scenario)`；`file` 是登记时场景所在的文件名，只用于显示，查找按 `(product, scenario, fingerprint)`（格式 12） |
 | `evidence`、`result_evidence` | 证据索引（sha256、大小、名称、产出机器）与结果引用；文件在产出机器的 `<数据根目录>/evidence/<前两位>/<sha256>` |
 | `inbox`、`annotations` | 上传与关联工作、批注。批注的 target 是规则引用、场景编号或 `文件名.md#guide`，file 为 SOP 文件名或批注时所在场景文件名，gap 为可空的结构化缺口 JSON |
-| `choices` | id、product、machine、checkout、branch、sop、kind、late、title、situation、options（JSON）、reason、created_by、created_at、answer、answered_by、answered_via（board 或 session）、answered_at、earlier（JSON）、closed_at、closed_note。没关掉的记录按产品、分支、SOP 和标题唯一 |
+| `choices` | id、product、machine、checkout、branch、sop、kind（ask、tell、irreversible）、line、quotes（JSON 原文数组）、told_at、seen_at、seen_by、title、situation、options（JSON）、reason、created_by、created_at、answer、answered_by、answered_via（board 或 session）、answered_at、earlier（JSON）、closed_at、closed_note。没关掉的记录按产品、分支、SOP 和标题唯一 |
 | `guides` | 只追加。id、product、sop、body、scenes（场景编号到发布时指纹的 JSON 映射）、work、branch、published_by、published_at。索引 (product, sop) |
 | `guide_checks` | id、product、sop、digest、work、launch、session、machine、branch、checked_by、checked_at。索引 (product, digest) |
+| `source_checks` | id、product、rule、sentences（JSON 规范化句子数组）、work、launch、session、machine、branch、checked_by、result（JSON）、checked_at |
 | `rule_checks` | id、product、rule、digest（口径摘要）、work（业务工作编号）、launch、session、machine、branch、checked_by、result（JSON 文本，含 clauses 与 gaps）、checked_at |
 | `attention` | 待人处理（附产出机器与检出名）；新增可空的 `hold TEXT`，见 §9 |
 | `definitions` | 产品定义的共享副本（格式 10；格式 11 起 `kind` 另可取 environment）：主键 `(product, kind, name)`，`kind` 取 entry/service/recipe/environment，`body` 为 JSON 文字，另有 `machine, updated_by, updated_at`；见 §9 |
@@ -1192,6 +1218,8 @@ ALTER TABLE definitions_11 RENAME TO definitions;
 格式 12 → 13 创建空的 `doubts` 表，再将 `meta.format` 更新为 13；没有别的改动，没有升级前提。
 
 格式 13 → 14 创建空的 `notion_pages` 表，再将 `meta.format` 更新为 14；没有别的改动，没有升级前提。
+
+格式 17 → 18 在一个事务里重建 `choices` 并新建 `source_checks`。首批可见事项转为提问，随后交给 AI 的和其余 AI 决定转为告知，告知行由标题、箭头和建议组成。难以撤回的保持原样。保留编号和答复，已有答复沿用答复时刻记录告知与看过，答复人记作看过的人。各机同步更新，显式升级后旧版连接返回 `database-version`。
 
 格式 16 → 17 创建 `choices` 和唯一索引，删除旧场景同意表与旧提问表。升级前先备份。
 

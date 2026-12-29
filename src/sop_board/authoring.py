@@ -137,7 +137,8 @@ def load_work(context, kind, work_id=None):
 def sop_prepare(context, values):
     """准备一次 SOP 编写：values 是资料文件与 Notion 页面的链接。声明了资料位置时，里面的文件取资料分支上最新的一版（见 sources）。"""
     found, place, left, further = sources.collect(context, values)
-    work_id, directory, operator = create_work(context, 'author', scope=[item['name'] for item in found])
+    from . import runs
+    work_id, directory, operator = create_work(context, 'author', session=runs.session_id(None, required=False), scope=[item['name'] for item in found])
     listing = []
     for index, item in enumerate(found, 1):
         target = directory / 'sources' / str(index) / (sources.basename(item['name']) + ('.md' if sources.on_notion(item) else ''))
@@ -230,11 +231,14 @@ def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), not
     confirmed_at = now()
     record, registered, check = sources.register(context, path.name, text, record, Path(work['dir']), by=by, at=confirmed_at,
                                                  again=bool(before), source_ok=source_ok, note=note)
-    from . import works
+    from . import works, runs
     from .checkouts import branch_of
     submitted.append(dict(file=path.name, confirmed_by=by, confirmed_at=confirmed_at, registered=[*before, registered]))
+    sessions = json.loads(work['result'] or '{}').get('submitted_sessions', [])
+    if (session := runs.session_id(None, required=False)) and session not in sessions:
+        sessions.append(session)
     works.finish(context.store, work, checkout=context.checkout.name, branch=branch_of(context.project, context.checkout),
-                 result=dict(files=submitted))
+                 result=dict(files=submitted, submitted_sessions=sessions))
     path.write_text(text.rstrip() + '\n\n' + record.render(), encoding='utf-8')
     from . import review
     view = review.read(context)

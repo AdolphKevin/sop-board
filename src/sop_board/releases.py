@@ -140,6 +140,15 @@ def _at_ref(context, ref):
     return found, dict(status.board(book, found['scenarios']), online_warning=reason), rules, commit
 
 
+def pending_choices(context, branch=None, rules=None):
+    from . import choices
+    current, base = choices.material(context)
+    with context.store.records() as db:
+        items = choices.select(db, context.store.product, branch or choices.branch(context), current if rules is None else rules, base)
+    return {key: rows for key in ('unseen', 'waiting')
+            if (rows := [dict(id=i['id'], title=i['title'], line=i['line']) for i in items if i[key]])}
+
+
 def add(context, name, *, note=None, human_accepted=False, branch=None, ref=None):
     """登记一次上线：保存每条可执行场景的那一版、当时的状态与所取的结论、上线分支上的处置，以及每条 SOP 规则的原文。
     输出的条数只算这次带上线的（与上一次上线相比新增或改过的）场景与规则，另给上线时的全部条数。
@@ -171,6 +180,7 @@ def add(context, name, *, note=None, human_accepted=False, branch=None, ref=None
         reason = review.instruction(found['scenarios'], found['scenarios']) if found['scenarios'] else ''
         reject(409, 'release-empty', 'scenarios', f'分支 {branch_label(book.viewer.branch)} 上没有可执行的场景。' + reason)
     store = context.store
+    pending = pending_choices(context, branch, rules)
     by, at = config.require_operator(), now()
     counts = {}
     with store.records_tx() as db:
@@ -197,7 +207,7 @@ def add(context, name, *, note=None, human_accepted=False, branch=None, ref=None
             for rule in items:
                 db.execute('INSERT INTO release_rules(release, sop, rule, title, digest, text) VALUES (?,?,?,?,?,?)',
                            (release, sop, rule['rule'], rule['title'], rule['digest'], rule['text']))
-    return dict(ok=True, release=dict(id=release, name=name, branch=branch, note=note, human_accepted=bool(human_accepted), by=by, at=at),
+    return dict(ok=True, **pending, release=dict(id=release, name=name, branch=branch, note=note, human_accepted=bool(human_accepted), by=by, at=at),
                 source=dict(ref=ref, commit=commit) if ref else None, total=len(scenes), shipped=len(changes),
                 new=sum(kind == 'new' for kind in changes.values()), changed=sum(kind == 'changed' for kind in changes.values()),
                 states=counts, without_pass=sum(count for state, count in counts.items() if state != 'pass'), rules=rule_counts,

@@ -356,18 +356,29 @@ class Launcher:
             raise ValueError('SOP_BOARD_RETRY_DELAY 须为非负整数秒')
         self.retry_delay = int(delay)
 
-    def advance(self, checkout, sop=None):
-        from . import config, review
+    def advance(self, checkout, sop=None, *, retry_rules=False):
+        from . import config, review, scenarios, source_review
         from .cli import Context
         with self.advance_guard:
             with self.store.local() as db:
                 busy = {r[0] for r in db.execute("SELECT kind FROM launches WHERE checkout=? AND status='running'", (checkout.id,))}
-                if not sop and not db.execute("SELECT 1 FROM local_work WHERE checkout=? AND kind='draft' "
-                                              "AND status='submitted' AND json_extract(scope,'$[0]')='write'",
-                                              (checkout.id,)).fetchone():
-                    return
+                submitted = db.execute("SELECT 1 FROM local_work WHERE checkout=? AND kind='draft' "
+                                       "AND status='submitted' AND json_extract(scope,'$[0]')='write'",
+                                       (checkout.id,)).fetchone()
             context = Context(self.project, self.store, checkout)
-            view = review.read(context, strict=True)
+            if not sop and not submitted and not retry_rules and not source_review.materials(context):
+                return
+            view = review.read(context, strict=bool(sop))
+            if not sop:
+                with self.store.records() as db:
+                    check, batch = source_review.plan(view, db, retry=retry_rules)
+                if batch and ('check' not in busy or retry_rules):
+                    launch = self.start(checkout, 'check', batch['scope'], requested_by=config.require_operator(), batch=batch)
+                    return dict(launch=launch['id'], step=source_review.STEP)
+                if retry_rules:
+                    raise ValueError(check['text'])
+                if not submitted or check['state'] in ('running', 'queued') or scenarios.invalid_files(view.found):
+                    return
             states = review.preparation(context, view, view.groups())
             for name, item in sorted(states.items(), key=lambda pair: pair[1]['status'] != 'checking-scenes'):
                 if (sop and name != sop) or (not sop and not item['automatic']):
@@ -1123,7 +1134,8 @@ def public(row, runs, *, local, attempts=None, store=None):
             step = launch_batch(row['log'])['step'] if row['log'] else None
         except FileNotFoundError:
             step = None
-        action = {'writing-guide': 'guide', 'checking-guide': 'check-guide', 'checking-scenes': 'check'}.get(step)
+        action = {'writing-guide': 'guide', 'checking-guide': 'check-guide', 'checking-scenes': 'check', 'checking-rules': 'check-sources'}.get(step)
+        item['step'] = step
         item['guide_check'] = action == 'check-guide'
         if row['status'] == 'exited' and not any(
                 r['kind'] == 'draft' and r['status'] == 'submitted' and (not action or json.loads(r['scope'])[0] == action) for r in runs):

@@ -292,7 +292,7 @@ def release_card(project, checkout, item, *, local):
             + f'</p>{remove}</article>')
 
 
-def releases(project, checkout, items, *, branch, local, operator=None, missing_view=False):
+def releases(project, checkout, items, *, pending, branch, local, operator=None, missing_view=False):
     lead = ('分支上线时登记一次。上线记录记下当时每条可执行场景的那一版与每条 SOP 规则的原文，不改变任何场景的状态与历史；'
             '每次上线只统计这次带上线的（与上一次上线相比新增或改过口径的）场景与规则。'
             '之后工作台缺省只显示本迭代（上线以来新增或改过口径的场景），上线时没有通过结论的场景单列为“已上线”。')
@@ -300,7 +300,7 @@ def releases(project, checkout, items, *, branch, local, operator=None, missing_
     if local:
         form = f'''<div class="card"><h2>登记上线</h2>
   <p class="muted">缺省登记分支 {escape(branch_label(branch))} 现在的场景；已经在下一个分支上工作时，在“读取自”填上线的那份代码（如 origin/main 或发版标签），不用切分支。待核对场景不进上线记录。</p>
-  <form id="release-add" class="stack" data-checkout="{escape(checkout)}">
+  <form id="release-add" data-pending="{escape(json.dumps(pending, ensure_ascii=False))}" class="stack" data-checkout="{escape(checkout)}">
     <label class="field"><span>名称</span><input name="name" required maxlength="80" placeholder="需求名或版本号，一个产品里不重复"></label>
     <label class="field"><span>读取自</span><input name="ref" maxlength="200" placeholder="留空读当前分支；或填 origin/main、发版标签、提交"></label>
     <label class="field"><span>上线的分支</span><input name="branch" maxlength="200" value="{escape(branch or '')}" placeholder="记下这个分支上的处置；分支已删除也可以填"></label>
@@ -852,7 +852,7 @@ def home_title(s):
 def decision_row(item):
     # 人定过的不再写建议的依据：他选的可能正好和建议相反。
     why = f'{item["answered_by"]} 定的' if item['answer'] else f'依据：{item["reason"]}'
-    tag = '<span class="chip">后来发现</span> ' if item['late'] else ''
+    tag = f"#{item['id']} "
     return fold(f'choice-{item["id"]}', f'<span>{tag}{escape(item["title"])} → <strong>{escape(item["effective"])}</strong>'
                 f'<small>{escape(why)}</small></span><span class="edit">改</span>',
                 f'<form><p class="muted">{escape(item["situation"])}</p>{options(item)}<div class="choice-footer">{signer_line()}'
@@ -861,7 +861,7 @@ def decision_row(item):
 
 def waiting_row(n, item):
     tag = '<span class="chip warn">你定了才动</span>' if item['kind'] == 'irreversible' else ''
-    return (f'<fieldset><legend>{n}. {escape(item["title"])} {tag}</legend>'
+    return (f'<fieldset><legend>#{item["id"]} {escape(item["title"])} {tag}</legend>'
             f'<p class="muted">{escape(item["situation"])}</p>{options(item)}</fieldset>')
 
 
@@ -903,9 +903,9 @@ def result_row(root, section):
 def home(project, data, *, local, operator=None):
     root = '/p/' + quote(project)
     sections, count = data['sections'], data['count']
-    decided = [s for s in sections if s['decided']]
+    decided = [s for s in sections if s['unseen'] or s['seen']]
     answered = [s for s in sections if s['answered']]
-    if any(i['kind'] == 'visible' for s in sections for i in s['waiting']):
+    if any(i['kind'] == 'ask' for s in sections for i in s['waiting']):
         title, lead = f'有 {count} 件事要你定', '没意见就全按建议，点一下就行。等你的时候 AI 按建议继续做。'
     elif count:
         title, lead = f'有 {count} 件事在等你', '不受影响的，AI 照常在做。'
@@ -947,7 +947,7 @@ def home(project, data, *, local, operator=None):
         if behind := sum(s['behind'] for s in sections):
             parts.append(f'<aside>你定的 {behind} 件，AI 还没照着做。在对话里说：{phrase("按我在看板上定的做")}</aside>')
         for s in decided:
-            rows = [decision_row(i) for i in s['decided']]
+            rows = [decision_row(i) for i in (s['unseen'] + s['seen'])]
             head = leading(rows)
             parts.append(home_title(s) if len(decided) > 1 else '')
             parts.extend(head)
