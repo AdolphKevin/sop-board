@@ -2,7 +2,7 @@
 title: "给批注加一种新用途时，先找出每一处数“没处理的批注”的代码，逐处定它算不算，再看登记之后的真实页面"
 scope: ["self:src/sop_board/review.py", "self:src/sop_board/choices.py", "self:src/sop_board/source_review.py", "self:src/sop_board/drafts.py", "self:src/sop_board/pages.py"]
 source: ["使用者反馈（2026-12-29）：说明里的内容审核确认过，怎么就没了呢", "cw2 启动记录 #633（2026-12-29）：登记 21 处资料意见，两份说明不再显示，23 条新场景退回待核对"]
-verified: {"self": {"commit": "2468e4b6cbb5031dff3c952390dfdd0583eb69c1", "date": "2026-12-29"}}
+verified: {"self": {"commit": "40fcb2de02da934b3024cca0f3d6270b685d5a1d", "date": "2026-12-29"}}
 guards: ["self:docs/sop/rules.yaml#RUL-02-P08"]
 tags: ["批注", "没处理的批注", "说明不见了", "待核对", "拿资料核对", "annotations", "sourced", "open_notes", "assess", "数字变了", "上线前看页面"]
 related: ["rules/scenario-check-before-run.md", "rules/rules-checked-against-sources.md", "decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md"]
