@@ -4,15 +4,15 @@ scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/status.py", "self
 source: ["使用者决定（2026-11-12，原已定决策 20）"]
 status: "rejected"
 tags: ["已定决策 20", "草稿", "草稿审阅", "草稿批注", "审阅", "同意", "撤销同意", "批注", "检查清单", "draft confirm", "draft approve", "draft annotations", "确认人", "待审", "有批注", "已同意", "节点面板", "文件面板", "草稿批注页"]
-related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scenario-check-and-approval.md", "rules/operator-signing.md", "decisions/2026-11-10-v10-rewrite.md", "decisions/2026-11-11-workbench-left-pane.md"]
+related: ["decisions/2026-12-29-people-decide-three-kinds-of-things.md", "decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scenario-check-before-run.md", "rules/operator-signing.md", "decisions/2026-11-10-v10-rewrite.md", "decisions/2026-11-11-workbench-left-pane.md"]
 ---
 # 草稿只在工作台逐条审阅：每条场景在当前内容上被同意、批注处理完才能确认，确认人是同意人
 
-> 已被取代（使用者 2026-12-28）：场景改为写、核对、使用者看一页并整批同意，见 decisions/2026-12-28-one-path-for-writing-scenarios.md。仍然有效的几点已写进那里与 rules/scenario-check-and-approval.md：预期只来自 SOP 原文与使用者答复；没人看过不能算同意；内网可以批注、同意与撤销自己的同意。
+> 已被取代（使用者 2026-12-28、2026-12-29）：场景写完由另一个会话核对，核对过就能执行，不需要人同意，见 decisions/2026-12-28-one-path-for-writing-scenarios.md 与 decisions/2026-12-29-people-decide-three-kinds-of-things.md。仍然有效的只有两点：预期只来自 SOP 原文与使用者定下的口径；内网可以批注。
 
 ## 理由
 
-逐条读完四要素再同意在实际中没有发生：正文写给执行的 AI，人读不下去。漏了什么改由没有参与编写的会话对照 SOP 核对，人只看“什么情况 → 看到什么”。审阅重新有了单独的页面：当年删掉“草稿批注”页是因为它不显示场景内容，现在的审阅页按规则列出全部场景。
+逐条读完四要素再同意在实际中没有发生：正文写给执行的 AI，人读不下去。漏了什么改由没有参与编写的会话对照 SOP 核对。人要定的是资料没写明的口径，动手前就问，不等场景写完。
 
 ## 原决定（已取代）
 
@@ -22,7 +22,7 @@ related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scena
 
 - **一个入口**：删除“草稿批注”页与导航项，`/p/<项目>/drafts` 不再提供，不做跳转。草稿只在工作台的“草稿”筛选中审阅。
 - **审阅时看得到判断依据**：草稿场景详情依次是“文件 › 节点”路径、四要素、`refs` 指向的 SOP 规则原文、固定的五项检查清单、批注表单与“同意”。检查清单：场景是否忠实于 SOP 规则，且实现不按规则做时会失败（2026-12-15 补充，见 decisions/2026-12-15-scenarios-discriminate-right-from-wrong.md）；预期能否直接观察并带具体值；禁止副作用是否写全；起点数据是否具体；是否漏了反向、边界或与已有业务交叉的场景。草稿不显示复测表单。
-- **同意绑定内容**：每条草稿场景只有待审、有批注、已同意三种审阅状态，同意按“场景编号 + 指纹”记在业务记录库（2026-12-04 起不含文件，见 decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md），不写场景文件、不区分检出。场景一改，同意随指纹失效；有未处理批注时不能同意，同意后又有人批注以批注为准。规则全文见 rules/scenario-check-and-approval.md。
+- **同意绑定内容**：每条草稿场景只有待审、有批注、已同意三种审阅状态，同意按“场景编号 + 指纹”记在业务记录库（2026-12-04 起不含文件，见 decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md），不写场景文件、不区分检出。场景一改，同意随指纹失效；有未处理批注时不能同意，同意后又有人批注以批注为准。
 - **成组审阅，不整份一键**：节点面板列出组内每条场景的四要素，可一次同意本组待审场景（有批注的跳过并写明原因），同意仍逐条记录、逐条可撤销。文件面板显示需求说明、来源、审阅进度与文件级批注；全部同意且没有未处理批注时提示可以确认。不提供整份文件一键同意。
 - **确认人是同意人**：`draft confirm` 要求每条场景在当前指纹上已同意、文件没有未处理的批注；`confirmed_by` 写同意人（去重、按首次同意先后），不再写运行命令的操作者，命令没有 `--as`。
 - **内网可以同意**：内网写入范围加上“同意或撤销自己的同意”，须署名（顶栏姓名）；本机页面缺省以操作者署名。
@@ -34,7 +34,7 @@ related: ["decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scena
 - 确认时只要求没有未处理的批注（原做法）：批注为 0 不等于有人看过，cw2 的 32 条场景就是这样确认的。
 
 ## 后果
-- 草稿要等测试同学或使用者逐条同意才能确认。使用者明确不等测试同学、由本人验收草稿时，会话用 `draft approve` 以操作者名义登记同意，再确认（使用者 2026-11-18 决定，见 rules/scenario-check-and-approval.md）。
+- 草稿要等测试同学或使用者逐条同意才能确认。使用者明确不等测试同学、由本人验收草稿时，会话用 `draft approve` 以操作者名义登记同意，再确认（使用者 2026-11-18 决定）。
 - 配了共享库时，同一产品各台机器的看板看到同一份同意与批注。
 - `status --json` 与 `draft annotations` 的草稿计数按待审、有批注、已同意分开；左栏的草稿行显示“已同意 x/y”。命令、接口与错误码见 docs/reference.md §9“草稿”。
 

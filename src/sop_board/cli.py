@@ -42,8 +42,8 @@ GROUPS = {
              'rule': '查线上口径：线上分支上的业务规则、变更经过、谁正在改、验证它的场景',
              'doubt': '口径存疑：提出、查看、转达人的决定、写回后关闭'},
     '沉淀': {'distill': '把独立通过的场景沉淀为测试，登记进守护索引'},
-    '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'ask': '向测试同学提问',
-             'answers': '读取答复', 'sop': '编写业务 SOP', 'draft': '编写、核对与审阅场景'},
+    '编写': {'inbox': '处理测试同学上传的用例与 SOP', 'choice': '登记和答复要定的事',
+             'summary': '本检出要定的事和结果', 'sop': '编写业务 SOP', 'draft': '编写、核对场景和说明'},
     '其他': {'fixtures': '前置数据配方与测试数据现状', 'identity': '身份使用计数',
              'attention': '待人处理', 'note': '产品备注', 'change': '运行中的临时改动', 'report': '导出报告与证据'},
 }
@@ -78,7 +78,7 @@ def common(parser):
     parser.add_argument('--data', help='项目数据目录所在的根目录（缺省 ~/.sop-board）')
     parser.add_argument('--checkout', '-c', help='检出名称（缺省按当前目录识别，main 为登记路径）')
     if not any(action.dest == 'json' for action in parser._actions):
-        parser.add_argument('--json', action='store_true', help='输出 JSON（status、source diff、draft show 和 draft approve 用此选项查看结构化数据）')
+        parser.add_argument('--json', action='store_true', help='输出 JSON（status、source diff、draft show 和 summary 用此选项查看结构化数据）')
     return parser
 
 
@@ -120,11 +120,15 @@ def scene_board(context, active=None, scope=None, *, guide_tasks=False):
         note = '项目配置不合格，保留已登记的分支改动' if directory and project.online_branch else None
     unreadable = base is None and bool(directory and project.online_branch)
     rules = sop_rules.scan(directory)
+    known = review.known_scenes(context, base) if directory else ()
     with context.store.records() as db:
         book = status.Book(db, view, active)
-        review.apply_approvals(db, context.store.product, found['scenarios'], base)
-        checks = review.checks(db, context.store.product, rules, base)
-        tasks = review.status_tasks(db, context.store.product, found['scenarios'], rules, checks) if guide_tasks else {}
+        checks, _ = review.assess(db, context.store.product, found['scenarios'], rules, base, known)
+        tasks = {}
+        if guide_tasks:
+            from . import overview
+            tasks = review.status_tasks(context, db, found['scenarios'], rules, checks)
+            tasks['choices'] = overview.decisions(db, context.store.product, view.branch, rules, base)['choices']
         registered, others = inflight.load(db, view)
     others = inflight.live(others, base)
     # 本检出进行中的改动随内容同步到业务记录库，别处据此知道谁在改哪条规则与场景；有不合格的文件时先不动已登记的。
@@ -181,7 +185,7 @@ def cmd_init(args):
             return fail('invalid-arguments', [dict(field='repos', problem=(
                 '登记新项目时不能同时绑定产品：先登记，在 config.yaml 写好 shared_database，再运行 sop-board init <项目> --join|--new'))], 2)
         data, identities = config.initialize(args.name, args.repos, args.data)
-        Store(config.Project(data), new_product=True)
+        Store(config.Project(data))
         emit(dict(ok=True, project=args.name, data=str(data), repositories=identities,
                   next=f'在 {data}/config.yaml 写好 scenarios、entries 与 environments（看板拉起的本机环境写 environments.本机.adapter，已经部署好的环境写入口地址），启动 sop-board serve 后运行 sop-board check；'
                        '多人共享验收记录时再写 shared_database 并运行 sop-board init <项目> 选择产品'))
@@ -279,7 +283,7 @@ def cmd_status(args):
             return fail('invalid-arguments', [dict(field='scope', problem=str(error))], 2)
         store = context.store
         leftover = {k for k, v in derived['items'].items() if v['leftover'] and not v['disposition']}
-        result.update(guides_to_write=derived['guides_to_write'], guides_to_check=derived['guides_to_check'])
+        result.update(choices=derived['choices'], guides_to_write=derived['guides_to_write'], guides_to_check=derived['guides_to_check'])
         result.update(product=dict(id=store.product, name=store.product_name(), shared=bool(store.shared)),
                       scope=derived['scope'], iteration=derived['iteration'], releases=derived['releases'],
                       inflight=derived['inflight'].summary(), doubts=doubts.counts_for(store), shipped_queue=sorted(leftover),
@@ -320,6 +324,9 @@ def cmd_status(args):
     if args.json:
         emit(result)
         return 0
+    decisions = result.get('choices')
+    if decisions and any(decisions.values()):
+        print(f"要使用者定 {len(decisions['waiting'])} 件，按建议定了 {len(decisions['decided'])} 件，待写进规则 {len(decisions['to_write'])} 件")
     for item in result['notices']:
         print(f"{item['field']}：{item['problem']}")
     print(f"项目 {project.name} · 检出 {context.checkout.name} · 操作者 {result['operator'] or '未设置'}"
@@ -911,6 +918,10 @@ def wait(context, *, launch=None, run=None, timeout=1800):
                     return fail('run-not-found', [dict(field='run', problem=f'运行不存在：#{run}')], 2)
                 done = row['status'] != 'prepared'
                 value = run_wait_item(context, dict(row))
+        if done or deadline and time.monotonic() > deadline:
+            from . import choices
+            if items := choices.unwritten(choices.current(context)):
+                value['to_write'] = items
         if done:
             code = None
             if launch is not None:
@@ -1062,17 +1073,33 @@ def cmd_inbox(args):
     return 0
 
 
-def cmd_ask(args):
-    from . import authoring
-    context = load(args, require=False)
-    emit(authoring.ask(context.store, args.about, args.text, by=signer(args), work=args.work))
+def cmd_choice(args):
+    from . import choices, drafts
+    context = load(args)
+    if args.action == 'add':
+        result = choices.add(context, drafts.read_json(Path(args.file), 'choice-invalid'), signer(args))
+    elif args.action == 'close':
+        result = choices.close(context.store, args.id, args.note)
+    elif args.action == 'list':
+        result = dict(ok=True, choices=choices.current(context, sop=args.sop, include_all=args.all))
+    else:
+        answers = []
+        for value in args.values:
+            number, _, answer = value.partition('=')
+            if not number.isdecimal() or not answer.strip():
+                choices.invalid('answer', '请写 编号=选项序号或文字')
+            answer = answer.strip()
+            answers.append(dict(id=int(number), **({'option': int(answer)} if answer.isdecimal() else {'text': answer})))
+        result = choices.answer(context.store, answers, signer(args), 'session', choices.current(context) if args.rest else None)
+        result['waiting'] = [i for i in choices.current(context) if i['waiting']]
+    emit(result)
     return 0
 
 
-def cmd_answers(args):
-    from . import authoring
-    context = load(args, require=False)
-    emit(dict(ok=True, answers=authoring.answers(context.store, about=args.about, unanswered=args.unanswered)))
+def cmd_summary(args):
+    from . import overview
+    result = overview.home([load(args)])
+    emit(result) if args.json else print(overview.render(result))
     return 0
 
 
@@ -1149,7 +1176,15 @@ def cmd_draft(args):
             if args.action == 'wait' and not daemon.wait_restart(context.project)['running']:
                 raise daemon.DaemonUnavailable(f'看板守护进程没有运行：请运行 {context.project.serve_command()}')
             result = review.show(context, sops)
-            if args.action == 'show' or not any(s['running'] or s['automatic'] for s in result['sops']):
+            if args.action == 'show':
+                break
+            from . import choices
+            for section in result['sops']:
+                for field in ('guide', 'scenes', 'answered', 'omitted'):
+                    section.pop(field)
+            if items := choices.unwritten(choices.current(context)):
+                result['to_write'] = items
+            if not any(s['status'] == 'checking-scenes' and (s['running'] or s['automatic']) for s in result['sops']):
                 break
             if deadline and time.monotonic() >= deadline:
                 emit(dict(result, timeout=True))
@@ -1159,44 +1194,33 @@ def cmd_draft(args):
             for warning in result['warnings']:
                 print(warning)
             for section in result['sops']:
-                print(f"\n{section['title']} · 待审 {len(section['pending'])} 条 · {section['status_text']}")
-                doc = section['guide']
-                if doc:
+                print(f"\n{section['title']} · 可执行 {section['runnable']} 条 · 待核对 {len(section['blocked'])} 条 · {section['status_text']}")
+                doc = section.get('guide')
+                if args.action == 'wait':
+                    for key, reasons in section['blocked'].items():
+                        print(key, '；'.join(reasons))
+                elif doc:
                     print(doc['lead'])
                     for point in doc['points']:
                         print('  - ' + point)
-                    for q in doc['questions']:
-                        print('  要你定的：' + q['title'] + ' ' + q['current'] + ' / '.join(q['options']))
                     for part in doc['sections']:
                         print('  ' + part['title'])
             if result['summary']:
-                print('暂不能同意：' + result['summary'])
-            for message in [*result['invalid_files'], result['online_warning'], result['url']]:
+                print('待核对：' + result['summary'])
+            for message in [*result['invalid_files'], result['online_warning'], result['url'], result['next']]:
                 if message:
                     print(message)
-            return 0
-    else:
-        try:
-            result = review.approve(context, args.scenarios, sops, by=config.require_operator())
-        except APIError as error:
-            if args.json or error.code not in ('draft-not-ready', 'placement-invalid'):
-                raise
-            print(error.code, error.details.get('summary') or error.problems[0]['problem'])
-            return 1
-        if not args.json:
-            print(f"{result['approved_by']} 已同意 {len(result['approved'])} 条：" + '、'.join(result['approved']))
-            if result['summary']:
-                print('暂不能同意：' + result['summary'])
             return 0
     if args.action in ('submit', 'resolve', 'publish', 'findings') and not os.environ.get('SOP_BOARD_LAUNCH'):
         try:
             started = daemon.call(context.project, 'POST', '/local/advance', dict(checkout=context.checkout.name))
             if 'launch' in started:
-                result.update(launch=started['launch'],
-                              next=f"看板正在{review.ACTIONS[started['step']]}，运行 sop-board draft wait 等它结束。")
+                result['launch'] = started['launch']
+                if started['step'] == 'checking-scenes':
+                    result['next'] = '看板正在核对场景，运行 sop-board draft wait 等它结束。'
         except APIError as error:
             if error.code == 'launch-running':
-                result['next'] = '看板正在准备审阅，运行 sop-board draft wait 等它结束。'
+                result['next'] = '运行 sop-board draft wait 查看场景核对情况。'
         except (OSError, ValueError):
             pass
     emit(result)
@@ -1417,7 +1441,7 @@ def parser():
     action(disposition, 'list', '列出本分支处置')
 
     release = actions('release', cmd_release)
-    p = action(release, 'add', '登记一次上线：记下每条已确认场景的那一版与每条 SOP 规则的原文（缺省取当前检出，--ref 取那个提交）')
+    p = action(release, 'add', '登记一次上线：记下每条可执行场景的那一版与每条 SOP 规则的原文（缺省取当前检出，--ref 取那个提交）')
     p.add_argument('name', metavar='名称', help='这次上线的名称，如需求名或版本号；一个产品里不重复')
     p.add_argument('--note', help='说明')
     p.add_argument('--human-accepted', dest='human_accepted', action='store_true',
@@ -1450,7 +1474,7 @@ def parser():
     p.add_argument('--project', '-p')
     p.add_argument('--data', help='项目数据目录所在的根目录（缺省 ~/.sop-board）')
     p.add_argument('--port', type=int, default=8787)
-    p.add_argument('--lan', action='store_true', help='同时在内网地址上开放（内网只能查看、复测标注、答复、批注与同意场景、上传、查线上口径、提出与署名决定口径存疑，并开放 MCP 入口）')
+    p.add_argument('--lan', action='store_true', help='同时在内网地址上开放（内网只能查看、复测标注、答复、批注、上传、查线上口径、提出与署名决定口径存疑，并开放 MCP 入口）')
     p.add_argument('--after-pid', type=int, help=argparse.SUPPRESS)  # restart 由旧守护进程启动新进程时使用
     p.set_defaults(handler=cmd_serve)
 
@@ -1563,17 +1587,19 @@ def parser():
     p.add_argument('--as', dest='as_name', metavar='姓名', help='别人上传时写他的姓名')
     p.set_defaults(handler=cmd_inbox)
 
-    p = common(sub.add_parser('ask'))
-    p.add_argument('--about', required=True, help='inbox:<编号>、场景编号或场景文件名')
-    p.add_argument('--text', required=True)
-    p.add_argument('--work', type=int)
+    common(sub.add_parser('summary')).set_defaults(handler=cmd_summary)
+    choice = actions('choice', cmd_choice)
+    action(choice, 'add', '从文件登记要定的事').add_argument('--file', required=True)
+    p = action(choice, 'answer', '转达使用者的答复')
+    p.add_argument('values', nargs='*', default=[])
+    p.add_argument('--rest', action='store_true', default=False)
     p.add_argument('--as', dest='as_name', metavar='姓名')
-    p.set_defaults(handler=cmd_ask)
-
-    p = common(sub.add_parser('answers'))
-    p.add_argument('--about')
-    p.add_argument('--unanswered', action='store_true')
-    p.set_defaults(handler=cmd_answers)
+    p = action(choice, 'list', '查看决定与规则引用')
+    p.add_argument('--sop', default=None)
+    p.add_argument('--all', action='store_true', default=False)
+    p = action(choice, 'close', '关掉做完了的，或不用再定的')
+    p.add_argument('id', type=int)
+    p.add_argument('--note', required=True)
 
     p = common(sub.add_parser('sop'))
     p.add_argument('action', choices=('prepare', 'submit'))
@@ -1633,7 +1659,7 @@ def parser():
 
     draft = actions('draft', cmd_draft)
     for name, label in [('prepare', '准备编写材料'), ('guide', '准备编写说明'), ('check', '独立核对场景或说明'), ('annotations', '列出批注'),
-                        ('show', '查看审阅页'), ('wait', '等看板准备完审阅说明'), ('approve', '以操作者署名同意待审场景')]:
+                        ('show', '查看说明'), ('wait', '等场景核对完')]:
         p = action(draft, name, label)
         p.add_argument('--sop', action='append', default=[], help='SOP 文件名，可重复')
         if name == 'prepare':
@@ -1646,8 +1672,6 @@ def parser():
             p.add_argument('--timeout', type=int, default=1800, help='最长等待秒数，0 不限时')
         elif name == 'annotations':
             p.add_argument('--all', action='store_true', default=False, help='包含已处理的批注')
-        elif name == 'approve':
-            p.add_argument('scenarios', nargs='*', default=[], metavar='场景编号')
     for name, label in [('submit', '提交场景'), ('publish', '发布说明'), ('findings', '登记核对结果')]:
         action(draft, name, label).add_argument('--work', type=int, default=None)
     p = action(draft, 'annotate', '指出场景或规则的问题')

@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/ledger.py", "self:src/sop_board/reports.py", "self:s
 source: ["self:docs/reference.md", "使用者决定（2026-12-07，在 cw2 上看了交互地图、产品备注、待人处理、报告、页面宽度与运行记录六处后，同意按建议执行）"]
 status: "accepted"
 tags: ["已定决策 36", "决策 36", "交互地图", "atlas", "待人处理", "卡住", "自动关闭", "标为已处理", "报告", "只写结论", "证据清单", "evidence.md", "运行记录", "分页", "加载更多", "/api/runs/detail", "页面宽度", "产品备注", "不符报告", "进度翻倍", "UTC 时间"]
-related: ["rules/held-attention-closes-when-moot.md", "decisions/2026-11-18-entry-probe-and-held-scenarios.md", "decisions/2026-11-23-group-journey-and-stall-reminder.md", "decisions/2026-12-01-evidence-is-what-users-see.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/disposition-keeps-results.md"]
+related: ["decisions/2026-12-29-people-decide-three-kinds-of-things.md", "rules/held-attention-closes-when-moot.md", "decisions/2026-11-18-entry-probe-and-held-scenarios.md", "decisions/2026-11-23-group-journey-and-stall-reminder.md", "decisions/2026-12-01-evidence-is-what-users-see.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "rules/disposition-keeps-results.md"]
 ---
 # 看板只给人看结论和要人做的事：删交互地图，卡住项不用人处理时自动关闭，报告只写结论，运行记录分页
 
@@ -25,7 +25,7 @@ related: ["rules/held-attention-closes-when-moot.md", "decisions/2026-11-18-entr
 使用者 2026-12-07 决定：
 
 1. **删除交互地图**：命令、入口 `atlas` 字段、工作类型、提示词、页面与运行材料里的 `SOP_BOARD_ATLAS` 一起删掉。还写着 `atlas` 的配置报“格式外字段”，由使用者删掉这一行。
-2. **待人处理只列要人做的事**：卡住项在不用人处理时由看板自动关闭，规则见 rules/held-attention-closes-when-moot.md。页面先列普通条目和所看分支上卡住的场景，别的分支或机器上卡住的折叠在后面；本机看板勾选一条或多条、写一份说明后标为已处理，内网只读。cw2 现有条目按自动关闭的规则一次清理（看板推导状态时即执行）。
+2. **待人处理只列要人做的事**：卡住项在不用人处理时由看板自动关闭，规则见 rules/held-attention-closes-when-moot.md。页面先列普通条目和所看分支上卡住的场景，别的分支或机器上卡住的折叠在后面；本机看板勾选一条或多条、写一份说明后标为已处理，内网只读。首页只取其中只有使用者本人能做的（decisions/2026-12-29-people-decide-three-kinds-of-things.md）。
 3. **报告只写结论**：开头是概况，然后逐条列出要关注的（失败、受阻、需求变更、跳过、误判、未执行、处置），每条写明结论出处（谁得出的、分支、环境、时间）。待人工复核与待沉淀只写条数，逐条到工作台用同名筛选看；不逐条列出全部场景（场景本身在工作台看，cw2 的 1281 行表占报告的三分之二）。上线遗留取自上线记录的快照：那次上线时没有通过的场景与当时的状态，不随之后的结果更新，它说的是那次上线留下了什么，不是当前迭代的状态。证据在工作台的场景详情里看；`--zip` 另带结论所引证据的原文与证据清单 `evidence.md`。报告页的场景编号链到工作台。
 4. **运行记录分页**：启动与会话自己准备的运行合成一张表，新到旧每页 20 条，「加载更早的 20 条」往后翻，点开一行才取详情（`/api/runs/detail`）；分支切换用接口带的检出列表，不再另取整个工作台。时间一律按本机时区。
 5. **列表页铺满宽度**，长内容收起到三行、点开看全文。
@@ -47,7 +47,6 @@ related: ["rules/held-attention-closes-when-moot.md", "decisions/2026-11-18-entr
 - `report` 不带 `--zip` 时只输出 `{ok, checkout, report}`；证据份数、缺少的证据与 `zip` 只在带 `--zip` 时返回。
 - 自动关闭的解决人是 `sop-board`，不作为人的处理说明带进运行材料；人在看板或命令里解决的照旧带。
 - 业务记录库的 CHECK 约束仍接受 `atlas`：早先的交互地图工作记录留在库里，不为删除一个类型升级格式。
-- 现行场景集 `docs/sop/records.yaml` 里 REC-03（场景改动后旧条目仍在列表）与 REC-05（报告里写证据名与 sha256、其他机器的未执行）的部分断言与本条不一致，由审核方按仓库外报告修改。
 - 未经独立验收，由使用者在 cw2 上实践验证。
 
 ## 放弃过的做法

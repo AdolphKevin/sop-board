@@ -9,23 +9,27 @@ import re
 from urllib.parse import quote, urlencode
 
 from .explain import UNVERIFIED
+from .overview import leading
 from .review import CHECKER
 from .status import LABELS, ORDER, SCOPES, branch_label
-from .time_format import local_time
 
 ICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E"
         "%3Cpath d='M9 11h14M9 16h14M9 21h9' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
-NAV = (('', '工作台'), ('/review', '审阅'), ('/sop', '业务 SOP'), ('/rules', '线上口径'), ('/inbox', '收件箱与待答复'),
-       ('/runs', '运行记录'), ('/attention', '待人处理'), ('/notes', '产品备注'), ('/releases', '上线记录'), ('/report', '报告'))
+NAV = (('/scenes', '工作台', '每条场景的状态、证据和历史'), ('/guides', '说明', '图文说明每份 SOP 怎么验'),
+       ('/sop', '业务 SOP', '业务规则原文'), ('/rules', '线上口径', '线上现在的规则，存疑在这里定'),
+       ('/runs', '运行记录', '每次验收的过程'), ('/attention', '待人处理', '卡住的场景和原因'),
+       ('/inbox', '收件箱', '测试同学上传的用例'), ('/notes', '产品备注', '告诉 AI 怎样操作产品'),
+       ('/releases', '上线记录', '每次上线带了哪些改动'), ('/report', '报告', '查看或下载验收报告'),
+       ('/settings', '设置', '在本机管理项目与环境'))
 
 
 def layout(project, title, body, *, local, active='', page='', data=None, operator=None, wide=False, scripts=(), notice=''):
-    pending = (data or {}).get('pending', 0) if page == 'review' else 0
-    links = ''.join(f'<a href="/p/{quote(project)}{path}"{" class=active" if path == active else ""}>'
-                    f'{escape(label)}{f" {pending}" if path == "/review" and pending else ""}</a>'
-                    for path, label in NAV)
-    if local:
-        links += f'<a href="/p/{quote(project)}/settings"{" class=active" if active == "/settings" else ""}>设置</a>'
+    root = '/p/' + quote(project)
+    label = next((name for path, name, _ in NAV if path == active), '查细节')
+    menu = ''.join(f'<a href="{root}{path}"><b>{name}</b><small>{about}</small></a>'
+                   for path, name, about in NAV if local or path != '/settings')
+    links = (f'<a id="home-link" href="{root}" class="{"" if active else "active"}">首页</a>'
+             f'<details id="details-menu" class="{"active" if active else ""}"><summary>{label}</summary><div>{menu}</div></details>')
     config = dict(data or {}, project=project, local=local, page=page, operator=operator if local else None)
     payload = escape(json.dumps(config, ensure_ascii=False), quote=False)
     extra = ''.join(f'<script src="/assets/{name}"></script>' for name in scripts)
@@ -92,7 +96,7 @@ def tree_page(kind, search, empty):
 
 def workbench(project, *, local, operator=None):
     body = '<div id="configuration-hint" hidden></div>' + tree_page('', '搜索场景编号、标题或规则', '<p>从左侧选择一个场景</p><p class="muted">四要素、证据与复测都在这里</p>')
-    return layout(project, '工作台', body, local=local, page='workbench', operator=operator, wide=True,
+    return layout(project, '工作台', body, local=local, active='/scenes', page='workbench', operator=operator, wide=True,
                   data=dict(states=list(ORDER)))
 
 
@@ -152,7 +156,7 @@ def report(project, checkout, markdown, keys, *, local, operator=None, file=None
     picker = (f'<form method="get" class="inline">{hidden}{scopes}{select("branch", "分支", "全部分支", branches)} '
               f'{select("environment", "环境", "全部环境", environments)}</form>')
     html, _ = render(markdown, 'report')
-    board = f'/p/{quote(project)}?checkout={quote(checkout)}#'
+    board = f'/p/{quote(project)}/scenes?checkout={quote(checkout)}#'
 
     def link(match):
         text = match[2]
@@ -188,7 +192,7 @@ def notes_hint(project, waiting):
 def attention_table(project, checkout, items, *, local, empty, branches=None):
     """待人处理表：编号、种类、内容（卡住的场景链接回详情，标出疑似缺陷）、登记人与时间；本机每行可勾选。
     branches 是本机各检出名 → 分支，用来写别处卡住的条目卡在哪个分支（页面只写分支名）。"""
-    board = f'/p/{quote(project)}?checkout={quote(checkout)}'
+    board = f'/p/{quote(project)}/scenes?checkout={quote(checkout)}'
     branches = branches or {}
     rows = []
     for item in items:
@@ -272,7 +276,7 @@ def release_card(project, checkout, item, *, local):
     without = (f'其中 {detail["without_pass"]} 条上线时不是通过：' + ('显示“已上线，人工整体验收”' if item['human_accepted']
                else '显示“已上线，上线时&lt;状态&gt;”') + '，不进待验范围，上线之后有了新结果的按新结果算。'
                if detail['without_pass'] else '上线时全部通过。' if detail['shipped'] else '')
-    link = f'/p/{quote(project)}?checkout={quote(checkout)}&scope=release:{item["id"]}'
+    link = f'/p/{quote(project)}/scenes?checkout={quote(checkout)}&scope=release:{item["id"]}'
     remove = (f'<div class="release-actions"><button type="button" data-release-remove="{item["id"]}" data-name="{escape(item["name"])}" '
               f'title="登记错了才删除；场景的状态与历史不受影响">删除这条上线记录</button><span class="message" role="status"></span></div>'
               if local else '')
@@ -283,19 +287,19 @@ def release_card(project, checkout, item, *, local):
             + (f'<p>这次带上线 {detail["shipped"]} 条场景（新增 {detail["new"]}、口径变更 {detail["changed"]}；{states}）'
                if detail['shipped'] else '<p>这次没有新增或改过口径的场景')
             + f'，SOP 规则{rule_text}{f"；该分支上的处置：{disposed}" if disposed else ""}。{without}</p>'
-            f'<p class="muted">上线时共 {detail["total"]} 条已确认场景、SOP 规则 {rules["total"]} 条；内容没变、沿用之前上线的场景归在当初带它上线的那一次，不计入这里。'
+            f'<p class="muted">上线时共 {detail["total"]} 条可执行场景、SOP 规则 {rules["total"]} 条；内容没变、沿用之前上线的场景归在当初带它上线的那一次，不计入这里。'
             + (f'带上线的场景现在：{today or "无"}。<a href="{escape(link)}">在工作台看这次带上线的场景</a>' if detail['shipped'] else '')
             + f'</p>{remove}</article>')
 
 
 def releases(project, checkout, items, *, branch, local, operator=None, missing_view=False):
-    lead = ('分支上线时登记一次。上线记录记下当时每条已确认场景的那一版与每条 SOP 规则的原文，不改变任何场景的状态与历史；'
+    lead = ('分支上线时登记一次。上线记录记下当时每条可执行场景的那一版与每条 SOP 规则的原文，不改变任何场景的状态与历史；'
             '每次上线只统计这次带上线的（与上一次上线相比新增或改过口径的）场景与规则。'
             '之后工作台缺省只显示本迭代（上线以来新增或改过口径的场景），上线时没有通过结论的场景单列为“已上线”。')
     form = ''
     if local:
         form = f'''<div class="card"><h2>登记上线</h2>
-  <p class="muted">缺省登记分支 {escape(branch_label(branch))} 现在的场景；已经在下一个分支上工作时，在“读取自”填上线的那份代码（如 origin/main 或发版标签），不用切分支。待审场景不进上线记录。</p>
+  <p class="muted">缺省登记分支 {escape(branch_label(branch))} 现在的场景；已经在下一个分支上工作时，在“读取自”填上线的那份代码（如 origin/main 或发版标签），不用切分支。待核对场景不进上线记录。</p>
   <form id="release-add" class="stack" data-checkout="{escape(checkout)}">
     <label class="field"><span>名称</span><input name="name" required maxlength="80" placeholder="需求名或版本号，一个产品里不重复"></label>
     <label class="field"><span>读取自</span><input name="ref" maxlength="200" placeholder="留空读当前分支；或填 origin/main、发版标签、提交"></label>
@@ -404,29 +408,13 @@ def case_list(item):
                    f'{escape(row.get("note", ""))}</div>' for key, row in item.get('cases', {}).items())
 
 
-def inbox(project, items, questions, *, local, operator=None):
+def inbox(project, items, *, local, operator=None):
     rows = ''.join(f'<tr><td class="mono">#{i["id"]}</td><td>{"测试用例" if i["kind"] == "cases" else "业务 SOP"}</td>'
                    f'<td>{escape(i["filename"])}</td><td>{escape(i["uploaded_by"])}</td>'
                    f'<td><span class="chip">{STATUS.get(i["status"], i["status"])}</span>{case_list(i)}</td></tr>' for i in items)
-    cards = []
-    answered = [q for q in questions if q['answer']]
-    for q in [q for q in questions if not q['answer']]:
-        if q['answer']:
-            answer = (f'<div class="answer-done"><span class="pill pass">已答复</span><p>{escape(q["answer"])}</p>'
-                      f'<p class="muted">答复人 {escape(q["answered_by"])}</p></div>')
-        else:
-            answer = (f'<form class="answer stack" data-question="{q["id"]}">'
-                      f'<label class="field"><span>答复</span><textarea name="answer" rows="3" required></textarea></label>'
-                      f'{signer_line()}<div class="form-actions"><button class="primary" type="submit">提交答复</button>'
-                      f'<span class="message"></span></div></form>')
-        pending = '' if q['answer'] else '<span class="pill warn">待答复</span>'
-        cards.append(f'<article class="question"><header><span class="mono">#{q["id"]}</span>'
-                     f'<span class="chip">关于 {escape(q["about"])}</span>{pending}'
-                     f'<span class="muted">提问人 {escape(q["asked_by"])}</span></header>'
-                     f'<p class="question-text">{escape(q["text"])}</p>{answer}</article>')
     body = f'''
 <section class="page">
-  {page_head('收件箱与待答复', '上传测试用例或业务 SOP，由开发者的会话合并进场景文件；会话提出的问题在这里答复。')}
+  {page_head('收件箱', '上传测试用例或业务 SOP，由开发者的会话合并进场景文件。')}
   <div class="card"><h2>上传</h2>
   <form id="upload" class="stack">
     <label class="field"><span>类型</span><select name="kind"><option value="cases">测试用例（YAML）</option><option value="sop">业务 SOP（Markdown）</option></select></label>
@@ -438,10 +426,8 @@ def inbox(project, items, questions, *, local, operator=None):
   <div class="card flush"><h2 class="pad">收件箱</h2>
   <table><thead><tr><th>编号</th><th>类型</th><th>文件</th><th>上传人</th><th>状态</th></tr></thead>
   <tbody>{rows or '<tr><td colspan=5 class="muted center">收件箱为空</td></tr>'}</tbody></table></div>
-  <div class="card"><h2>待答复</h2><div class="questions">{''.join(cards) or '<p class="muted">没有待答复的问题</p>'}</div>
-  {f'<p class="muted">已答复 {len(answered)} 条，由开发者的会话读取。</p>' if answered else ''}</div>
 </section>'''
-    return layout(project, '收件箱与待答复', body, local=local, active='/inbox', page='inbox', operator=operator)
+    return layout(project, '收件箱', body, local=local, active='/inbox', page='inbox', operator=operator)
 
 
 # ---- 线上口径与口径存疑 ----
@@ -537,7 +523,7 @@ def rule_detail(project, detail, *, local):
         for change in detail['changing'])
     parts.append(f'<h3>别的分支正在改（还没合并进线上分支）</h3><ul class="plain">{changing or "<li class=muted>没有</li>"}</ul>')
     scenes = ''.join(
-        f'<tr><td class="mono"><a href="/p/{quote(project)}?scope=all#{quote(item["id"], safe="")}">{escape(item["id"])}</a></td>'
+        f'<tr><td class="mono"><a href="/p/{quote(project)}/scenes?scope=all#{quote(item["id"], safe="")}">{escape(item["id"])}</a></td>'
         f'<td>{escape(item["title"])}</td><td>{escape(item["label"])}</td>'
         f'<td class="muted small">{escape(" · ".join(part for part in (item["branch"], item["environment"] and "环境 " + item["environment"], item["at"]) if part))}</td></tr>'
         for item in detail['scenarios'])
@@ -644,7 +630,8 @@ def guide_text(text):
 def guide_note(note, *, about=False):
     gap = note['gap'] or {}
     context = (gap.get('unit') or gap.get('clause') or '').split('\n')[0] if about else ''
-    label = {'open': '还没处理', 'rejected': '没有照改：', 'adopted': '已处理：'}[note['status']]
+    label = {'open': '还没改，以场景为准' if note['author'] == CHECKER else '还没处理',
+             'rejected': '没有照改：', 'adopted': '已处理：'}[note['status']]
     done = ' done' if note['status'] == 'adopted' else ''
     return (f'<div class="g-note{done}"><small>{escape(context)}</small>'
             f'{escape(note["author"])} · {escape(note["text"])}<br><span class="muted">{label}{escape(note["note"] or "")}</span></div>')
@@ -674,21 +661,6 @@ def guide_sections(doc):
     points = ''.join(f'<li>{guide_text(p)}</li>' for p in doc['points'])
     yield (f'<section id="answer" class="g-card g-answer"><div><div class="g-lead">{guide_text(doc["lead"])}</div>'
            f'{feedback(units["0"], fresh)}</div>' + (f'<ol>{points}</ol>' if points else '') + '</section>')
-    if doc['questions']:
-        yield '<section id="decide" class="g-card g-decide"><header><b>?</b><h2>要你定的</h2></header><div class="g-body">'
-        for q in doc['questions']:
-            at = q['at']
-            unit = units[at]
-            yield f'<div class="g-q"><strong>{guide_text(q["title"])}</strong><p>{guide_text(q["current"])}</p>'
-            if not any(n['status'] == 'open' and n['author'] != CHECKER for n in unit.get('notes', [])):
-                yield '<div class="g-actions">'
-                for option in q['options']:
-                    text = escape(q['title'] + ' → ' + option)
-                    yield f'<button data-at="{at}" data-option="{text}">{guide_text(option)}</button>'
-                yield ask(at, '我来写') + '</div>'
-            yield feedback(unit, fresh) + '</div>'
-        yield '</div></section>'
-    # 没验到的写在最后，显示在最前：不看完也要知道同意时有什么没验。
     for s in sorted(doc['sections'], key=lambda s: s['title'] != UNVERIFIED):
         at = s['at']
         if s['title'] == UNVERIFIED:
@@ -776,25 +748,6 @@ def by_board(waiting):
             ('还没开始', [s for s in rest if s not in working and s not in stuck]))
 
 
-def review_hero(data, waiting, *, local):
-    """没有说明要看时，标题写此刻最该知道的一件事，下面一句总先回答有没有要看的。"""
-    stuck, working, idle = (len(items) for _, items in by_board(waiting))
-    nothing = '这个分支没有要你看的'
-    if len(waiting) > stuck + working + idle or data['notices']:
-        kind, mark, title, text = '', icon('say'), '去对话里说一句，AI 就接着做', f'{nothing}，下面这些改好才轮到你。'
-    elif stuck:
-        kind, mark, title = ' bad', icon('alert'), f'有 {stuck} 份没有自动做成'
-        text = f'{nothing}。' + ('看一下原因，处理好再点重试。' if local else '要在写场景的那台电脑上重试。')
-    elif working:
-        kind, mark, title, text = '', '<i class="r-spin"></i>', f'AI 正在准备 {working} 份说明', f'{nothing}，准备好会自己出现在这里。'
-    elif idle:
-        kind, mark, title = '', icon('go'), f'有 {idle} 份还没开始准备'
-        text = f'{nothing}。' + ('点一下按钮，AI 就开始准备。' if local else '要在写场景的那台电脑上开始。')
-    else:
-        kind, mark, title, text = ' done', icon('check'), nothing, '有要看的时，「审阅」页签上会出现数字。'
-    return f'<header class="r-hero"><span class="r-mark{kind}">{mark}</span><div><h1>{title}</h1><p>{text}</p></div></header>'
-
-
 def queue(data, waiting, *, local, href):
     """按轮到谁分：要使用者开口的在前，看板自己在做的在后。"""
     spoken = {}
@@ -819,73 +772,193 @@ def queue(data, waiting, *, local, href):
         yield '</section>'
 
 
-def seen_guides(done, href):
-    if done:
-        yield '<section class="g-card r-list"><h2>看过的</h2>'
-        for s in done:
-            a = s['approved']
-            text = f"{a['count']} 条 · {a['by']} {local_time(a['at'])[5:16]} 同意" if a else ''
-            yield queue_row(s['title'], text, href=href(s), end=icon('go'))
-        yield '</section>'
-
-
-def review(project, data, *, local, operator=None):
-    ready = [s for s in data['sops'] if s['status'] == 'ready']
-    done = [s for s in data['sops'] if s['status'] == 'approved']
-    busy = any(s['running'] or s['automatic'] for s in data['sops'])
+def guides(project, data, *, local, operator=None):
+    ready = [s for s in data['sops'] if s['status'] == 'ready' and s['guide']]
     item = next((s for s in data['sops'] if s['sop'] == data['selected'] and s['guide']
-                 and (s['status'] in ('ready', 'approved') or s['action'] == '看说明')), ready[0] if ready else None)
-    waiting = [s for s in data['sops'] if s['status'] not in ('ready', 'approved') and s is not item]
-    # 正在看说明时不自动刷新，免得打断。
-    config = dict(checkouts=data['checkouts'], checkout=data['checkout'], pending=len(ready), busy=busy and not item,
-                  revision=data['revision'])
-    message = '<div id="review-message" role="status"></div>'
-    parts = ['<div class="review-page">']
+                 and (s in ready or s['action'] == '看说明')), ready[0] if len(ready) == 1 else None)
+    waiting = [s for s in data['sops'] if s not in ready and s is not item and s['status'] != 'absent']
+    # 这次没动过、也没写过说明的 SOP：只说一句，不逐份列出来让人以为马上要做。
+    absent = sum(s['status'] == 'absent' for s in data['sops'])
+    config = dict(checkouts=data['checkouts'], checkout=data['checkout'], revision=data['revision'],
+                  busy=not item and any(s['running'] or s['automatic'] for s in waiting))
+    parts = ['<div class="review-page"><div id="review-message" role="status"></div>']
 
     def href(s=None):
         return '?' + escape(urlencode(dict(**({'sop': s['sop']} if s else {}), checkout=data['checkout'])))
 
     rest = list(queue(data, waiting, local=local, href=href))
-    seen = list(seen_guides([s for s in done if s is not item], href))
-    warning = f'<p class="r-foot">{escape(data["online_warning"])}</p>' if data['online_warning'] else ''
     if not item:
-        columns = ''.join(f'<div class="r-col">{"".join(x)}</div>' for x in (rest, seen) if x)
-        parts.append(f'<div class="{"r-grid" if rest and seen else "r-single"}">'
-                     f'{message}<div id="review-others"></div>{review_hero(data, waiting, local=local)}{columns}</div>')
-        parts.append(warning)
+        parts.append('<div class="r-single r-col"><h1>说明</h1>')
+        if ready:
+            parts.append('<section class="g-card r-list"><h2>写好了</h2>' + ''.join(
+                queue_row(s['title'], s['status_text'] if s.get('objections') else '', href=href(s), end=icon('go'))
+                for s in ready) + '</section>')
+        parts.extend(rest)
+        if absent:
+            parts.append(f'<p class="r-foot">{"另有 " if ready or rest else ""}{absent} 份业务 SOP 没有说明，写它们的场景时看板会准备。</p>')
+        elif not ready and not rest:
+            parts.append('<p>还没有业务 SOP。</p>')
+        parts.append('</div>')
     else:
         doc = item['guide']
-        pending = item['pending']
-        parts.append(message)
-        config.update(sop=item['sop'], guide=doc['id'], scenes=item['scenes'], eligible=pending)
-        if item not in ready:
-            parts.append(f'<a class="r-back" href="{href()}">{icon("go")}返回审阅</a>')
-        elif len(ready) > 1:
-            parts.append('<nav class="g-tabs">' + ''.join(
-                f'<a href="{href(s)}"{" aria-current=page" if s is item else ""}>{escape(s["title"])}</a>' for s in ready) + '</nav>')
+        config.update(sop=item['sop'], guide=doc['id'], scenes=item['scenes'])
+        if item not in ready or len(ready) > 1:
+            parts.append(f'<a class="r-back" href="{href()}">{icon("go")}返回说明</a>')
         parts.append('<div class="g-wrap"><nav class="g-toc"><a href="#answer">结论</a>')
-        if doc['questions']:
-            parts.append('<a href="#decide">要你定的</a>')
-        unverified = [s for s in doc['sections'] if s['title'] == UNVERIFIED]
-        parts.extend(f'<a href="#s{s["at"]}">{UNVERIFIED}</a>' for s in unverified)
-        parts.extend(f'<a href="#s{s["at"]}">{s["at"]}　{escape(s["title"])}</a>' for s in doc['sections'] if s not in unverified)
-        parts.append('</nav><div class="g-main">')
-        hint = (f'{len(pending)} 条新场景。看完没问题，点右下角「同意」；哪里不对，点那一节的「有疑问」。'
-                if item in ready else item['status_text'])
-        parts.append(f'<div><h1>{escape(item["title"])}</h1><div class="muted">{escape(hint)}</div></div>')
+        for section in sorted(doc['sections'], key=lambda s: s['title'] != UNVERIFIED):
+            parts.append(f'<a href="#s{section["at"]}">{escape(section["title"])}</a>')
+        parts.append(f'</nav><div class="g-main"><h1>{escape(item["title"])}</h1>')
         if item.get('say'):
-            parts.append('<section class="g-card r-say"><h2>写完批注，在写场景的那个对话里说</h2>' + phrase(item['say'])
-                         + '<p>改好后，这份说明会重新出现在「审阅」里。</p></section>')
+            parts.append('<section class="g-card r-say"><h2>写完批注，在写场景的那个对话里说</h2>' + phrase(item['say']) + '</section>')
         parts.extend(guide_notes('你们提过的，已经处理', item['answered']))
         parts.extend(guide_sections(doc))
-        parts.extend(guide_notes('核对的会话认为说明还漏了这些', item['omitted']))
-        if rest or seen:
-            parts.append(f'<details class="r-more"><summary>这个分支的其他 SOP</summary><div class="r-col">{"".join([*rest, *seen])}</div></details>')
-        parts.append('<div id="review-others"></div>' + warning)
-        if item in ready:
-            parts.append(f'<div class="g-bar"><div>{signer_line()}'
-                         f'<button class="primary" data-approve>同意这 {len(pending)} 条</button></div></div>')
+        parts.extend(guide_notes('说明还漏了这些', item['omitted']))
+        if rest:
+            parts.append(f'<details class="r-more"><summary>这个分支的其他 SOP</summary><div class="r-col">{"".join(rest)}</div></details>')
         parts.append('</div></div>')
-    parts.append('</div>')
-    return layout(project, '审阅', ''.join(parts), local=local, operator=operator, active='/review', page='review',
+    if data['online_warning']:
+        parts.append(f'<p class="r-foot">{escape(data["online_warning"])}</p>')
+    return layout(project, '说明', ''.join(parts) + '</div>', local=local, operator=operator, active='/guides', page='guides',
                   data=config, scripts=('vendor/mermaid/mermaid.min.js',) if item else ())
+
+
+def options(item):
+    current = item['effective']
+    number = item['id']
+    parts = [f'<div class="options" data-choice="{number}">']
+    selected = next((n for n, option in enumerate(item['options'], 1) if current == option['text']), None)
+    for n, option in enumerate(item['options'], 1):
+        reason = f'<small>理由：{escape(item["reason"])}</small>' if n == 1 else ''
+        tag = '<span class="chip">建议</span>' if n == 1 else ''
+        checked = ' checked' if selected == n else ''
+        parts.append(f'<label><input type="radio" name="choice-{number}" value="{n}"{checked}>'
+                     f'<span>{escape(option["text"])} {tag}<small>{escape(option["effect"])}</small>{reason}</span></label>')
+    custom = current if current and not selected else ''
+    parts.append(f'<label class="other"><input type="radio" name="choice-{number}" value=""{" checked" if custom else ""}>都不合适，我来写</label>'
+                 f'<input type="text" aria-label="我来写" placeholder="一句话写明按什么做" value="{escape(custom)}" '
+                 f'{"" if custom else "hidden disabled"} required></div>')
+    return ''.join(parts)
+
+
+def fold(key, summary, body, kind='more'):
+    """收起的一段。key 让自动刷新之后还能照原样展开。"""
+    return f'<details class="{kind}" data-key="{escape(key)}"><summary>{summary}</summary>{body}</details>'
+
+
+def home_title(s):
+    return '<h3>' + escape(' · '.join(filter(None, (s['name'], s['branch'])))) + '</h3>'
+
+
+def decision_row(item):
+    tag = '<span class="chip">后来发现</span> ' if item['late'] else ''
+    return fold(f'choice-{item["id"]}', f'<span>{tag}{escape(item["title"])} → <strong>{escape(item["effective"])}</strong>'
+                f'<small>依据：{escape(item["reason"])}</small></span><span class="edit">改</span>',
+                f'<form><p class="muted">{escape(item["situation"])}</p>{options(item)}<div class="choice-footer">{signer_line()}'
+                '<button class="primary">保存</button></div></form>', 'decision')
+
+
+def waiting_row(n, item):
+    tag = '<span class="chip warn">你定了才动</span>' if item['kind'] == 'irreversible' else ''
+    return (f'<fieldset><legend>{n}. {escape(item["title"])} {tag}</legend>'
+            f'<p class="muted">{escape(item["situation"])}</p>{options(item)}</fieldset>')
+
+
+def action_row(n, item, checkout, *, local):
+    amount = f'，AI 接着验 {len(item["scenarios"])} 条' if item['scenarios'] else ''
+    button = (f'<button type="button" data-resolve="{escape(json.dumps(item["ids"]))}" data-checkout="{escape(checkout)}">做好了</button>'
+              if local else '')
+    return (f'<article><strong>{n}. {escape(item["title"])}</strong> <span class="chip">要你动手</span>'
+            + (f'<p class="muted">{escape(item["detail"])}</p>' if item['detail'] else '')
+            + f'<div class="done-line"><span class="muted">做好后在对话里说一声{amount}</span>{button}</div></article>')
+
+
+def result_row(root, section):
+    r, notice, name, branch = section['result'], section['notice'], section['name'], section['branch']
+    checkout = quote(section['checkout'], safe='')
+    path = f'{root}/scenes?checkout={checkout}'
+    label = f'<strong>{escape(name or branch)}</strong>' + (f'<small>{escape(branch)}</small>' if name else '')
+    warning = f'<div class="unread"><p>{escape(notice["text"])}，在对话里说：</p>{phrase(notice["say"])}</div>' if notice else ''
+    if not r or not r['total'] and notice:
+        return f'<div class="outcome"><div class="o-line"><span class="r-dot blocked">{icon("alert")}</span><span class="o-name">{label}</span></div>{warning}</div>'
+    mark = {'pass': icon('check'), 'running': '<i class="r-spin"></i>', 'pending': '<i class="o-wait"></i>'}.get(r['state'], icon('alert'))
+
+    def links(items):
+        return '<ul>' + ''.join(f'<li><a href="{path}#{quote(i["key"], safe="")}">{escape(i["title"])}</a>'
+                                f'<small>{escape(i["finding"])}</small></li>' for i in items) + '</ul>'
+
+    body = links(r['failures']) if r['failures'] else ''
+    for group in r['blocked']:
+        body += fold(f'blocked-{section["checkout"]}-{group["reason"]}', f'{escape(group["reason"])} · {group["count"]} 条没验成',
+                     links(group['scenes']))
+    body += f'<p class="o-links"><a href="{path}">看每条场景</a>'
+    if section['guides']:
+        body += f'<a href="{root}/guides?checkout={checkout}">看怎么验的</a>'
+    return fold(f'result-{section["checkout"]}', f'<span class="r-dot {r["state"]}">{mark}</span><span class="o-name">{label}</span>'
+                f'<span class="o-say {r["state"]}">{escape(r["headline"])}</span><small class="o-count">{escape(r["detail"])}</small>',
+                body + '</p>', 'outcome') + warning
+
+
+def home(project, data, *, local, operator=None):
+    root = '/p/' + quote(project)
+    sections, count = data['sections'], data['count']
+    decided = [s for s in sections if s['decided']]
+    answered = [s for s in sections if s['answered']]
+    if any(i['kind'] == 'visible' for s in sections for i in s['waiting']):
+        title, lead = f'有 {count} 件事要你定', '没意见就全按建议，点一下就行。等你的时候 AI 按建议继续做。'
+    elif count:
+        title, lead = f'有 {count} 件事在等你', '不受影响的，AI 照常在做。'
+    elif decided or answered:
+        title, lead = '现在没有要你定的', '下面哪件不合适，随时能改。'
+    else:
+        title, lead = '现在没有要你定的', '有要你定的事时会写在这里。'
+    parts = ['<div class="home"><div id="receipt" role="status" hidden></div>',
+             f'<header class="r-hero"><span class="r-mark{"" if count else " done"}">{icon("say" if count else "check")}</span>'
+             f'<div><h1>{title}</h1><p>{lead}</p></div></header>']
+    if not data['configured']:
+        parts.append('<aside>项目配置还没完成，有些场景看不到、也不能执行。'
+                     + (f'<a href="{root}/settings">去设置里看缺什么</a>' if local else '请看板所在机器的使用者补全。') + '</aside>')
+    if count:
+        rows = []
+        for s in sections:
+            # 先后和对话里发的一样：日常看得到的在前，你定了才动的在后。
+            items = [(waiting_row, i, {}) for i in sorted(s['waiting'], key=lambda i: i['kind'] == 'irreversible')]
+            items += [(action_row, a, dict(checkout=s['checkout'], local=local)) for a in s['actions']]
+            if items:
+                rows.append((home_title(s), items))
+        parts.append('<section class="g-card"><h2>要你定的</h2><form id="decide">')
+        n = 0
+        for heading, items in rows:
+            parts.append(heading if len(rows) > 1 else '')
+            for row, item, extra in items:
+                n += 1
+                parts.append(row(n, item, **extra))
+        for d in data['doubts']:
+            n += 1
+            parts.append(f'<article><strong>{n}. {escape(d["title"])}</strong> <span class="chip">口径存疑</span>'
+                         f'<div class="done-line"><span class="muted">{escape(d["raised_by"])} 提出</span>'
+                         f'<a class="button" href="{root}/rules#doubt-{d["id"]}">去定</a></div></article>')
+        if any(s['waiting'] for s in sections):
+            parts.append(f'<div class="choice-footer">{signer_line()}<button class="primary">都按建议</button></div>')
+        parts.append('</form></section>')
+    if decided or answered:
+        parts.append(f'<section class="g-card"><h2>{"AI 替你定的" if decided else "定过的"}</h2>')
+        if behind := sum(s['behind'] for s in sections):
+            parts.append(f'<aside>你定的 {behind} 件，AI 还没照着做。在对话里说：{phrase("按我在看板上定的做")}</aside>')
+        for s in decided:
+            rows = [decision_row(i) for i in s['decided']]
+            head = leading(rows)
+            parts.append(home_title(s) if len(decided) > 1 else '')
+            parts.extend(head)
+            if rest := rows[len(head):]:
+                parts.append(fold(f'decided-{s["checkout"]}', f'再看 {len(rest)} 件', ''.join(rest)))
+        if answered:
+            rows = ''.join((home_title(s) if len(answered) > 1 else '') + ''.join(map(decision_row, s['answered'])) for s in answered)
+            parts.append(fold('answered', f'你定过的 {sum(len(s["answered"]) for s in answered)} 件', rows))
+        parts.append('</section>')
+    parts.append('<section class="g-card"><h2>结果</h2>')
+    parts.extend(result_row(root, s) for s in sections)
+    if not sections:
+        parts.append('<p class="muted">还没有场景。</p>')
+    parts.append('</section></div>')
+    return layout(project, '首页', ''.join(parts), local=local, operator=operator, page='home',
+                  data=dict(revision=data['revision'], count=count))

@@ -1,4 +1,4 @@
-"""审阅说明。发布和读取用同一套解析，核对、批注与页面共用单元。"""
+"""场景说明。发布和读取用同一套解析，核对、批注与页面共用单元。"""
 import json
 import re
 
@@ -37,16 +37,27 @@ def diagram(source, line, error):
             error(i, '图中每个框或连线的文字请缩短到 30 字以内')
 
 
+def visible_check(scenes):
+    codes = re.compile(r'(?<![A-Za-z0-9_-])[A-Z0-9_-]+-[PN]\d+(?![A-Za-z0-9_-])')
+    known = set(scenes)
+    unusual = [key for key in known if not re.fullmatch('[A-Za-z0-9_-]+', key)]
+
+    def check(text):
+        plain = inline(text)[1]
+        if (codes.search(plain) or known.intersection(re.findall(r'[A-Za-z0-9_-]+', plain))
+                or any(key in plain for key in unusual) or re.search(r'TC_|inbox:', plain)):
+            yield '正文请去掉用例和场景编号'
+        if re.search(r'<(?:/?[a-zA-Z][^>]*|![^>]*)>', text):
+            yield '请去掉 HTML，改用纯文字'
+    return check
+
+
 def parse(view, sop, body, problems):
     lines = body.splitlines()
-    sections, questions, points = [], [], []
+    sections, points = [], []
     lead = ''
-    section = question = None
-    deciding = False
-    decision_line = None
-    codes = re.compile(r'(?<![A-Za-z0-9_-])[A-Z0-9_-]+-[PN]\d+(?![A-Za-z0-9_-])')
-    known = set(view.scenes)
-    unusual = [key for key in known if not re.fullmatch('[A-Za-z0-9_-]+', key)]
+    section = None
+    check = visible_check(view.scenes)
 
     def error(n, message):
         problems.append(dict(field=f'{sop}:{n}', problem=message))
@@ -57,11 +68,8 @@ def parse(view, sop, body, problems):
             error(n, label + '不能为空')
         if len(plain) > limit:
             error(n, f'{label}请缩短到 {limit} 字以内')
-        if (codes.search(plain) or known.intersection(re.findall(r'[A-Za-z0-9_-]+', plain))
-                or any(key in plain for key in unusual) or re.search(r'TC_|inbox:', plain)):
-            error(n, '正文请去掉用例和场景编号，场景编号只写在末列或句末方括号里')
-        if re.search(r'<(?:/?[a-zA-Z][^>]*|![^>]*)>', text):
-            error(n, '请去掉 HTML，改用纯文字')
+        for message in check(text):
+            error(n, message)
         return text
 
     def rule(n, name):
@@ -101,25 +109,8 @@ def parse(view, sop, body, problems):
             error(n, '请去掉代码缩进，正文直接写在行首')
         if raw.startswith('## '):
             title = raw[3:].strip()
-            deciding = title == '要你定的'
-            question = None
-            if deciding:
-                if sections or decision_line or not lead:
-                    error(n, '“要你定的”只能写一次，紧跟结论和要点')
-                section = None
-                decision_line = n
-            else:
-                section = dict(title=visible(n, title, 40, '节标题'), blocks=[], line=n)
-                sections.append(section)
-            continue
-        if deciding and raw.startswith('### '):
-            match = re.fullmatch(r'###\s+(.+?)\s*[（(](R\d+[a-zA-Z]*)[）)]', raw)
-            if not match:
-                error(n, '问题请写成“### 问题（R1）”')
-                continue
-            question = dict(title=visible(n, match[1], 40, '问题'), rule=rule(n, match[2]),
-                            current='', options=[], line=n)
-            questions.append(question)
+            section = dict(title=visible(n, title, 40, '节标题'), blocks=[], line=n)
+            sections.append(section)
             continue
         if raw.startswith('```'):
             start = i
@@ -168,17 +159,8 @@ def parse(view, sop, body, problems):
         marker = re.match(r'(-|\d+\.)\s+', raw)
         text = raw[marker.end():] if marker else raw
         if marker and marker[1] != '-' and not section:
-            error(n, '要点与选项请用 - 列出')
-        if deciding:
-            if not question:
-                error(n, '请先写 ### 问题（R1）')
-            elif marker:
-                question['options'].append(visible(n, text, 100, '选项'))
-            elif question['current'] or question['options']:
-                error(n, '请在选项前用一段话写现在怎么做')
-            else:
-                question['current'] = visible(n, text, 160, '现在怎么做')
-        elif not section:
+            error(n, '要点请用 - 列出')
+        if not section:
             if marker and lead:
                 points.append(visible(n, text, 100, '要点'))
                 if len(points) > 4:
@@ -200,11 +182,6 @@ def parse(view, sop, body, problems):
         error(1, '请写 1～12 节正文')
     elif len(sections) > 12:
         error(sections[12]['line'], '正文最多 12 节，请合并相近的问题')
-    if decision_line and not questions:
-        error(decision_line, '请在“要你定的”下写问题，或去掉这节')
-    for q in questions:
-        if not q['current'] or not 2 <= len(q['options']) <= 4:
-            error(q['line'], '请写一段现在怎么做，再列出 2～4 个选项')
     for s in sections:
         if not s['blocks']:
             error(s['line'], '请补充这一节的正文')
@@ -213,7 +190,7 @@ def parse(view, sop, body, problems):
                 error(s['line'], f'“{UNVERIFIED}”只写一次，放在最后')
             if any(b['kind'] != 'bullet' or not b['reason'] for b in s['blocks']):
                 error(s['line'], f'“{UNVERIFIED}”只用 - 列出，每条末尾写 [— R1：为什么没验到]')
-    doc = dict(lead=lead, points=points, questions=questions, sections=sections)
+    doc = dict(lead=lead, points=points, sections=sections)
     doc['units'] = units(view, sop, doc)
     return doc
 
@@ -234,9 +211,6 @@ def units(view, sop, doc):
         result[at] = dict(at=at, text=text, scenes=keys, rules=sorted(links), digest=digest,
                           checked=digest in view.checked_units)
 
-    for i, q in enumerate(doc['questions'], 1):
-        q['at'] = f'Q{i}'
-        add(q['at'], 'question', '要你定的', '\n'.join([q['title'], q['current'], *q['options']]), rules=[q['rule']])
     all_keys = set()
     for i, s in enumerate(doc['sections'], 1):
         s['at'] = str(i)

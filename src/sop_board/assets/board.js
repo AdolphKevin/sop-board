@@ -11,7 +11,7 @@
 //   有筛选或搜索时只作用于当前显示的结果。左栏可隐藏，隐藏状态记在 localStorage，两页共用。
 //   左栏右边缘的手柄可拖拽调宽（240px 到窗口宽度的 60%，双击恢复 360px），宽度记在 localStorage，两页共用、不分项目。
 //   文件、节点与场景标题悬停显示全文。
-// - 审阅说明可展开场景原文，在当前分支批注与同意。
+// - 说明可展开场景原文，在当前分支批注。
 
 // - 业务 SOP：左栏 文档→章节→问题 树，右栏显示所选一节；待确认问题按“答复”小节标出已答复 / 待答复。
 (() => {
@@ -893,7 +893,6 @@
     host.replaceChildren(el('button', {class: 'signer-button', type: 'button', title: '修改署名', onclick: openSigner},
       el('span', {class: 'signer-label'}, '署名'), el('strong', {}, name || '未填写'),
       !storedName() && name ? el('span', {class: 'muted'}, '（本机操作者）') : null));
-    for (const button of document.querySelectorAll('[data-revoke]')) button.hidden = button.dataset.owner !== name;
     for (const line of document.querySelectorAll('[data-signer]')) fillSignerLine(line);
   }
 
@@ -1072,7 +1071,7 @@
   // ---- 工作台 ----
 
   const LABELS = {'fail': '失败', 'blocked': '受阻', 'changed': '需求变更', 'distill': '待沉淀', 'review': '待人工复核',
-    'not-run': '未执行', 'pass': '通过', 'skip': '跳过', 'draft': '待审'};
+    'not-run': '未执行', 'pass': '通过', 'skip': '跳过', 'draft': '待核对'};
   const VERDICTS = [['pass', '通过'], ['fail', '不通过'], ['blocked', '阻塞'], ['changed', '需求变更']];
   const BADGES = ['review', 'distill'];
   const DISPOSITIONS = {human: '由人验收', shelved: '已搁置'};
@@ -1469,7 +1468,7 @@
     return card;
   }
 
-  // ---- 待审场景的详情与批注 ----
+  // ---- 待核对场景的详情与批注 ----
 
   const NOTE_STATUS = {open: '待处理', adopted: '已采纳', rejected: '未采纳'};
 
@@ -1517,8 +1516,8 @@
     return el('div', {class: 'detail-grid single'}, el('div', {class: 'main'},
       el('div', {class: 'crumbs'}, scene.file, ' › ', scene.node_title),
       el('h1', {}, scene.title),
-      el('div', {class: 'meta'}, data.key, pill('draft', '待审'), scene.actor, scene.verify,
-        el('a', {href: '/p/' + encodeURIComponent(config.project) + '/review?' + query()}, '去审阅页')),
+      el('div', {class: 'meta'}, data.key, pill('draft', '待核对'), scene.actor, scene.verify,
+        el('a', {href: '/p/' + encodeURIComponent(config.project) + '/guides?' + query()}, '去看说明')), el('p', {class: 'muted'}, data.state.reason),
       inflightBlock(data.inflight_elsewhere, data.key), ...contentSections(scene), rulesBlock(data.rules), annotationCard(data)));
   }
 
@@ -1678,8 +1677,6 @@
         data.state.distill ? el('span', {class: 'tag distill'}, '待沉淀') : null,
         data.state.guard ? el('span', {class: 'tag guard'}, '已沉淀') : null,
         data.state.guard?.stale ? el('span', {class: 'tag old'}, '测试对应旧内容') : null),
-      data.approval ? el('button', {type: 'button', 'data-owner': data.approval.approved_by,
-        'data-revoke': data.approval.id, hidden: data.approval.approved_by !== displayName()}, '撤销我的同意') : null,
       releaseNote(data),
       filterText(data.filters) ? el('p', {class: 'muted'}, `筛选：${filterText(data.filters)}（状态与历史只用符合条件的结论）`) : null,
       heldNote(data),
@@ -1952,7 +1949,7 @@
       // 禁止图源改变安全设置、注入主题 CSS 或启用 HTML 标签。
       const colors = getComputedStyle(document.documentElement);
       const color = name => colors.getPropertyValue('--' + name).trim();
-      const review = config.page === 'review' && {theme: 'base', look: 'classic', themeVariables: {fontFamily: getComputedStyle(document.body).fontFamily, fontSize: '15px',
+      const review = config.page === 'guides' && {theme: 'base', look: 'classic', themeVariables: {fontFamily: getComputedStyle(document.body).fontFamily, fontSize: '15px',
         primaryColor: color('panel'), primaryBorderColor: '#c9ced8', primaryTextColor: color('text'), lineColor: '#9aa1ad', edgeLabelBackground: color('sunken')}};
       window.mermaid.initialize({...review, startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, flowchart: {htmlLabels: false},
         secure: ['secure', 'securityLevel', 'startOnLoad', 'suppressErrorRendering', 'flowchart', 'themeCSS', 'themeVariables', 'fontFamily']});
@@ -1960,7 +1957,7 @@
     }
     for (const node of container.querySelectorAll('pre.mermaid:not([data-processed])')) {
       const original = node.textContent;
-      if (config.page === 'review' && /^flowchart\b/.test(original)) {
+      if (config.page === 'guides' && /^flowchart\b/.test(original)) {
         const colors = getComputedStyle(document.documentElement);
         const color = name => colors.getPropertyValue('--' + name).trim();
         // 窄屏上横向的图会缩到看不清，改成竖向。
@@ -2068,7 +2065,7 @@
     const running = item.type === 'run' ? item.status === 'prepared' : item.status === 'running';
     if (item.in_progress) parts.push(`进行中 ${item.in_progress}`);
     if (item.unadjudicated) parts.push(`${running ? '待裁决' : '未裁决'} ${item.unadjudicated}`);
-    if (item.kind === 'check' || item.kind === 'draft') {
+    if (item.guide_check || item.kind === 'check' || item.kind === 'draft') {
       const result = item.findings;
       if (result && item.guide_check) return `判断了 ${result.checked} 行，${result.problems} 处不一致，漏了 ${result.missing} 处`;
       return result ? `缺口 ${result.gaps} 处，标题 ${result.titles} 条，没写明 ${result.unspecified} 条` : '';
@@ -2150,10 +2147,10 @@
             onkeydown: event => { if (event.key === 'Enter') toggle(); }},
           el('td', {class: 'mono nowrap'}, (item.type === 'launch' ? '启动 #' : (item.kind === 'run' ? '运行 #' : item.kind === 'guide' ? '写说明 #' : item.kind === 'check' ? '核对 #' : '沉淀 #')) + item.id),
           el('td', {class: 'nowrap'}, pill(cls, label + (item.type === 'launch' && item.exit_code !== null && item.exit_code !== undefined && item.status !== 'exited' ? `（退出码 ${item.exit_code}）` : ''))),
-          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.kind === 'guide' ? '写说明' : item.guide_check ? '说明核对' : item.kind === 'check' ? '场景核对' : '回归沉淀',
+          el('td', {class: 'nowrap'}, item.kind === 'run' ? '场景执行' : item.guide_check ? '说明核对' : item.kind === 'guide' ? '写说明' : item.kind === 'check' ? '场景核对' : '回归沉淀',
             item.agent ? el('span', {class: 'muted'}, ' · ' + item.agent) : null,
             item.environment ? el('div', {class: 'muted small'}, '环境 ' + item.environment) : null),
-          el('td', {class: 'nowrap'}, item.kind === 'guide' ? item.scenarios + ' 份 SOP' : item.guide_check ? `${item.sops} 份 SOP` : item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),
+          el('td', {class: 'nowrap'}, item.guide_check ? item.sops + ' 份 SOP' : item.kind === 'guide' ? item.scenarios + ' 份 SOP' : item.kind === 'check' ? `${item.sops} 份 SOP、${item.rules} 条规则` : `${item.scenarios} 条`),
           el('td', {class: 'grow'}, runResult(item),
             item.problem ? el('div', {class: 'finding small clamp'}, item.problem) : null),
           el('td', {class: 'nowrap'}, minute(item.started_at)),
@@ -2168,7 +2165,7 @@
     await load();
   }
 
-  // ---- 收件箱与待答复 ----
+  // ---- 收件箱 ----
 
   function requireName(message) {
     const name = displayName();
@@ -2196,18 +2193,6 @@
         problems.replaceChildren(el('ul', {}, items.map(text => el('li', {}, text))));
       }
     });
-    for (const answerForm of document.querySelectorAll('form.answer')) {
-      answerForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        const message = answerForm.querySelector('.message');
-        const by = requireName(message);
-        if (!by) return;
-        try {
-          await post('/api/answer', {question: Number(answerForm.dataset.question), answer: answerForm.elements.namedItem('answer').value.trim(), by});
-          location.reload();
-        } catch (error) { message.textContent = '提交失败：' + error.message; }
-      });
-    }
   }
 
   // 产品备注页（只在本机有按钮）：确认、改写、删除一条备注，成功后重新载入页面。
@@ -2368,24 +2353,13 @@
     }
   }
 
-  function reviewCount(count) {
-    const link = $('.tabs a[href*="/review"]');
-    if (link) link.textContent = count ? '审阅 ' + count : '审阅';
-  }
-
-  async function startReview() {
+  async function startGuides() {
     fillCheckouts(config.checkouts, config.checkout);
-    reviewCount(config.pending);
     const message = $('#review-message');
-    message.textContent = sessionStorage.getItem('review-result') || '';
-    message.classList.toggle('done', !!message.textContent);
-    sessionStorage.removeItem('review-result');
     const send = async (button, path, body) => {
       button.disabled = true;
       try {
-        const result = await post(path, {checkout: config.checkout, by: displayName(), ...body});
-        if (result.approved) sessionStorage.setItem('review-result',
-          '已同意 ' + result.approved.length + ' 条。' + result.skipped.map(s => s.scenario + ' ' + s.reason).join('；'));
+        await post(path, {checkout: config.checkout, by: displayName(), ...body});
         location.reload();
       } catch (error) {
         button.disabled = false;
@@ -2394,11 +2368,6 @@
         message.scrollIntoView({block: 'center'});
         if (!displayName()) openSigner();
       }
-    };
-    const approve = $('[data-approve]');
-    if (approve) approve.onclick = () => {
-      const fingerprints = Object.fromEntries(config.eligible.map(k => [k, config.scenes[k].fingerprint]));
-      send(approve, '/api/approve', {scenarios: config.eligible, fingerprints, guide: config.guide});
     };
     for (const copy of document.querySelectorAll('[data-copy]')) copy.onclick = () => copyText(copy.dataset.copy, '已复制', said => {
       copy.textContent = said;
@@ -2427,9 +2396,6 @@
       text.focus();
     };
     for (const button of document.querySelectorAll('[data-ask]')) button.onclick = () => ask(button);
-    for (const button of document.querySelectorAll('[data-option]')) {
-      button.onclick = () => annotate(button, button.dataset.at, button.dataset.option);
-    }
     for (const button of document.querySelectorAll('[data-how]')) button.onclick = () => {
       const row = button.closest('tr');
       const anchor = row || button.closest('.g-line');
@@ -2440,10 +2406,10 @@
       for (const key of JSON.parse(button.dataset.how)) {
         const scene = config.scenes[key];
         if (!scene) {
-          box.append(el('p', {}, key + ' 已不在当前分支'));
+          box.append(el('p', {}, '这条场景已不在当前分支'));
           continue;
         }
-        box.append(el('code', {}, key));
+        box.append(el('strong', {}, scene.title));
         for (const [name, field] of [['先准备','initial_state'], ['怎么做','steps'], ['要看到','expected'], ['不能出现','forbidden_effects']]) {
           if (!scene[field].length) continue;
           const list = el('ul');
@@ -2466,26 +2432,110 @@
     renderMermaid($('.review-page'));
     if (config.busy) setInterval(async () => {
       if (Array.from(document.querySelectorAll('textarea')).some(field => field.value)) return;
-      const data = await api('/api/review?' + query());
+      const data = await api('/api/guides?' + query());
       if (data.revision !== config.revision && !$('.g-form')) location.reload();
     }, 10000);
   }
 
-  document.addEventListener('click', async event => {
-    const button = event.target.closest('[data-revoke]');
-    if (!button) return;
-    try {
-      await post('/api/unapprove', {approval: Number(button.dataset.revoke), by: displayName(), checkout: checkoutName() || undefined});
+  async function startHome() {
+    const receipt = $('#receipt');
+    const notice = (message, phrase = '', bad = false) => {
+      receipt.hidden = false;
+      receipt.classList.toggle('bad', bad);
+      receipt.replaceChildren(message);
+      if (phrase) {
+        const button = el('button', {type: 'button', class: 'primary'}, '复制');
+        button.onclick = () => copyText(phrase, '已复制', said => { button.textContent = said; });
+        receipt.append(el('div', {class: 'r-phrase'}, el('span', {}, phrase), button));
+      }
+      receipt.scrollIntoView({block: 'center'});
+    };
+    // 刷新前后保持展开的内容；刚做完的事刷新后再告诉使用者。
+    const key = 'home:' + config.project;
+    const kept = JSON.parse(sessionStorage.getItem(key) || '{}');
+    sessionStorage.removeItem(key);
+    for (const item of document.querySelectorAll('.home details')) item.open = (kept.open || []).includes(item.dataset.key);
+    if (kept.notice) notice(...kept.notice);
+    const reload = said => {
+      history.scrollRestoration = said ? 'manual' : 'auto';     // 回执在最上面，别停在原来的位置
+      const open = [...document.querySelectorAll('.home details[open]')].map(item => item.dataset.key);
+      sessionStorage.setItem(key, JSON.stringify({open, notice: said}));
       location.reload();
-    } catch (error) { button.after(el('span', {class: 'hint'}, error.message)); }
-  });
-  const remembered = localStorage.getItem(CHECKOUT_KEY);
-  if (config.page === 'review' && !checkoutName() && config.pending) {
-    const url = new URL(location.href);
-    url.searchParams.set('checkout', config.checkout);
-    history.replaceState(null, '', url);
+    };
+    for (const copy of document.querySelectorAll('[data-copy]')) copy.onclick = () =>
+      copyText(copy.dataset.copy, '已复制', said => { copy.textContent = said; });
+    const forms = [...document.querySelectorAll('.home form')];
+    const dirty = form => [...form.querySelectorAll('input')].some(input =>
+      input.type === 'radio' ? input.checked !== input.defaultChecked : input.value !== input.defaultValue);
+    const selection = form => [...form.querySelectorAll('[data-choice]')].flatMap(box => {
+      const selected = box.querySelector(':checked');
+      if (!selected) return [];
+      return [{id: Number(box.dataset.choice), ...(selected.value ? {option: Number(selected.value)}
+        : {text: box.querySelector('input[type=text]').value.trim()})}];
+    });
+    let saving = false;
+    const send = async (path, body, said) => {
+      if (saving) return;
+      if (!displayName()) return openSigner();
+      saving = true;
+      try {
+        reload(said(await post(path, body)));
+      } catch (error) {
+        saving = false;
+        notice(error.message, '', true);
+      }
+    };
+    for (const form of forms) {
+      const update = () => {
+        const boxes = [...form.querySelectorAll('[data-choice]')];
+        for (const box of boxes) {
+          const input = box.querySelector('input[type=text]');
+          input.hidden = input.disabled = box.querySelector(':checked')?.value !== '';
+        }
+        const button = form.querySelector('.primary');
+        if (form.id !== 'decide' || !button) return;
+        const answers = selection(form), changes = answers.filter(a => a.option !== 1).length;
+        // 你定了才动的那几件没有预先选中，选了就不能只说“按建议”。
+        const hard = boxes.some(box => !box.querySelector('[checked]') && box.querySelector(':checked'));
+        button.disabled = !answers.length;
+        button.textContent = !answers.length ? '先选一项' : changes ? '就这么定（改了 ' + changes + ' 件）'
+          : hard ? '就这么定' : boxes.length > 1 ? '都按建议' : '按建议';
+      };
+      form.oninput = event => {
+        update();
+        if (event.target.value === '') event.target.closest('.options').querySelector('input[type=text]').focus();
+      };
+      update();
+      form.onsubmit = event => {
+        event.preventDefault();
+        const answers = selection(form);
+        if (answers.length) send('/api/choice/answer', {answers, by: displayName()}, result => result.to_write.length
+          ? ['记下了。AI 还在做的话会自己接着改；它停下来了，就在对话里说：', '按我在看板上定的做'] : ['记下了，按建议做。']);
+      };
+    }
+    for (const button of document.querySelectorAll('[data-resolve]')) {
+      button.onclick = () => send('/api/attention/resolve', {ids: JSON.parse(button.dataset.resolve),
+        checkout: button.dataset.checkout, note: '使用者在看板上确认做好了'}, () => ['记下了。在对话里说一声，AI 就接着验：', '我做好了，接着验']);
+    }
+    const refreshable = () => !saving && !document.hidden && !forms.some(dirty) && !$('.signer-editor');
+    setInterval(async () => {
+      if (!refreshable()) return;
+      const data = await api('/api/home');
+      if (refreshable() && data.revision !== config.revision) reload();
+    }, 20000);
   }
-  if (!checkoutName() && remembered) {
+
+  const menu = $('#details-menu');
+  document.addEventListener('click', event => { if (!menu.contains(event.target)) menu.open = false; });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
+  const showCount = count => { $('#home-link').textContent = count ? '首页 ' + count : '首页'; };
+  const remembered = localStorage.getItem(CHECKOUT_KEY);
+  if (config.page !== 'home' && !checkoutName() && remembered) {
     const search = params();
     search.set('checkout', remembered);
     location.replace(location.pathname + '?' + search.toString() + location.hash);
@@ -2495,27 +2545,21 @@
   const carryCheckout = event => {
     const link = event.target.closest?.('a[href]'), home = '/p/' + encodeURIComponent(config.project);
     if (!link || !checkoutName() || link.origin !== location.origin
-      || !(link.pathname === home || link.pathname.startsWith(home + '/'))) return;
+      || config.page === 'home' || !link.pathname.startsWith(home + '/')) return;
     const search = new URLSearchParams(link.search);
     if (search.has('checkout')) return;
     search.set('checkout', checkoutName());
     link.search = search.toString();
   };
   for (const type of ['pointerdown', 'click']) document.addEventListener(type, carryCheckout, true);
-  api('/api/review/count?' + query()).then(data => {
-    reviewCount(data.count);
-    const others = $('#review-others');
-    if (others) for (const item of data.others) {
-      others.append(el('a', {class: 'r-cta', href: '?' + new URLSearchParams({checkout: item.checkout})},
-        el('b', {}, item.count), el('span', {}, el('strong', {}, `另一个分支有 ${item.count} 份要你看`), el('small', {}, branchName(item.branch))),
-        el('span', {class: 'r-go'}, '去看')));
-    }
-  }).catch(() => {});
   renderSigner();
   setupSidebar();
   setupTreeToggle();
   setupClamp();
-  const start = {review: startReview, workbench: startWorkbench, sop: startSop, runs: startRuns, inbox: startInbox, settings: startSettings,
+  const start = {home: startHome, guides: startGuides, workbench: startWorkbench, sop: startSop, runs: startRuns, inbox: startInbox, settings: startSettings,
     notes: startNotes, releases: startReleases, attention: startAttention, rules: startRules}[config.page];
-  if (start) start().catch(error => $('main').prepend(el('p', {class: 'error-bar'}, error.message)));
+  const ready = start ? start().catch(error => $('main').prepend(el('p', {class: 'error-bar'}, error.message))) : Promise.resolve();
+  // 件数要把每个分支都算一遍，等这一页自己的内容出来再取。
+  if (config.page === 'home') showCount(config.count);
+  else ready.then(() => api('/api/home/count')).then(data => showCount(data.count)).catch(() => {});
 })();

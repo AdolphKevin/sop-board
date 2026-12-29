@@ -64,9 +64,28 @@ def worded(text):
 
 # ---- 规则这一边 ----
 
+def citations(text):
+    source = None
+    for line, quoted in lined(text, include_code=False):
+        if quoted:
+            if source is not None or worded(line):
+                yield source, line.lstrip()[1:].strip()
+            source = None
+        elif line.strip():
+            if source is not None:
+                yield source, ''
+            match = re.fullmatch(r'\s*来源[：:]\s*要定的事\s*#([0-9]+)\s*', line)
+            source = int(match[1]) if match else None
+    if source is not None:
+        yield source, ''
+
+
 def marks(text):
-    """规则原文里 > 开头的行，每行一处引用（原样，不带 >）。代码块里的不算。"""
-    return [line.lstrip()[1:].strip() for line, quoted in lined(text) if quoted and worded(line)]
+    return [value for number, value in citations(text) if number is None]
+
+
+def decisions(text):
+    return [(number, value) for number, value in citations(text) if number is not None]
 
 
 def lined(text, *, include_code=True):
@@ -111,7 +130,8 @@ def mark(text):
     """一条规则的样子 {body, quotes}：自己的话与引用的原文各一份摘要，据此看出改的是哪一边。
     只改引用别的规则的写法、写明出自哪份资料的那一行或排版时不变。"""
     return dict(body=sop_rules.meaning('\n'.join(own_lines(text)))[:16],
-                quotes=sorted({hashlib.sha256('…'.join(pieces(quote)).encode()).hexdigest()[:16] for quote in marks(text)}))
+                quotes=sorted({hashlib.sha256('…'.join(pieces(quote)).encode()).hexdigest()[:16] for quote in marks(text)}
+                              | {sop_rules.digest(f"#{n}:{norm(value)}")[:16] for n, value in decisions(text)}))
 
 
 # ---- 资料这一边 ----

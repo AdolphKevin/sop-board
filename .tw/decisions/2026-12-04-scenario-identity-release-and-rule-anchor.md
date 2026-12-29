@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/scenarios.py", "self:src/sop_board/status.py", "self
 source: ["self:docs/reference.md", "使用者决定（2026-12-04，cw2 上线后的四轮讨论：上线登记与遗留的显示、分支间告知并带内容、规则引用固定写法、场景只认编号、merge 不再新建文件、cw2 按一份 SOP 一个场景文件整理、草稿标到单条场景）", "使用者改定（2026-12-04，提交前：cw2 按业务领域整理场景文件，先由 Codex 梳理业务领域）"]
 status: "accepted"
 tags: ["已定决策 35", "决策 35", "迭代", "上线", "上线登记", "上线记录", "release", "已上线", "人工整体验收", "上线遗留", "本迭代", "场景编号", "场景键", "只认编号", "文件只是位置", "缺陷回归补充", "每天一个文件", "merge 新建文件", "功能区", "节点", "规则编号", "口径冲突", "分支冲突", "谁在改", "别处在改", "inflight", "交叉引用", "草稿标记", "按业务领域分文件", "业务领域", "格式 12"]
-related: ["rules/scenario-identity-by-id.md", "rules/release-records-and-iteration-scope.md", "rules/rule-references-and-placement.md", "rules/inflight-changes-across-checkouts.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-11-18-dispositions-and-records-upgrade.md", "decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-11-10-v10-scenario-set-and-distill.md", "decisions/2026-11-12-draft-review-in-workbench.md", "decisions/2026-12-28-one-path-for-writing-scenarios.md", "decisions/2026-11-10-v10-workbench-and-human-review.md", "rules/disposition-keeps-results.md", "rules/guard-index.md", "rules/scenario-check-and-approval.md"]
+related: ["rules/scenario-identity-by-id.md", "rules/release-records-and-iteration-scope.md", "rules/rule-references-and-placement.md", "rules/inflight-changes-across-checkouts.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "decisions/2026-11-11-business-driven-acceptance-scope.md", "decisions/2026-11-18-dispositions-and-records-upgrade.md", "decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-11-10-v10-scenario-set-and-distill.md", "decisions/2026-11-12-draft-review-in-workbench.md", "decisions/2026-12-28-one-path-for-writing-scenarios.md", "decisions/2026-11-10-v10-workbench-and-human-review.md", "rules/disposition-keeps-results.md", "rules/guard-index.md", "rules/scenario-check-before-run.md"]
 ---
 # 场景只认编号、文件只是存放位置；迭代以上线登记为界，口径冲突以规则编号为锚
 
@@ -27,7 +27,7 @@ cw2 的第一个迭代（分支 `f-blur-strands-upgrade`）在 2026-12-01～03 �
 2. **上线登记**（第一段）：分支上线时登记一次。没有结论就上线的场景单列为“已上线，人工整体验收”，不进待验范围，不算 Agent 的通过；有上线记录后工作台缺省只看本迭代。见 rules/release-records-and-iteration-scope.md。
 3. **场景归位，规则引用固定写法**（第二段）：场景进它所验证的规则所属的已有文件与功能区，裁决写进 SOP 规则；规则引用写成 `<SOP 文件>.md#R<n>`，编号不重排、不复用。见 rules/rule-references-and-placement.md。cw2 现有文件按业务领域整理：先由 Codex 梳理业务领域，再由会话一次整理，整理前后核对场景数与各状态计数（使用者 2026-12-04 改定，一份 SOP 一个文件过大）。
 4. **分支之间互相告知**（第三段）：各检出进行中的改动连内容自动登记，`status`、工作台与编写材料标出别处也在改的规则与场景，合并分支前一条命令给出线上、本检出、对方三版。见 rules/inflight-changes-across-checkouts.md。
-5. **草稿不再以整份文件为单位**（第四段）：新需求的场景直接写进所属业务领域的文件与功能区，文件头不再有状态。待审由看板按场景编号记录，不写进文件（使用者 2026-12-28 改定，见 decisions/2026-12-28-one-path-for-writing-scenarios.md）。
+5. **草稿不再以整份文件为单位**（第四段）：新需求的场景直接写进所属业务领域的文件与功能区，文件头不再有状态。没核对过的由看板推导，不写进文件（使用者 2026-12-28 改定，见 decisions/2026-12-28-one-path-for-writing-scenarios.md）。
 
 命令参数、输出结构、表结构与错误码见 docs/reference.md；reference 与 rules 只写已经落地的行为。
 
@@ -64,7 +64,7 @@ cw2 的第一个迭代（分支 `f-blur-strands-upgrade`）在 2026-12-01～03 �
   来源：decisions/2026-11-12-draft-review-in-workbench.md；本条目（2026-12-04）
   关键词：metadata.status、草稿文件、整份文件确认
 - 草稿标记从文件头移到单条场景，由 `draft confirm` 逐条确认（本条目原定的第四段，没有落地）
-  放弃原因：标记写在文件里，漏写就等于已确认；2026-12-28 有 11 条新场景并进已确认的文件后没经审阅就成了已确认
+  放弃原因：标记写在文件里，漏写就等于已确认；2026-12-28 有 11 条新场景并进已确认的文件，没有人核对过就成了已确认
   来源：本条目（2026-12-04）；decisions/2026-12-28-one-path-for-writing-scenarios.md
   关键词：单条草稿标记、场景 status、draft confirm
 - 规则按原文摘要与上线记录比较，引用改写后到下一次上线登记前显示为本迭代的改动

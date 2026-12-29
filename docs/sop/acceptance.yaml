@@ -4,7 +4,7 @@
 # 本文件专用前置：
 #   - “协调会话”是使用者在 app 仓库 main 检出里新开的 Claude Code 会话（会话编号 C1），也是本轮改动的实现者；它用 run launch 起执行会话，并以 --implementer C1 声明实现者。
 #     “执行会话”是 run launch 起的无头会话；cli 场景里也可以是按运行目录提示词执行的测试者终端，用 --session 给出编号。config.yaml 的 agents.run 为 claude。
-#   - 项目 demo 的场景只有 shop#X、shop#A、shop#B、shop#W，接入时已登记为同意。
+#   - 项目 demo 的场景只有 shop#X、shop#A、shop#B、shop#W，接入后都是未执行，可以直接执行。
 #   - 测试环境的代码与账号见 onboarding.yaml 文件头：已修好预埋缺陷，本机环境照旧带预埋缺陷；merchant、merchant2 两个账号与凭据变量同本机。
 #     测试环境的商城日志在测试者的终端里可见，用来核对请求发到了哪个环境。
 #   - 库存演示项目另声明环境“test”：入口地址指向测试者在终端用同一份库存演示仓库另起的商城与库存服务，不声明服务、不归看板启停；本机环境照旧声明 shop（不可停）与 stock（可停）。

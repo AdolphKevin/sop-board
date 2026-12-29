@@ -12,7 +12,7 @@ related: ["decisions/2026-12-01-primary-value-environments-and-facts.md", "decis
 
 决定：
 
-- **两组表**：业务记录（产品、机器、运行记录的业务部分、结果与标注、证据索引、处置、收件箱、问答、批注、同意、待人处理、产品定义与备注）在业务记录库：配了 `shared_database` 时是各机器直连的同一个 PostgreSQL，没配时是本机 `board.sqlite3`（产品 `local`）。两种库一套 SQL、一套规则，只有连接、事务与加锁分开写。检出、环境、浏览器、租约、启动、身份计数、配方留痕与运行目录是本机状态，始终在本机。
+- **两组表**：业务记录（产品、机器、运行记录的业务部分、结果与标注、证据索引、处置、收件箱、要定的事、批注、待人处理、产品定义与备注）在业务记录库：配了 `shared_database` 时是各机器直连的同一个 PostgreSQL，没配时是本机 `board.sqlite3`（产品 `local`）。两种库一套 SQL、一套规则，只有连接、事务与加锁分开写。检出、环境、浏览器、租约、启动、身份计数、配方留痕与运行目录是本机状态，始终在本机。
 - **连接**：密码写在本机 config.yaml 或 `~/.pgpass`（decisions/2026-11-13-settings-config-password.md）；主机、端口、库名只出现在本机输出。连不上时读写业务记录的命令与页面返回 `database-unreachable`，不做离线队列与本地缓存。表结构版本不符时两个方向都返回 `database-version`，升级见 decisions/2026-11-18-dispositions-and-records-upgrade.md。
 - **机器**：数据根目录的 `machine.json` 存一次生成的随机标识与显示名，“产出机器”都指它。
 - **先后只比序号**：结果、标注与运行记录共用一串递增序号；执行时间只用于显示。

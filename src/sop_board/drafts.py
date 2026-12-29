@@ -103,13 +103,12 @@ def prepare(context, sops, inbox_ids):
     (directory / 'inbox').mkdir()
     for row in chosen:
         (directory / 'inbox' / f"{row['id']}-{row['filename']}").write_text(row['content'], encoding='utf-8')
-    related = [q for q in authoring.answers(context.store) if q['about'] in inbox or q['about'] in view.scenes] if inbox else []
     rules = []
     for ref in selected:
         rule = view.by_ref[ref]
         rows = [{k: view.scenes[key][k] for k in ('id', 'title', 'file', 'node', 'status')} for key in view.under[ref]]
         rules.append(dict(rule=ref, title=rule['title'], text=rule['text'], check=view.check[ref], scenarios=rows))
-    for name, value in dict(answers=related, before=summary(view), places=authoring.places(context, view.found),
+    for name, value in dict(before=summary(view), places=authoring.places(context, view.found),
                             inflight=inflight.material(context), rules=rules).items():
         (directory / (name + '.json')).write_text(dumps(value), encoding='utf-8')
     prompt = prompt_for('draft', directory, work, scenarios=view.directory, operator=operator,
@@ -147,8 +146,9 @@ def submit(context, number):
     view = review.read(context, strict=True)
     before = read_json(Path(work['dir']) / 'before.json', 'work-invalid')
     after = summary(view)
-    # 编写期间合并线上分支带进来的场景已是已同意，不算这次写的
-    added = sorted(k for k in after.keys() - before.keys() if view.scenes[k]['status'] == 'draft')
+    # 编写期间合并线上分支带进来的场景已经在线上，不算这次写的
+    live = view.base['online']['scenes'] if view.base else {}
+    added = sorted(after.keys() - before.keys() - live.keys())
     mine = [after[k] for k in after if k in before or k in added]
     removed = sorted(before.keys() - after.keys())
     changed, attributes, moved = [], [], []
@@ -176,7 +176,7 @@ def submit(context, number):
         for ref in review.refs(after[key]):
             if ref not in view.check:
                 problems.append(dict(field=key, problem=f'规则不存在：{ref}'))
-    problems.extend(dict(field=file, problem=text + '。确实要拆分领域时，先把已同意的场景挪进去。', code='placement-invalid') for file, text in view.misplaced.items())
+    problems.extend(dict(field=file, problem=text + '。确实要拆分领域时，先把已有的场景挪进去。', code='placement-invalid') for file, text in view.misplaced.items())
     ids = [int(i.split(':')[1]) for i in json.loads(work['scope']) if i.startswith('inbox:')]
     cases, groups = destinations(context, work, ids, after, problems)
     if problems:
@@ -186,11 +186,13 @@ def submit(context, number):
     new_nodes = [dict(file=name, node=node['id'], title=node['title'], scenarios=len(node['scenarios']))
                  for name, info in view.found['files'].items() for node in info['nodes'] if (name, node['id']) in placed]
     unchecked = view.select(states=['unchecked'])
+    view.written.update(added)
+    view.written.update(item['scenario'] for item in changed)
     result = dict(added=[dict(scenario=k, title=after[k]['title']) for k in added], removed=removed,
                   changed=changed, attribute_changes=attributes, new_files=sorted(new_files),
                   new_nodes=new_nodes, moved=moved, total_before=len(before), total_after=len(after),
                   inbox=ids, pending=view.pending(), to_check=unchecked,
-                  **view.tasks(), next=next_step(view))
+                  **view.tasks(), next=review.next_step(view))
 
     def register(db, record, branch):
         for i in ids:
@@ -213,7 +215,7 @@ def check_scope(view, sops):
 def scene_lines(view, key):
     lines = []
     scene = view.scenes[key]
-    state = '待审' if scene['status'] == 'draft' else '已同意'
+    state = '待核对' if scene['status'] == 'draft' else '可执行'
     lines.extend([f"### {key} {scene['title']}（{state}）", f"角色：{scene['actor']}　入口：{scene['verify']}",
                   '规则：' + '、'.join(review.refs(scene))])
     for label, field in zip(('起点', '步骤', '预期', '禁止的副作用'), scenarios.CONTENT_FIELDS):
@@ -221,7 +223,7 @@ def scene_lines(view, key):
     return lines
 
 
-def material(view, selected, directory, *, sections=False, sops=None, extra=(), unspecified=None):
+def material(view, selected, directory, *, sections=False, sops=None, extra=()):
     sops = sops or list(dict.fromkeys(ref.split('#')[0] for ref in selected))
     lines = []
     for sop in sops:
@@ -248,10 +250,11 @@ def material(view, selected, directory, *, sections=False, sops=None, extra=(), 
             for note in view.notes.get(target, ()):
                 if note['status'] == 'rejected':
                     gap = note['gap']
-                    about = f"原句：{gap['clause']}\n原因：{gap['why']}\n建议：{gap['fix']}\n" if gap else ''
+                    if gap and 'unspecified' in gap:
+                        about = f"可选答复：{'；'.join(gap['answers'])}\n影响：{gap['who']}\n"
+                    else:
+                        about = f"原句：{gap['clause']}\n原因：{gap['why']}\n建议：{gap['fix']}\n" if gap else ''
                     lines.append(f"## 提过、没采纳的意见（{target}）\n{note['text']}\n{about}未采纳理由：{note['note']}")
-        if items := (unspecified or {}).get(ref):
-            lines.append('## 上次列出的没写明的地方\n' + '\n'.join('- ' + item for item in items))
         path = folder / f"{index:02d}-{sop.removesuffix('.md')}-{number}.md"
         path.write_text(clean('\n\n'.join(lines)) + '\n', encoding='utf-8')
     return [key for key in view.pending() if key in keys]
@@ -286,11 +289,11 @@ def sentences(text):
 
 
 def carried(view, ref, body):
-    """以前核对过、这次一字没改的句子：(沿用的逐句结果, 要核对的句子, 上次列出的没写明的地方)。
+    """以前核对过、这次一字没改的句子：(沿用的逐句结果, 要核对的句子)。
     没核对过时要核对的句子为 None。验证过它的场景少了一条，这一句重新核对。"""
     checks = view.earlier.get(ref)
     if not checks:
-        return [], None, []
+        return [], None
     whole, kept, seen = normalized(body), {}, set()
     for check in checks:        # 从新到旧，同一句以最近一次为准
         for clause in check['clauses']:
@@ -311,7 +314,7 @@ def carried(view, ref, body):
         again = [normalized(part) for part in changed]
         drop = [words for words in kept if any(words in a or a in words for a in again)]
         if not drop:
-            return list(kept.values()), changed, checks[0]['unspecified']
+            return list(kept.values()), changed
         for words in drop:
             del kept[words]
 
@@ -339,12 +342,12 @@ def check_here(context, sops):
     texts = {ref: view.by_ref[ref]['text'] for ref in selected}
     bodies = {ref: '\n'.join(quotes.own_lines(clean(text), include_code=False)[1:]) for ref, text in texts.items()}
     earlier = {ref: carried(view, ref, body) for ref, body in bodies.items()}
-    pending = material(view, selected, directory, unspecified={ref: item[2] for ref, item in earlier.items()})
+    pending = material(view, selected, directory)
     scope = dict(rules={ref: quotes.mark(text)['body'] for ref, text in texts.items()}, pending=pending, bodies=bodies,
                  carried={ref: item[0] for ref, item in earlier.items()})
     (directory / 'scope.json').write_text(dumps(scope), encoding='utf-8')
     lines = []
-    for ref, (_, changed, _) in earlier.items():
+    for ref, (_, changed) in earlier.items():
         if changed is None:
             lines.append(ref + '：整条')
         else:
@@ -425,6 +428,9 @@ def validate_findings(data, required, bodies, scenes, kept):
     for path, item in objects(data.get('unspecified'), 'unspecified'):
         if not nonempty(item.get('rule')) or item['rule'] not in required or not nonempty(item.get('text')):
             issue(path, '请给出范围内的规则引用和未写明的内容')
+        answers = item.get('answers')
+        if not nonempty(item.get('who')) or not isinstance(answers, list) or not 2 <= len(answers) <= 4 or not all(map(nonempty, answers)):
+            issue(path, '请写 2～4 种答复和受影响的人及结果')
     if problems:
         raise APIError(422, 'findings-invalid', problems)
 
@@ -467,12 +473,16 @@ def findings(context, number):
             ref = item['rule']
             fresh = {normalized(c['clause']) for c in item['clauses']}
             clauses = item['clauses'] + [c for c in kept[ref] if normalized(c['clause']) not in fresh]
-            details = dict(clauses=clauses, gaps=item['gaps'], unspecified=[i['text'] for i in data['unspecified'] if i['rule'] == ref])
+            details = dict(clauses=clauses, gaps=item['gaps'])
             db.execute('INSERT INTO rule_checks(product,rule,digest,work,launch,session,machine,branch,checked_by,result,checked_at) '
                        'VALUES (?,?,?,?,?,?,?,?,?,?,?)', (store.product, ref, scope[ref], record, work['launch'], session,
                                                          store.machine['id'], branch, work['operator'], dumps(details), at))
             for gap in item['gaps']:
                 add_note(db, store.product, ref.split('#')[0], ref, gap['wrong'], review.CHECKER, gap)
+        for item in data['unspecified']:
+            ref = item['rule']
+            gap = dict(unspecified=item['text'], answers=item['answers'], who=item['who'])
+            add_note(db, store.product, ref.split('#')[0], ref, item['text'], review.CHECKER, gap)
         for item in data['titles']:
             key = item['scenario']
             add_note(db, store.product, view.scenes[key]['file'], key, item['problem'], review.CHECKER)
@@ -532,35 +542,15 @@ def resolve(store, items):
     return dict(ok=True, resolved=[dict(id=k, status=v) for k, v in resolved.items()])
 
 
-def next_step(view):
-    for sop, keys in view.groups().items():
-        step = review.next_action(view, sop, keys, view.blockers(keys))
-        if step['status'] == 'session':
-            return step['status_text'] + '。运行 sop-board draft annotations 查看批注，处理后用 sop-board draft resolve 登记。'
-        if step['status'] in review.ACTIONS:
-            action = 'guide' if step['status'] == 'writing-guide' else 'check'
-            command = shlex.join(['sop-board', 'draft', action, '--sop=' + step['target']])
-            return f"运行 {command} {review.ACTIONS[step['status']]}。"
-    if view.select(states=['unchecked']):
-        return '运行 sop-board draft check 核对场景。'
-    if not view.pending():
-        return '没有待审场景，运行 sop-board status 查看待执行的场景。'
-    if any(view.owner(k) not in view.rules for k in view.pending()):
-        return '运行 sop-board draft show 查看引用不到规则的场景。'
-    return '运行 sop-board draft show 审阅，使用者同意后运行 sop-board draft approve。'
-
-
 def progress(context):
     view = review.read(context)
-    return dict(next=next_step(view), **view.tasks())
+    return dict(next=review.next_step(view), **view.tasks())
 
 
 def guide_material(view, names, directory, *, checking=False):
     selected = [r for r in view.select(names) if view.under[r] or view.check[r] != 'online']
     extra = {k for name in names for k in view.guides.get(name, {}).get('saved', {}) if k in view.scenes}
     material(view, selected, directory, sections=checking, sops=names, extra=extra)
-    lines = [f'- {r} {text}' for r in view.select(names) for text in view.results.get(r, {}).get('unspecified', [])]
-    (directory / 'unspecified.md').write_text(clean('\n'.join(lines) or '无'), encoding='utf-8')
     lines = []
     for ref in view.select(names):
         clauses = defaultdict(list)
@@ -578,7 +568,7 @@ def ready(view, names):
     for name in names:
         if name not in view.rules:
             reject(422, 'sop-invalid', 'sop', f'找不到有业务规则的 SOP：{name}')
-    reasons = [r for k in view.pending(names) for r in view.scene_reasons(k)]
+    reasons = [r for k in view.pending(names) for r in view.scenes[k]['reasons']]
     if reasons:
         reject(409, 'draft-not-ready', 'sop', review.brief(reasons) + '。请先运行 draft check 核对场景，处理完批注再写说明。')
 
@@ -629,12 +619,12 @@ def publish(context, number):
             doc = explain.parse(view, name, body, errors)
             proposed[name] = dict(doc, body=body)
         combined = {**view.guides, **proposed}
-        for key in view.pending():
+        for key in (k for group in view.groups().values() for k in group):
             name = view.owner(key)
             covered = any(key in combined[s]['units']['0']['scenes']
                           for s in review.sops_of(view.scenes[key]) if s in combined)
             if name in names and not covered:
-                errors.append(dict(field=name + ':1', problem=f'请在说明的一行里写到待审场景 {key}'))
+                errors.append(dict(field=name + ':1', problem=f'请在说明的一行里写到这次编写的场景 {key}'))
         if errors:
             raise APIError(422, 'guide-invalid', errors)
         for name, doc in proposed.items():
@@ -674,9 +664,6 @@ def section_material(view, doc):
             lines.extend([ref, view.by_ref[ref]['text']])
         return lines
 
-    if doc['questions']:
-        ats = [q['at'] for q in doc['questions']]
-        yield '要你定的', [*(marked(a) + '\n' + units[a]['rules'][0] for a in ats), *attached(ats)]
     for section in doc['sections']:
         at = section['at']
         lines = ['## ' + section['title']]

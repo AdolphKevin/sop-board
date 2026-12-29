@@ -1,4 +1,4 @@
-"""收件箱、提问答复、业务 SOP 编写与登记，以及编写工作的本机目录。"""
+"""收件箱、业务 SOP 编写与登记，以及编写工作的本机目录。"""
 from datetime import datetime
 from importlib.resources import files
 import hashlib
@@ -8,7 +8,7 @@ import re
 from string import Template
 
 
-from . import config, scenarios, sources
+from . import choices, config, scenarios, sources
 from .errors import reject
 from .sop_markdown import FENCE, HEADING, inline, render
 from .store import dumps, now
@@ -83,39 +83,6 @@ def inbox_close(store, item_id, status, note=None):
 
 
 # ---- 提问与答复 ----
-
-def ask(store, about, text, *, by, work=None):
-    """向测试同学提问：挂在业务记录库，同一产品的各台机器的看板“待答复”都能看到。work 是本机的工作编号。"""
-    if not re.fullmatch(r'inbox:[0-9]+|[A-Za-z0-9][A-Za-z0-9._-]*', about or ''):
-        reject(422, 'question-invalid', 'about', '问题须关联 inbox:<编号>、场景编号或场景文件名；场景只写编号，不带文件名')
-    if not isinstance(text, str) or not text.strip():
-        reject(422, 'question-invalid', 'text', '问题不能为空')
-    with store.records_tx() as db:
-        number = db.insert('INSERT INTO questions(product,machine,work,about,text,asked_by,asked_at) VALUES (?,?,?,?,?,?,?)',
-                           (store.product, store.machine['id'], work, about, text.strip(), by, now()))
-    return dict(ok=True, question=number, about=about)
-
-
-def answer(store, question_id, text, *, by):
-    if not isinstance(text, str) or not text.strip():
-        reject(422, 'answer-invalid', 'answer', '答复不能为空')
-    if not isinstance(by, str) or not by.strip() or len(by) > 64:
-        reject(422, 'answer-invalid', 'by', '请填写答复人姓名')
-    with store.records_tx() as db:
-        row = db.one('SELECT * FROM questions WHERE id=? AND product=?', (question_id, store.product))
-        if row is None:
-            reject(404, 'question-not-found', 'question', f'问题不存在：#{question_id}')
-        db.execute('UPDATE questions SET answer=?, answered_by=?, answered_at=? WHERE id=?', (text.strip(), by.strip(), now(), question_id))
-    return dict(ok=True, question=question_id, answered_by=by.strip())
-
-
-def answers(store, *, about=None, unanswered=False):
-    with store.records() as db:
-        rows = [dict(r) for r in db.execute('SELECT * FROM questions WHERE product=? ORDER BY id', (store.product,))]
-    return [r for r in rows if (about is None or r['about'] == about) and (not unanswered or r['answer'] is None)]
-
-
-# ---- 编写材料 ----
 
 def places(context, found):
     """合并归位用的清单：每个场景文件的功能区节点（标题、场景数、其中场景引用的规则），以及每份 SOP 的规则编号与标题。"""
@@ -256,6 +223,7 @@ def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), not
     problems = sop_check(text, path.name, target_dir)
     if problems:
         reject(422, 'sop-invalid', 'content', '；'.join(problems))
+    choices.validate(context.store, path.name, text)
     earlier = json.loads(work['result']).get('files', []) if work['result'] else []
     submitted = [item for item in earlier if item['file'] != path.name]
     before = [one for item in earlier if item['file'] == path.name for one in item.get('registered', ())]
@@ -272,6 +240,7 @@ def sop_submit(context, file, *, by, work_id=None, settles=(), source_ok=(), not
     view = review.read(context)
     result = dict(ok=True, work=work['id'], file=str(path), confirmed_by=by,
                   files=[{field: item[field] for field in ('file', 'confirmed_by', 'confirmed_at')} for item in submitted],
+                  choices_to_write=choices.unwritten(choices.current(context, view.rules, view.base, path.name)),
                   source_check=check, **view.tasks([path.name]), to_check=view.select([path.name], ['unchecked']), online_warning=view.warning)
     if settles:
         from . import doubts
@@ -380,6 +349,7 @@ def write_back(context, file, rules, *, doubt_ids, by, branch=None):
         reject(422, 'sop-invalid', 'rules', '；'.join(problems))
     from .cli import Context, scene_board
     target = Context(context.project, context.store, checkout)
+    choices.validate(context.store, name, text)
     deciders = list(dict.fromkeys(row['decided_by'] for row in rows))
     numbers_text = '、'.join(f'#{number}' for number in ids)
     stamp = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M')
@@ -410,31 +380,6 @@ def signer_name(by, field='by'):
     if not isinstance(by, str) or not by.strip() or len(by.strip()) > 64:
         reject(422, 'signer-required', field, '请先填写姓名（顶栏“署名”，最长 64 字）')
     return by.strip()
-
-
-def revoke_approval(context, *, by, approval=None, scenario=None):
-    """撤销自己的同意：按同意编号，或按场景编号。只能撤销自己的。"""
-    by = signer_name(by)
-    store = context.store
-    with store.records_tx() as db:
-        db.lock_sequence()
-        if approval is not None:
-            if type(approval) is not int:
-                reject(422, 'approval-invalid', 'approval', '同意编号应为整数')
-            row = db.one('SELECT * FROM approvals WHERE id=? AND product=?', (approval, store.product))
-        else:
-            if not isinstance(scenario, str):
-                reject(422, 'approval-invalid', 'scenario', '请给出场景编号')
-            row = db.one('SELECT * FROM approvals WHERE product=? AND scenario=? AND revoked_at IS NULL',
-                         (store.product, scenario))
-        if row is None:
-            reject(404, 'approval-not-found', 'approval', '没有可撤销的同意')
-        if row['approved_by'] != by:
-            reject(403, 'approval-not-own', 'approval', f"只能撤销自己的同意：这条同意属于 {row['approved_by']}")
-        if row['revoked_at']:
-            reject(409, 'approval-revoked', 'approval', '这条同意已撤销')
-        db.execute('UPDATE approvals SET revoked_at=? WHERE id=? AND revoked_at IS NULL', (now(), row['id']))
-    return dict(ok=True, approval=row['id'], scenario=row['scenario'], revoked_by=by)
 
 
 def rule_texts(context, refs):

@@ -1,5 +1,5 @@
 # 新版现行场景：本机环境（检出之间轮流与按身份并行、按代码变化重启、服务状态与停启、看板停止与重启）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 给 LEN-01-P01 新增的场景补上核对与同意，待使用者确认；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 给 LEN-01-P01 新增的场景补上核对，2026-12-29 起不再要人同意；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - 本文件只涉及环境“本机”（声明了 adapter 的环境）。项目声明了两个环境，所有 run prepare 与 run launch 都带 --env 本机。
@@ -63,7 +63,7 @@ sops:
           - "演示项目处于“共用端口”"
           - "main 已运行 sop-board run prepare --scope shop#A --env 本机 --session S1，得到运行 R1，本机环境在运行；记录环境进程号"
           - "只把 wt1 的 app 首页正文标题 <h1> 改为“wt1 版本”（未提交）；保留入口探测要求的 <title>演示商城</title>"
-          - "仅在 wt1 的 shop.yaml 的 SHOP-W1 下新增场景 SHOP-W1-P02（简写 shop#W2，未提交，verify 为 web）：商家 merchant2 打开 /orders，看到与 merchant 同属该店铺的订单 D；页面不得出现其他店铺的订单；refs 为 refund.md#R2，标题写成“情况 → 结果”，已由另一个会话核对 R2 并同意。按演示配方准备已退款的订单 D，供两条 Web 场景核对"
+          - "仅在 wt1 的 shop.yaml 的 SHOP-W1 下新增场景 SHOP-W1-P02（简写 shop#W2，未提交，verify 为 web）：商家 merchant2 打开 /orders，看到与 merchant 同属该店铺的订单 D；页面不得出现其他店铺的订单；refs 为 refund.md#R2，标题写成“情况 → 结果”，已由另一个会话核对 R2、处理完批注。按演示配方准备已退款的订单 D，供两条 Web 场景核对"
           - "身份 merchant、merchant2 都没有被运行或真人占用"
         steps:
           - "在 wt1 后台运行 sop-board run prepare --scope shop#W --identity merchant --env 本机 --session S2 --wait 300 --json 并计时"

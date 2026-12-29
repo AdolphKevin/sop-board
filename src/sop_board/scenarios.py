@@ -257,7 +257,7 @@ def load_scenarios(raw, entries=None, *, historical=False):
                     check.add(p + ('polarity',), '应为 positive 或 negative')
                 if polarity == 'negative' or 'negative_type' in row:
                     if row.get('negative_type') not in NEGATIVE_TYPES:
-                        check.add(p + ('negative_type',), '应为已定义的反向类型')
+                        check.add(p + ('negative_type',), '应为其中之一：' + '、'.join(NEGATIVE_TYPES))
                 for name in (*CONTENT_FIELDS, 'refs', 'evidence_hints', 'tags'):
                     if name in CONTENT_FIELDS or name in row:
                         check.texts(row.get(name), p + (name,), name in CONTENT_FIELDS[:3])

@@ -22,7 +22,7 @@ import uuid
 
 from .errors import APIError
 
-VERSION = 16         # 业务记录表（共享库与本机库里的业务记录）的格式
+VERSION = 17         # 业务记录表（共享库与本机库里的业务记录）的格式
 LOCAL_VERSION = 8    # 本机状态库（board.sqlite3 的 user_version）的格式，与业务记录的格式分开
 LOCAL_PRODUCT = 'local'
 RECORDS_LOCK = 7210021
@@ -53,7 +53,7 @@ CREATE TABLE dispositions(
   PRIMARY KEY (product, scenario, branch))
 """
 
-# 上线登记：一次上线一行；release_scenes 是当时每条已确认场景的那一版（内容、状态、所取的结论、上线分支上的处置），
+# 上线登记：一次上线一行；release_scenes 是当时每条可执行场景的那一版（内容、状态、所取的结论、上线分支上的处置），
 # release_rules 是当时每条 SOP 规则的原文。seq 与结果、标注共用一串序号，用来判断某条结果在上线之前还是之后。
 RELEASES_DDL = ("""
 CREATE TABLE releases(
@@ -256,8 +256,8 @@ def rewrite_json_keys(db, table, columns, files, *, key='id'):
 
 
 def scenarios_by_number(db):
-    """格式 12：场景只认编号。处置与场景同意去掉文件名（同一场景在两份文件里各有一条时留较新的处置、较早的同意），
-    结果改按 场景 + 指纹 查找（保留登记时所在的文件名，只用于显示），运行摘要、待人处理与提问里的旧场景键改成编号。"""
+    """格式 12：场景只认编号。处置去掉文件名（同一场景在两份文件里各有一条时留较新的处置），
+    结果改按 场景 + 指纹 查找（保留登记时所在的文件名，只用于显示），运行摘要与待人处理里的旧场景键改成编号。"""
     files = scenario_files(db) | {row[0] for row in db.all('SELECT DISTINCT file FROM dispositions')} \
         | {row[0] for row in db.all('SELECT DISTINCT file FROM draft_approvals')}
     rows = db.all('SELECT product, scenario, branch, kind, reason, "by", at FROM dispositions ORDER BY at')
@@ -267,38 +267,13 @@ def scenarios_by_number(db):
         db.execute('INSERT INTO dispositions(product, scenario, branch, kind, reason, "by", at) VALUES (?,?,?,?,?,?,?) '
                    'ON CONFLICT(product, scenario, branch) DO UPDATE SET kind=excluded.kind, reason=excluded.reason, '
                    '"by"=excluded."by", at=excluded.at', tuple(row[name] for name in ('product', 'scenario', 'branch', 'kind', 'reason', 'by', 'at')))
-    seen = set()
-    for row in db.all('SELECT id, product, scenario, fingerprint, approved_by FROM draft_approvals WHERE revoked_at IS NULL ORDER BY id'):
-        identity = (row['product'], row['scenario'], row['fingerprint'], row['approved_by'])
-        if identity in seen:
-            db.execute('DELETE FROM draft_approvals WHERE id=?', (row['id'],))
-        seen.add(identity)
-    db.execute('DROP INDEX draft_approvals_active')
-    db.execute('ALTER TABLE draft_approvals DROP COLUMN file')
-    db.execute('CREATE UNIQUE INDEX draft_approvals_active ON draft_approvals(product, scenario, fingerprint, approved_by) '
-               'WHERE revoked_at IS NULL')
     db.execute('DROP INDEX results_lookup')
     db.execute('CREATE INDEX results_lookup ON results(product, scenario, fingerprint)')
     rewrite_json_keys(db, 'work', ('scope', 'result', 'services'), files)
     rewrite_json_keys(db, 'attention', ('scenarios', 'hold'), files)
-    # 提问对象是 inbox:<编号>、场景键或场景文件名：整个值是旧场景键时直接改成编号（这个位置上不会是别的带 # 的文字）。
-    for row in db.all("SELECT id, about FROM questions WHERE about LIKE '%#%'"):
-        head, _, tail = row['about'].partition('#')
-        if head and tail and '#' not in tail and not head.startswith('inbox:'):
-            db.execute('UPDATE questions SET about=? WHERE id=?', (tail, row['id']))
 
 
-REVIEW_DDL = ('''
-CREATE TABLE approvals(
-  id {id},
-  product TEXT NOT NULL REFERENCES products(id),
-  scenario TEXT NOT NULL,
-  fingerprint TEXT,
-  approved_by TEXT NOT NULL,
-  via TEXT NOT NULL CHECK(via IN ('person','session','earlier')),
-  approved_at TEXT NOT NULL,
-  revoked_at TEXT)
-''', 'CREATE UNIQUE INDEX approvals_active ON approvals(product, scenario) WHERE revoked_at IS NULL', '''
+RULE_CHECKS_DDL = ('''
 CREATE TABLE rule_checks(
   id {id},
   product TEXT NOT NULL REFERENCES products(id),
@@ -339,8 +314,21 @@ CREATE TABLE guide_checks(
   branch TEXT,
   checked_by TEXT NOT NULL,
   checked_at TEXT NOT NULL)
-''', 'CREATE INDEX guide_checks_lookup ON guide_checks(product, digest)',
-    'ALTER TABLE approvals ADD COLUMN guide BIGINT')
+''', 'CREATE INDEX guide_checks_lookup ON guide_checks(product, digest)')
+
+
+CHOICES_DDL = ("""
+CREATE TABLE choices(
+  id {id},
+  product TEXT NOT NULL REFERENCES products(id),
+  machine TEXT NOT NULL, checkout TEXT NOT NULL, branch TEXT NOT NULL,
+  sop TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('visible','irreversible','minor')),
+  late INTEGER NOT NULL CHECK(late IN (0,1)),
+  title TEXT NOT NULL, situation TEXT NOT NULL, options TEXT NOT NULL, reason TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+  answer TEXT, answered_by TEXT, answered_via TEXT CHECK(answered_via IN ('board','session')),
+  answered_at TEXT, earlier TEXT NOT NULL DEFAULT '[]', closed_at TEXT, closed_note TEXT)
+""", 'CREATE UNIQUE INDEX choices_active ON choices(product,branch,sop,title) WHERE closed_at IS NULL')
 
 
 UPGRADES = {
@@ -385,7 +373,7 @@ UPGRADES = {
         drop_obsolete_summary_fields,
     )),
     # 格式 12 只在这一处定义（已定决策 35）：场景只认编号；新增上线登记与各检出进行中的改动。
-    11: ('场景只认编号：处置与场景同意去掉文件名，记录里的场景键改成编号；创建上线登记与进行中改动的表', (
+    11: ('场景只认编号：处置去掉文件名，记录里的场景键改成编号；创建上线登记与进行中改动的表', (
         scenarios_by_number,
         *RELEASES_DDL,
         'CREATE INDEX release_scenes_lookup ON release_scenes(scenario, fingerprint)',
@@ -395,23 +383,9 @@ UPGRADES = {
     12: ('创建口径存疑表', (DOUBTS_DDL,)),
     # 格式 14 只在这一处定义：业务 SOP 引用的 Notion 页面，取到过的各版文字。
     13: ('创建 Notion 页面各版文字的表', NOTION_PAGES_DDL),
-    14: ('按场景登记同意，补录执行或上线过的场景，创建规则核对记录', (
-        *REVIEW_DDL,
-        'ALTER TABLE annotations ADD COLUMN gap TEXT',
-        """INSERT INTO approvals(product,scenario,fingerprint,approved_by,via,approved_at)
-           SELECT product,scenario,fingerprint,approved_by,'person',approved_at FROM (
-             SELECT *, ROW_NUMBER() OVER (PARTITION BY product,scenario ORDER BY approved_at,id) AS position_in_group
-             FROM draft_approvals WHERE revoked_at IS NULL
-           ) AS ranked WHERE position_in_group=1""",
-        """INSERT INTO approvals(product,scenario,approved_by,via,approved_at)
-           SELECT product,scenario,'升级前已执行或上线','earlier',MIN(recorded) FROM (
-             SELECT product,scenario,executed_at AS recorded FROM results
-             UNION ALL
-             SELECT r.product,s.scenario,r.at FROM release_scenes s JOIN releases r ON r.id=s.release
-           ) AS history GROUP BY product,scenario ON CONFLICT DO NOTHING""",
-        'DROP TABLE draft_approvals',
-    )),
-    15: ('保存审阅说明、逐行核对记录和同意时的说明版本', GUIDE_DDL),
+    14: ('创建规则核对记录', (*RULE_CHECKS_DDL, 'ALTER TABLE annotations ADD COLUMN gap TEXT', 'DROP TABLE draft_approvals')),
+    15: ('保存说明与逐行核对记录', GUIDE_DDL),
+    16: ('登记要定的事，删除场景同意记录和旧提问', (*CHOICES_DDL, 'DROP TABLE IF EXISTS approvals', 'DROP TABLE questions')),
 }
 
 LOCAL_SCHEMA = """
@@ -638,19 +612,6 @@ CREATE TABLE IF NOT EXISTS inbox(
   created_at TEXT NOT NULL,
   ended_at TEXT);
 
-CREATE TABLE IF NOT EXISTS questions(
-  id {id},
-  product TEXT NOT NULL REFERENCES products(id),
-  machine TEXT,
-  work BIGINT,
-  about TEXT NOT NULL,
-  text TEXT NOT NULL,
-  asked_by TEXT NOT NULL,
-  asked_at TEXT NOT NULL,
-  answer TEXT,
-  answered_by TEXT,
-  answered_at TEXT);
-
 CREATE TABLE IF NOT EXISTS annotations(
   id {id},
   product TEXT NOT NULL REFERENCES products(id),
@@ -681,10 +642,10 @@ CREATE TABLE IF NOT EXISTS attention(
   hold TEXT)
 """ + ';' + DISPOSITIONS_DDL + ';' + NOTES_DDL + ';' + DEFINITIONS_DDL.format(table='definitions', kinds=DEFINITION_KINDS) \
     + ';' + ';'.join(RELEASES_DDL) + ';CREATE INDEX IF NOT EXISTS release_scenes_lookup ON release_scenes(scenario, fingerprint)' \
-    + ';' + INFLIGHT_DDL + ';' + DOUBTS_DDL + ';' + ';'.join(NOTION_PAGES_DDL) + ';' + ';'.join((*REVIEW_DDL, *GUIDE_DDL))
+    + ';' + INFLIGHT_DDL + ';' + DOUBTS_DDL + ';' + ';'.join(NOTION_PAGES_DDL) + ';' + ';'.join((*RULE_CHECKS_DDL, *GUIDE_DDL, *CHOICES_DDL))
 
 # 业务记录库中按产品区分的表（导入、核对与行数统计用）。
-RECORD_TABLES = ('products', 'machines', 'work', 'results', 'evidence', 'result_evidence', 'inbox', 'questions', 'annotations', 'approvals', 'rule_checks', 'guides', 'guide_checks', 'attention', 'dispositions',
+RECORD_TABLES = ('products', 'machines', 'work', 'results', 'evidence', 'result_evidence', 'inbox', 'choices', 'annotations', 'rule_checks', 'guides', 'guide_checks', 'attention', 'dispositions',
                  'notes', 'definitions', 'releases', 'inflight', 'doubts', 'notion_pages', 'counters', 'meta')
 ID_COLUMN = {'sqlite': 'INTEGER PRIMARY KEY', 'postgres': 'BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY'}
 
@@ -1142,7 +1103,7 @@ class Pool:
 class Store:
     """项目的数据库访问。local()/local_tx() 是本机状态库；records()/records_tx() 是业务记录库。"""
 
-    def __init__(self, project, *, new_product=False):
+    def __init__(self, project):
         self.project = project
         self.data = Path(project.data)
         self.path = self.data / 'board.sqlite3'
@@ -1164,31 +1125,15 @@ class Store:
                         db.execute("INSERT INTO meta(key, value) VALUES ('instance', ?) ON CONFLICT DO NOTHING", (uuid.uuid4().hex,))
                         db.execute('INSERT INTO products(id, name, created_by, created_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING',
                                    (LOCAL_PRODUCT, project.name, None, now()))
-                        if new_product:
-                            from . import config
-                            db.execute("INSERT INTO meta(key,value) VALUES ('initial_scenarios',?)", (config.operator() or '',))
                         db.execute(f'PRAGMA user_version={LOCAL_VERSION}')
-            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='launches_running_lane'").fetchone():
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='launches_running_three'").fetchone():
                 with db:
                     db.execute('BEGIN IMMEDIATE')
                     db.execute('DROP INDEX IF EXISTS launches_one_running')
-                    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS launches_running_lane "
-                               "ON launches(checkout, kind IN ('check','guide')) WHERE status='running'")
+                    db.execute('DROP INDEX IF EXISTS launches_running_lane')
+                    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS launches_running_three "
+                               "ON launches(checkout, CASE WHEN kind IN ('check','guide') THEN kind ELSE 'run' END) WHERE status='running'")
             self.origin = db.execute("SELECT value FROM meta WHERE key='instance'").fetchone()[0]
-
-    def _register_initial(self, db):
-        # init 只登记仓库。首次配好本机场景目录时，和接入标记一起提交，升级的库没有此标记。
-        if not self.project.configured:
-            return
-        marker = db.execute("SELECT value FROM meta WHERE key='initial_scenarios'").fetchone()
-        if marker:
-            from . import config, products
-            scenes = products.local_scenes(self.project, require_complete=True)
-            if scenes is None:
-                return
-            with db:
-                if db.execute("DELETE FROM meta WHERE key='initial_scenarios'").rowcount and scenes:
-                    products.register_existing(DB(db, 'sqlite'), LOCAL_PRODUCT, scenes, marker[0] or config.require_operator())
 
     # ---- 本机状态库 ----
 
@@ -1288,7 +1233,6 @@ class Store:
             db = sqlite_connect(self.path)
             try:
                 self._check_records_version(db)
-                self._register_initial(db)
                 yield DB(db, 'sqlite')
             finally:
                 db.close()
@@ -1304,7 +1248,6 @@ class Store:
                 db = sqlite_connect(self.path)
                 try:
                     self._check_records_version(db)
-                    self._register_initial(db)
                     db.execute('BEGIN IMMEDIATE')
                     wrapped = DB(db, 'sqlite')
                     machine = self._ensure_machine(wrapped)

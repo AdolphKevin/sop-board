@@ -1,4 +1,4 @@
-"""工作台接口：场景树与状态、场景详情（四要素、证据、历史）、证据下载、复测标注、场景审阅（规则与场景的批注、同意）、本机 AI 重跑、
+"""工作台接口：场景树与状态、场景详情（四要素、证据、历史）、证据下载、复测标注、规则与场景的批注、本机 AI 重跑、
 上线记录（内网只能查看，登记与删除只在本机）。
 
 内网响应只含业务字段：不返回会话编号、本机路径、命令与凭据变量名（server 另做遮蔽）。
@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from . import checkouts as checkout_store, dispositions, doubts, scenarios, sources, status
 from .cli import Context, scene_board
-from .errors import APIError, reject
+from .errors import reject
 from .evidence_types import content_type, video_response
 from .server import Response, html_response, json_response, route
 from .time_format import local_time
@@ -235,10 +235,6 @@ def detail(app, request):
             result['annotations'] = [note_entry(row) for row in db.execute(
                 'SELECT * FROM annotations WHERE product=? ORDER BY id', (app.store.product,)) if row['target'] in targets]
         result['rules'] = authoring.rule_texts(context, review.refs(scene))
-    else:
-        with app.store.records() as db:
-            result['approval'] = db.one('SELECT id,approved_by FROM approvals WHERE product=? AND scenario=? AND revoked_at IS NULL',
-                                        (app.store.product, key))
     return result
 
 
@@ -254,6 +250,35 @@ def home(app, request):
 
 
 @route('GET', r'/p/([^/]+)', 'lan')
+def home_page(app, request):
+    from . import pages
+    if request.arg(1) != app.project.name:
+        reject(404, 'project-not-found', 'project', '项目不存在')
+    return html_response(pages.home(app.project.name, home_data(app), local=request.local, operator=operator_for(request)))
+
+
+def home_data(app):
+    from . import overview
+    return overview.home([Context(app.project, app.store, checkout) for checkout in app.checkouts()])
+
+
+@route('GET', '/api/home', 'lan')
+def home_api(app, request):
+    return json_response(home_data(app))
+
+
+@route('GET', '/api/home/count', 'lan')
+def home_count(app, request):
+    return json_response(dict(count=home_data(app)['count']))
+
+
+@route('POST', '/api/choice/answer', 'lan')
+def choice_answer(app, request):
+    from . import choices
+    return json_response(choices.answer(app.store, request.json_field('answers'), signer_for(request), 'board'))
+
+
+@route('GET', r'/p/([^/]+)/scenes', 'lan')
 def workbench(app, request):
     if request.arg(1) != app.project.name:
         reject(404, 'project-not-found', 'project', '项目不存在')
@@ -459,11 +484,11 @@ def runs_api(app, request):
                             requested_by=detail['requested_by'], scenarios=len(detail['scope']),
                             sessions=len(detail.get('attempts') or []), runs=[dict(id=r['id'], status=r['status']) for r in detail['runs']],
                             **run_counts(detail['runs']))
-                if item['kind'] == 'check':
+                if item['kind'] == 'check' or detail.get('guide_check'):
                     item['sops'] = item.pop('scenarios')
                     item['rules'] = len({ref for run in detail['runs'] for ref in run['scope']})
                     results = [run['findings'] for run in detail['runs'] if 'findings' in run]
-                    item['guide_check'] = any(r.get('guide_check') for r in detail['runs'])
+                    item['guide_check'] = detail['guide_check']
                     if results:
                         item['findings'] = {k: sum(result.get(k, 0) for result in results) for k in results[-1]}
             else:
@@ -677,18 +702,17 @@ def attach(app):
     pass
 
 
-# ---- 收件箱、答复、场景审阅、SOP 原文 ----
+# ---- 收件箱、答复、场景批注、SOP 原文 ----
 
 @route('GET', r'/p/([^/]+)/inbox', 'lan')
 def inbox_page(app, request):
     from . import authoring
     from .pages import inbox as page
     with app.store.records() as db:
-        # 收件箱列出全部条目（待合并在前），同一产品各台机器看到的是同一份；待答复只列还没答复的问题。
+        # 收件箱列出全部条目（待合并在前），同一产品各台机器看到的是同一份。
         items = authoring.inbox_rows(db, app.store.product)
     items = [i for i in items if i['status'] == 'pending'] + [i for i in reversed(items) if i['status'] != 'pending'][:20]
-    questions = authoring.answers(app.store)
-    return html_response(page(app.project.name, items, questions, local=request.local, operator=operator_for(request)))
+    return html_response(page(app.project.name, items, local=request.local, operator=operator_for(request)))
 
 
 @route('POST', '/api/inbox', 'lan')
@@ -699,15 +723,6 @@ def inbox_api(app, request):
         reject(422, 'uploader-required', 'by', '请填写上传人姓名')
     return json_response(authoring.inbox_add(app.store, request.json_field('kind') or 'cases', request.json_field('filename'),
                                              request.json_field('content'), by=by.strip()))
-
-
-@route('POST', '/api/answer', 'lan')
-def answer_api(app, request):
-    from . import authoring
-    question = request.json_field('question')
-    if type(question) is not int:
-        reject(422, 'answer-invalid', 'question', '须给出问题编号')
-    return json_response(authoring.answer(app.store, question, request.json_field('answer'), by=request.json_field('by')))
 
 
 @route('POST', '/api/annotate', 'lan')
@@ -736,49 +751,26 @@ def signer_for(request):
     return by
 
 
-def review_counts(app):
-    from . import review
-    for checkout in app.checkouts():
-        try:
-            count = review.ready_count(Context(app.project, app.store, checkout))
-        except (APIError, OSError, ValueError):
-            continue
-        if count:
-            yield dict(checkout=checkout.name, branch=checkout_store.branch_of(app.project, checkout), count=count)
-
-
-def review_data(app, request):
+def guide_data(app, request):
     from . import review
     context = context_for(app, request.query.get('checkout'), fallback=True)
-    if not request.query.get('checkout'):
-        best = max(review_counts(app), key=lambda c: c['count'], default=None)
-        if best:
-            context = context_for(app, best['checkout'])
     result = review.show(context, local=request.local)
     result['selected'] = request.query.get('sop')
     result['checkouts'] = [dict(name=c.name, branch=checkout_store.branch_of(app.project, c)) for c in app.checkouts()]
     return result
 
 
-@route('GET', r'/p/([^/]+)/review', 'lan')
-def review_page(app, request):
+@route('GET', r'/p/([^/]+)/guides', 'lan')
+def guides_page(app, request):
     from . import pages
     if request.arg(1) != app.project.name:
         reject(404, 'project-not-found', 'project', '项目不存在')
-    return html_response(pages.review(app.project.name, review_data(app, request), local=request.local, operator=operator_for(request)))
+    return html_response(pages.guides(app.project.name, guide_data(app, request), local=request.local, operator=operator_for(request)))
 
 
-@route('GET', '/api/review/count', 'lan')
-def review_count(app, request):
-    context = context_for(app, request.query.get('checkout'), fallback=True)
-    counts = {c['checkout']: c for c in review_counts(app)}
-    current = counts.pop(context.checkout.name, {})
-    return json_response(dict(count=current.get('count', 0), others=list(counts.values())))
-
-
-@route('GET', '/api/review', 'lan')
-def review_api(app, request):
-    return json_response(review_data(app, request))
+@route('GET', '/api/guides', 'lan')
+def guides_api(app, request):
+    return json_response(guide_data(app, request))
 
 
 @route('POST', '/api/check', 'local')
@@ -788,28 +780,6 @@ def check_api(app, request):
     if not isinstance(sop, str) or not sop:
         reject(422, 'sop-invalid', 'sop', '请指定 SOP 文件')
     return json_response(dict(ok=True, **app.launcher.advance(context.checkout, sop)))
-
-
-@route('POST', '/api/approve', 'lan')
-def approve_api(app, request):
-    from . import review
-    context = context_for(app, request.json_field('checkout'))
-    ids = request.json_field('scenarios')
-    fingerprints = request.json_field('fingerprints')
-    if (not isinstance(ids, list) or not ids or any(not isinstance(k, str) for k in ids)
-            or not isinstance(fingerprints, dict) or request.json_field('sop') is not None):
-        reject(422, 'approval-invalid', 'scenarios', '请给出页面显示的场景编号 scenarios 和内容指纹 fingerprints')
-    return json_response(review.approve(context, ids, [], via='person', by=signer_for(request),
-                                        fingerprints=fingerprints, guide=request.json_field('guide'), local=request.local))
-
-
-@route('POST', '/api/unapprove', 'lan')
-def unapprove_api(app, request):
-    """撤销自己的同意：approval 为同意编号，或给出 scenario（场景编号）。"""
-    from . import authoring
-    context = context_for(app, request.json_field('checkout'))
-    return json_response(authoring.revoke_approval(context, by=signer_for(request), approval=request.json_field('approval'),
-                                                   scenario=request.json_field('scenario')))
 
 
 @route('GET', r'/p/([^/]+)/sop', 'lan')

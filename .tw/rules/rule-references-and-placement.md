@@ -4,7 +4,7 @@ scope: ["self:src/sop_board/sop_rules.py", "self:src/sop_board/authoring.py", "s
 source: ["使用者决定（2026-12-04，已定决策 35）", "使用者决定（2026-12-07）", "使用者决定（2026-12-28）", "self:docs/reference.md"]
 verified: {"self": {"commit": "d6640284d6fe964a9c2c75318fd79ff9679da2a4", "date": "2026-12-28"}}
 tags: ["规则引用", "规则编号", "交叉引用", "refs", "合并用例", "用例去处", "cases.json", "归位", "功能区", "节点", "缺陷回归补充", "每天一个文件", "新建文件", "placement-invalid", "places.json", "metadata.sources", "裁决", "sop submit", "draft submit"]
-related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scenario-check-and-approval.md", "rules/sop-multiple-submissions.md", "rules/inflight-changes-across-checkouts.md", "rules/scenario-identity-by-id.md"]
+related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-28-one-path-for-writing-scenarios.md", "rules/scenario-check-before-run.md", "rules/sop-multiple-submissions.md", "rules/inflight-changes-across-checkouts.md", "rules/scenario-identity-by-id.md"]
 ---
 # 规则引用写成固定形式；场景按规则归位到已有文件与功能区，不为需求、批次或缺陷开文件
 
@@ -13,7 +13,7 @@ related: ["decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "
 写场景时（按 SOP 写、合并用例、补缺陷场景都一样）每条场景归位到它所验证的规则所属的功能区：
 
 - 放进已有的场景文件与已有的节点；没有合适的节点才新建节点，只有现有文件都不覆盖这个业务领域时才新建文件。场景文件按业务领域分，一份大的 SOP 可以分在几个领域文件里（使用者 2026-12-04：一份 SOP 一个文件过大）。`draft prepare` 的 `places.json` 列出每个文件的节点（标题、场景数、其中场景引用的规则）与每份 SOP 的规则。
-- 文件里没有任何已同意的场景就是新文件。新文件引用的 SOP 都已有已同意的场景在别的文件里时，`draft submit` 与同意都拒绝（`placement-invalid`），写明应放进哪些文件。确实要拆出新的领域文件，先把已有场景挪过去。已有文件之间放得对不对不判断，`draft submit` 列出 `new_nodes` 与 `moved` 由会话转述。
+- 文件里没有任何老场景（rules/scenario-check-before-run.md）就是新文件。新文件引用的 SOP 都已有老场景在别的文件里时，`draft submit` 拒绝（`placement-invalid`），写明应放进哪些文件；绕过命令写进去的场景停在待核对，不能执行。确实要拆出新的领域文件，先把已有场景挪过去。已有文件之间放得对不对不判断，`draft submit` 列出 `new_nodes` 与 `moved` 由会话转述。
 - 新场景的 `refs` 至少引用一条存在的规则，可以另写缺陷链接，不写用例编号。批次、日期与缺陷单号不进文件名、节点编号与 `metadata.sources`。
 - 合并用例时每条用例的去处写进工作目录的 `cases.json`：写进或改了哪条场景、已有哪条覆盖、归项目自己的测试、不采纳；后三种写明说明。缺一条就不能提交，提交后显示在收件箱条目上。
 - 写场景时得到的口径裁决写进对应 SOP 的规则并重新 `sop submit`，场景只引用规则。

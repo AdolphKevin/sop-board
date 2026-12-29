@@ -3,8 +3,8 @@ title: "按分支登记验收处置，业务记录库用显式命令逐级升级
 scope: ["self:src/sop_board/dispositions.py", "self:src/sop_board/store.py", "self:src/sop_board/status.py", "self:src/sop_board/scene_query.py", "self:src/sop_board/launcher.py", "self:src/sop_board/runs.py", "self:src/sop_board/reports.py"]
 source: ["self:docs/reference.md", "使用者决定（2026-11-18，原已定决策 30 第一段）"]
 status: "accepted"
-tags: ["已定决策 30", "决策 30", "第一段", "处置", "由人验收", "搁置", "disposition", "draft approve", "按场景查询", "scenario show", "scenario list", "用例编号", "执行代理", "--runner", "保留意见", "数据库升级", "database upgrade", "格式 8"]
-related: ["decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "rules/disposition-keeps-results.md", "rules/scenario-check-and-approval.md"]
+tags: ["已定决策 30", "决策 30", "第一段", "处置", "由人验收", "搁置", "disposition", "按场景查询", "scenario show", "scenario list", "用例编号", "执行代理", "--runner", "保留意见", "数据库升级", "database upgrade", "格式 8"]
+related: ["decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-11-18-board-held-scenario-conditions.md", "decisions/2026-12-01-primary-value-environments-and-facts.md", "rules/disposition-keeps-results.md", "rules/scenario-check-before-run.md"]
 ---
 # 按分支登记验收处置，业务记录库用显式命令逐级升级
 
@@ -12,13 +12,12 @@ related: ["decisions/2026-11-12-shared-acceptance-records.md", "decisions/2026-1
 
 决定（使用者 2026-11-18）：
 
-- **处置**：每条已确认的场景有一种验收安排：由 Agent 验（缺省）、由人验收、本迭代搁置。由人验收与搁置要写原因，署名取操作者，可以撤销。
+- **处置**：每条能执行的场景有一种验收安排：由 Agent 验（缺省）、由人验收、本迭代搁置。由人验收与搁置要写原因，署名取操作者，可以撤销。
   - 处置不是结论，不改变场景状态。由人验收的场景经人工标注得到结论，标注后处置仍在。
   - 处置按“产品 + 场景编号 + 分支”保存（2026-12-04 起不含文件，见 decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md），不绑定指纹：场景内容改了，处置仍在。只在登记它的分支上生效；别的分支在场景详情里看到“<分支> 上由人验收 / 已搁置”。
   - Agent 的自动范围（`--scope pending|all`）不选有处置的场景；点名的场景键照常执行，输出里提示它的处置。
   - 状态计数与队列只算没有处置的场景，有处置的另列，总数不变。报告把有处置的场景单列并写明原因，不并入通过，也不隐藏。
   - 设置与撤销只在本机看板与命令行；内网只能查看。
-- **场景由操作者本人同意**：`draft approve` 以操作者的名义登记同意，与看板上的同意是同一种记录。使用者说可以时由会话运行；同意的条件见 rules/scenario-check-and-approval.md（使用者 2026-12-28 改定）。
 - **按场景查询**：`scenario show` 给出一条场景的当前状态、徽标、处置、是否已沉淀（沉淀成了哪些测试），以及按时间倒序的结果与人工标注：时间、状态、独立性、执行者、场景出自哪个分支、在哪个环境执行、产出机器、finding 与 note。`scenario list` 按状态、文件、日期、引用与文字筛选场景。两条命令不需要启动看板。
 - **用例编号放宽**：上传用例的编号末段由恰好 3 位数字放宽为至少 3 位（`TC_CACB_1266` 合格）。
 - **单次启动指定执行代理**：`run launch` 可以指定这一次的代理、模型与推理强度，记进启动的尝试记录；同一次启动的接续沿用首个会话生效的设置，下一次启动再读项目配置，不写回配置。

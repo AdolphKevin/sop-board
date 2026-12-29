@@ -30,22 +30,13 @@ def connect(shared):
         raise
 
 
-def local_scenes(project, *, require_complete=False):
+def local_scenes(project):
     """本机 main 检出的场景（键 → 指纹），用来给出“本机 N 条场景中，有 M 条在该产品里已有结果”的参考。"""
     if not project.configured or not project.scenario_repo:
         return {}
     directory = project.repos[project.scenario_repo] / project.scenario_path
     found = scenarios.scan(directory, set(project.entries))
-    if require_complete and scenarios.invalid_files(found):
-        return None
     return {key: scene['fingerprint'] for key, scene in found['scenarios'].items()}
-
-
-def register_existing(db, product, scenes, operator):
-    at = records.now()
-    for key, fingerprint in scenes.items():
-        db.execute("INSERT INTO approvals(product,scenario,fingerprint,approved_by,via,approved_at) "
-                   "VALUES (?,?,?,?,'earlier',?) ON CONFLICT DO NOTHING", (product, key, fingerprint, operator, at))
 
 
 def listing(db, scenes):
@@ -120,7 +111,6 @@ def init(project, *, join=None, new=False, name=None, persist=None, prepared=Non
                            (machine['id'], machine['name'], records.now()))
                 db.execute('INSERT INTO products(id, name, created_by, machine, created_at) VALUES (?,?,?,?,?)',
                            (product['id'], product['name'], config.operator(), machine['id'], records.now()))
-                register_existing(db, product['id'], scenes, config.require_operator())
                 if persist:
                     persist(product)
             if persist is None:

@@ -852,7 +852,7 @@ def verify(place, record, rules, asked, base, *, given=(), source_ok=(), known=T
         used.update(spot(source) for quote, found in homes.items() for source in found
                     if (source in recorded or number in looked) and not compared.settled(rule, source) and not registered(source, quote))
         absent = [quote for quote, found in homes.items() if not found]
-        if absent or not marked:
+        if absent or not marked and not quotes.decisions(rule['text']):
             if number in asked or number in adrift and not late:
                 result['behind'].append(dict(head, **lacking(rule, absent, [*record.sources, *given], compared)))
             elif not late and number not in record.settled and (number in record.unchecked or not any(
@@ -862,7 +862,7 @@ def verify(place, record, rules, asked, base, *, given=(), source_ok=(), known=T
             continue        # 已经列在 changed 里
         elif (number in asked and number in base and base[number]['quotes'] == quotes.mark(rule['text'])['quotes']
               and all(compared.homes(rule, quote, compared.then) for quote in marked)):
-            result['behind'].append(dict(head, why=f'规则改了，引用的原文没有换，还是{listed(marked)}', missing=[]))
+            result['behind'].append(dict(head, why=f'规则改了，引用的原文没有换，还是{listed(marked or [v for _, v in quotes.decisions(rule["text"])])}', missing=[]))
         elif number in looked:
             versions = [latest[spot(source)] for source in sources if any(source in found for found in homes.values())]
             result['traced'].append(dict(head, sources=[dict(name=version['name'], commit=version['origin']['commit'], where=place.described(version),

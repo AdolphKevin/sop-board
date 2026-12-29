@@ -785,7 +785,7 @@ class Project:
                 return next(iter(self.environments.values()))
             raise APIError(422, 'env-required', [dict(field='env', problem=(
                 f'项目声明了多个环境，须用 --env <名称> 指定在哪个环境验收；可选：{names}。'
-                '使用者没说用哪个环境时先问使用者'))], environments=listed)
+                '使用者没说用哪个时，接着用这个分支上次验收的环境（status --json 的 latest），发起后告诉他；从没验过才问一次'))], environments=listed)
         if name not in self.environments:
             raise APIError(422, 'env-unknown', [dict(field='env', problem=f'环境 {name} 没有在 config.yaml 的 environments 里声明；可选：{names}')],
                            environments=listed)

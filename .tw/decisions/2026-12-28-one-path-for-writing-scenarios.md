@@ -1,12 +1,12 @@
 ---
-title: "场景只有一条路：写、由没参与编写的会话按 SOP 核对、写成说明给使用者看并同意、执行；待审由看板记录"
+title: "场景只有一条路：写、由没参与编写的会话按 SOP 核对、执行；没核对过的新场景由看板推导出来，不写进文件"
 scope: ["self:src/sop_board/authoring.py", "self:src/sop_board/scenarios.py", "self:src/sop_board/status.py", "self:src/sop_board/store.py", "self:src/sop_board/pages.py", "self:src/sop_board/web.py", "self:src/sop_board/cli.py", "self:src/sop_board/assets/board.js", "self:src/sop_board/prompts/draft.md", "self:src/sop_board/prompts/check.md", "self:src/sop_board/skills/sop-board/references/scenarios.md", "self:docs/sop-guide.md", "self:docs/reference.md"]
-source: ["使用者决定（2026-12-28，三轮讨论：修复放在产品里；改动不重新同意；草稿标记不写进文件；人看一页一行一条）"]
+source: ["使用者决定（2026-12-28，三轮讨论：修复放在产品里；草稿标记不写进文件）", "使用者决定（2026-12-29）：不再单独请他同意场景"]
 status: "accepted"
-tags: ["写场景", "核对", "独立核对", "漏了什么", "待审", "草稿", "同意", "整批同意", "审阅页", "情况 → 结果", "场景标题", "归位", "合并用例", "用例去处", "cases.json", "draft prepare", "draft submit", "draft check", "draft approve", "merge", "draft confirm", "metadata.status", "negative_exempt", "一正一反", "格式 15", "决策 35 第四段"]
-related: ["decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", "rules/scenario-check-and-approval.md", "rules/rule-references-and-placement.md", "rules/online-rules-from-online-branch.md", "decisions/2026-11-12-draft-review-in-workbench.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-15-scenarios-discriminate-right-from-wrong.md", "decisions/2026-12-08-user-decides-session-scope-and-onboarding.md"]
+tags: ["写场景", "核对", "独立核对", "漏了什么", "待核对", "草稿", "情况 → 结果", "场景标题", "归位", "合并用例", "用例去处", "cases.json", "draft prepare", "draft submit", "draft check", "merge", "draft confirm", "metadata.status", "negative_exempt", "一正一反", "格式 15", "决策 35 第四段"]
+related: ["decisions/2026-12-29-people-decide-three-kinds-of-things.md", "decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", "rules/scenario-check-before-run.md", "rules/rule-references-and-placement.md", "rules/online-rules-from-online-branch.md", "decisions/2026-11-12-draft-review-in-workbench.md", "decisions/2026-12-04-scenario-identity-release-and-rule-anchor.md", "decisions/2026-12-15-scenarios-discriminate-right-from-wrong.md", "decisions/2026-12-08-user-decides-session-scope-and-onboarding.md"]
 ---
-# 场景只有一条路：写、由没参与编写的会话按 SOP 核对、写成说明给使用者看并同意、执行；待审由看板记录
+# 场景只有一条路：写、由没参与编写的会话按 SOP 核对、执行；没核对过的新场景由看板推导出来，不写进文件
 
 ## 背景
 
@@ -22,18 +22,18 @@ related: ["decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", 
 ## 决定（使用者，2026-12-28）
 
 1. **由产品自己把关**，不依赖某个使用者自己装的协作技能，也不只靠说明文字。
-2. **一条路**：写场景 → 核对 → 写说明 → 核对说明 → 使用者看说明并同意 → 执行。按 SOP 写、合并测试用例、补缺陷场景都走 `draft prepare` 与 `draft submit`，`merge` 命令删除。
+2. **一条路**：写场景 → 核对 → 执行。按 SOP 写、合并测试用例、补缺陷场景都走 `draft prepare` 与 `draft submit`，`merge` 命令删除。
 3. **核对的对象是规则**：规则新增或条文改过就是待核对，由没有参与编写的会话拿 SOP 原文对着现有的全部场景，回答“实现错成什么样，这些场景还会全部通过”。材料一条规则一份文件，结果要逐句写明规则的每一句由哪些场景验证，漏一句就不能登记；缺口登记成批注。线上分支上口径相同的规则不需要核对。
-4. **给人看的另写一份说明**，和场景分开，由机制保证两份是同一个意思，见 decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md。场景标题写成“什么情况 → 看到什么”，供工作台、运行记录和对话认场景；标题不参与内容指纹，改写标题不影响已有结论。
-5. **整批同意**：使用者说一句可以，会话就登记整批同意，不逐条点。规则或说明没核对过、批注没处理完时，看板和命令都不登记。
-6. **改动已同意的场景不重新同意**：会话在对话里列出“原来 → 改成”，使用者确认即可，场景回到未执行。
-7. **待审由看板按场景编号记录，不写进文件**：没有同意记录、也不在线上分支上的场景就是待审，漏写标记也绕不过去。同意之后直接是未执行，没有单独的确认命令。
-8. **归位由命令强制**：为已有 SOP 新开场景文件时，提交和同意都拒绝。确实要拆出新的领域文件，先把已有场景挪过去。
+4. **给想看细节的人另写一份说明**，和场景分开，由机制保证两份是同一个意思，写没写完不影响执行，见 decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md。场景标题写成“什么情况 → 看到什么”，供工作台、运行记录和对话认场景；标题不参与内容指纹，改写标题不影响已有结论。
+5. **不请使用者同意场景**（使用者，2026-12-29，decisions/2026-12-29-people-decide-three-kinds-of-things.md）：引用的规则都核对过、批注处理完，新场景就能执行。
+6. **改了已有场景的预期**，会话在报告里列出“原来 → 改成”和依据的规则，不停下来等；场景回到未执行。
+7. **没核对过由看板推导，不写进文件**：不在线上分支上、没有过结果、没上线过，又没核对完的场景就是待核对，漏写标记也绕不过去。
+8. **归位由命令强制**：为已有 SOP 新开场景文件时，提交时拒绝，已经写进去的场景也不能执行。确实要拆出新的领域文件，先把已有场景挪过去。
 9. **预期只来自 SOP 原文与使用者答复**，测试用例、技术方案和代码只用来找遗漏（沿用 2026-11-12 的决定）。
 10. **用例的去处记在收件箱条目上**，场景的 `refs` 不写用例编号。每条用例都要有去处，缺一条就不能提交。
 11. 删除 `negative_exempt` 与“每个节点至少一正一反”的校验。
 
-保持的行为写在 rules/scenario-check-and-approval.md 与 rules/rule-references-and-placement.md。
+保持的行为写在 rules/scenario-check-before-run.md 与 rules/rule-references-and-placement.md。
 
 ## 备选
 
@@ -45,7 +45,7 @@ related: ["decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", 
 ## 后果
 
 - 核对找不全，也会列出不值得改的缺口，取舍仍要人看；测试同学的用例仍然有价值。
-- 业务记录库升到格式 15，同一产品的各台机器一起升级。升级时执行过或上线过的场景登记为已同意，其余为待审。
+- 业务记录库升到格式 15，同一产品的各台机器一起升级。
 - 已接入的产品要在各分支删掉场景文件里的 `status` 与 `negative_exempt`；读历史提交时忽略这两个字段。
 - 已有场景的标题不批量改写，改到哪条规则就一起改。
 

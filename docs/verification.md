@@ -27,11 +27,11 @@ python3 examples/demo-shop/make_demo.py $T              # 只生成 $T/app、$T/
 python3 examples/demo-shop/make_demo.py $T --data $D    # 另外 init 为项目 demo，并把 data/ 模板装进 $D/demo
 ```
 
-本机接入在配置完成且场景文件全部合格时一次登记已有场景。默认商城四条场景应为未执行。若有文件不合格，先打开看板，确认没有登记，修好后再读一次，核对整批登记和署名。
+演示项目没有声明线上分支，已经提交的场景就算已有场景：默认商城四条场景应为未执行，可以直接执行。新写的场景是待核对；在这个检出里用 `draft submit` 提交过的，`git commit` 之后仍要核对过才能执行。
 
-验收待审流程时，在新临时目录运行 `python3 examples/demo-shop/make_demo.py "$T" --data "$D" --with-pending`。接入完成后，生成器把 `materials/refund-extra.yaml` 中的两条场景插入 shop.yaml 的 SHOP-R1，保持未提交。SHOP-R1-P02 是签收第 7 天退回实付 45.50 元。SHOP-R1-P03 是下单距今 22 天、签收距今 2 天，配方用 `ordered_days=22` 与 `days=2`。验归位时另用默认生成的商城，接入后原样复制 refund-extra.yaml 到场景目录，避免同一编号出现两次。
+验收新场景的核对时，在新临时目录运行 `python3 examples/demo-shop/make_demo.py "$T" --data "$D" --with-pending`。接入完成后，生成器把 `materials/refund-extra.yaml` 中的两条场景插入 shop.yaml 的 SHOP-R1，保持未提交。SHOP-R1-P02 是签收第 7 天退回实付 45.50 元。SHOP-R1-P03 是下单距今 22 天、签收距今 2 天，配方用 `ordered_days=22` 与 `days=2`。验归位时另用默认生成的商城，接入后原样复制 refund-extra.yaml 到场景目录，避免同一编号出现两次。
 
-验看板自动核对、写说明时，写场景的会话要做过一次 draft prepare 与 draft submit，看板才会接着做；只用生成器插入场景的演示项目不会自动开始。用不同会话编写与核对，留存场景核对目录里的 sop.md、rules/、findings.json，说明核对目录里的 sections/、findings.json，发布过的说明原文、处理说明及同意前后的状态。核对说明时，独立验收者自己逐行对照场景原文读一遍，不以核对会话的结论代替。分别从本机和 `--lan` 输出的非回环地址核对审阅页。浏览器宽屏与 420 像素截图、设置页三项保存结果与 HTTP 响应分开留证。验证核对能否找出第 7 天与按签收日计算的缺口时，使用默认四条场景，不加 `--with-pending`。
+验看板自动核对、写说明时，写场景的会话要做过一次 draft prepare 与 draft submit，看板才会接着做；只用生成器插入场景的演示项目不会自动开始。用不同会话编写与核对，留存场景核对目录里的 sop.md、rules/、findings.json，说明核对目录里的 sections/、findings.json，发布过的说明原文、处理说明，以及核对前后场景的状态。核对说明时，独立验收者自己逐行对照场景原文读一遍，不以核对会话的结论代替。分别从本机和 `--lan` 输出的非回环地址核对首页与说明页。浏览器宽屏与 420 像素截图、设置页三项保存结果与 HTTP 响应分开留证。验证核对能否找出第 7 天与按签收日计算的缺口时，使用默认四条场景，不加 `--with-pending`。
 
 库存演示项目（local-environment.yaml 文件头）用 `--with-stock` 生成第三个仓库 stock（库存服务），“只搭商城”用同一份生成结果另登记一个只含 app、lib 的项目：
 
@@ -79,7 +79,7 @@ git clone http://127.0.0.1:28890/demo-shop/docs.git "$O"
 git -C "$O" config remote.origin.pushurl "$R/demo-shop/docs.git"
 ```
 
-- 准备执行 `PARTIAL-R1-P01` 前，须先让该编号成为已同意。可以把示例文件提交并推到演示环境已声明的线上分支，刷新看板确认已读到。也可以由独立会话用 `draft check --sop partial-refund.md` 核对，处理批注，再在审阅页或经 `draft approve PARTIAL-R1-P01` 同意。只复制文件不会得到同意。
+- 准备执行 `PARTIAL-R1-P01` 前，先让它能执行：把示例文件提交并推到演示环境已声明的线上分支，刷新看板确认已读到；或者由独立会话用 `draft check --sop partial-refund.md` 核对，并处理完批注。只复制文件时它是待核对，不能执行。
 - 资料位置在本机设置页「产品资料」选仓库 `docs`（`$T/docs`）、分支 `main`、目录 `prd`。
 - 看板按节奏取最新的资料（reference.md §9“资料的出处与变化”）。`sop prepare` 与 `run prepare` 距上一次取得满 15 秒再运行。`status` 与页面最多 5 分钟后才看得到别人的改动：初始状态要求资料已经变了的（RUL-08-P04、RUL-08-N01），先等 `sop-board status` 列出“资料变了”，再开会话或开始操作。
 - Notion 测试库（RUL-08-P03、P05、N01）：由使用者在自己的工作区建一个只给验收用的库，照 rules.yaml 文件头放两条需求和两份方案，`PRD` 字段链到方案；再在 Notion 开发者门户建一个 OAuth 连接（内容权限 Read、Update、Insert content，重定向地址 `http://localhost:47290/notion/callback`）。连接的密钥填在设置页，登录与选中测试库由使用者在浏览器里完成。另一种接法是个人令牌：由使用者在 https://www.notion.so/developers/tokens 建，自己填在设置页；它看得到使用者能看的全部页面，“取消共享”那一步要改成让这个账号打不开那一页。
@@ -201,7 +201,7 @@ SOP_BOARD_HOME=$HB sop-board serve shop-b --port <端口B> --lan
 
 在本机设置页“验收环境”添加 test 环境的入口地址并保存，保存前后保留截图及不含凭据取值的请求、响应；核对 config.yaml 里只多了这个环境，工作台与 `status` 列出两个环境，`run prepare --env test` 可选。
 
-内网权限用 --lan 实际打印的非回环地址：浏览器截图顶栏没有设置，页面直访与 GET/POST 设置接口均为 403 local-only，不带配置；另存跨源本机 POST 的 cross-origin 响应和配置摘要不变的证据。程序从临时文件读共享库密码与凭据取值，逐个搜索页面源码、设置响应、status 与 serve 输出、内网工作台 HTML 与 /api/board，只输出命中文件与计数。
+内网权限用 --lan 实际打印的非回环地址：浏览器截图“查细节”里没有设置，页面直访与 GET/POST 设置接口均为 403 local-only，不带配置；另存跨源本机 POST 的 cross-origin 响应和配置摘要不变的证据。程序从临时文件读共享库密码与凭据取值，逐个搜索页面源码、设置响应、status 与 serve 输出、内网工作台 HTML 与 /api/board，只输出命中文件与计数。
 
 ### 共享库（ONB-04）
 

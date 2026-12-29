@@ -1,9 +1,9 @@
-"""上线登记：分支上线时在本机登记一次，记下当时每条已确认场景的那一版与每条 SOP 规则的原文。
+"""上线登记：分支上线时在本机登记一次，记下当时每条可执行场景的那一版与每条 SOP 规则的原文。
 
 上线记录是事实，不改变任何场景的状态与历史。场景与规则缺省取当前检出的场景目录；给了 ref 时取场景仓库里那个提交上的，
 不切分支、不动工作区，上线以后已经在下一个分支上工作也能登记。
 
-每次上线保存的是当时全部已确认场景的快照；一次上线“带上线”的场景与规则是与上一次上线的快照相比新增或改过的
+每次上线保存的是当时全部可执行场景的快照；一次上线“带上线”的场景与规则是与上一次上线的快照相比新增或改过的
 （第一次上线是全部）。上线时各状态的条数、上线遗留与 release:<编号> 范围都只算带上线的这些，沿用上一次上线、
 内容没变的场景归到当初带它上线的那一次。状态推导（status.py）用它把场景分成已上线与本迭代：当前内容（编号 + 指纹）
 在某次上线记录里的是已上线，取带它上线的那一次（同一版内容先改走又改回时取最近带上线的一次）；其余是本迭代（新增或口径变更）。
@@ -60,7 +60,7 @@ class Index:
         return dict(self._entry(found[0], found[1]), fingerprint=found[2]) if found else None
 
     def listing(self):
-        """上线记录，新到旧。shipped 是这次带上线的场景条数，total 是上线时全部已确认场景的条数。"""
+        """上线记录，新到旧。shipped 是这次带上线的场景条数，total 是上线时全部可执行场景的条数。"""
         return [dict(id=item['id'], name=item['name'], at=item['at'], by=item['by'], branch=item['branch'], note=item['note'],
                      human_accepted=item['human_accepted'], shipped=len(self.members[item['id']]), total=self.totals[item['id']])
                 for item in sorted(self.items.values(), key=lambda item: item['seq'], reverse=True)]
@@ -133,14 +133,15 @@ def _at_ref(context, ref):
         found = scenarios.scan(Path(temporary) / directory, set(project.entries), historical=True)
         rules = sop_rules.scan(Path(temporary) / directory)
     base, _, reason = online.baseline(project, root)
+    known = base['online']['scenes'] if base else online.scenes_at(project, root, commit)
     with context.store.records() as db:
-        review.apply_approvals(db, context.store.product, found['scenarios'], base)
+        review.assess(db, context.store.product, found['scenarios'], rules, base, known)
         book = status.Book(db, status.viewer(context))
     return found, dict(status.board(book, found['scenarios']), online_warning=reason), rules, commit
 
 
 def add(context, name, *, note=None, human_accepted=False, branch=None, ref=None):
-    """登记一次上线：保存每条已确认场景的那一版、当时的状态与所取的结论、上线分支上的处置，以及每条 SOP 规则的原文。
+    """登记一次上线：保存每条可执行场景的那一版、当时的状态与所取的结论、上线分支上的处置，以及每条 SOP 规则的原文。
     输出的条数只算这次带上线的（与上一次上线相比新增或改过的）场景与规则，另给上线时的全部条数。
 
     场景与规则缺省取当前检出的场景目录；ref 给了场景仓库里的分支、标签或提交（如 origin/main）时取那个提交上的，
@@ -160,13 +161,15 @@ def add(context, name, *, note=None, human_accepted=False, branch=None, ref=None
     problems = scenarios.invalid_files(found)
     if problems:
         files = {Path(p['file']).name if ref else p['file'] for p in problems}
-        reject(422, 'scenario-file-invalid', 'scenarios', '场景目录里有不合格的文件，上线记录须包含全部已确认的场景；先修正：'
+        reject(422, 'scenario-file-invalid', 'scenarios', '场景目录里有不合格的文件，上线记录须包含全部可执行的场景；先修正：'
                + '；'.join(sorted(files)))
     book = derived['book']
     branch = branch or (ref.removeprefix('origin/') if ref else book.viewer.branch)
     scenes = {key: scene for key, scene in found['scenarios'].items() if scene['status'] != 'draft'}
     if not scenes:
-        reject(409, 'release-empty', 'scenarios', f'分支 {branch_label(book.viewer.branch)} 上没有已确认的场景')
+        from . import review
+        reason = review.instruction(found['scenarios'], found['scenarios']) if found['scenarios'] else ''
+        reject(409, 'release-empty', 'scenarios', f'分支 {branch_label(book.viewer.branch)} 上没有可执行的场景。' + reason)
     store = context.store
     by, at = config.require_operator(), now()
     counts = {}
@@ -278,7 +281,7 @@ def show(context, release, *, scenario=None, found=None):
 
 def summary(context, release, *, found=None):
     """上线记录页用的概要：这次带上线的场景条数（新增、口径变更）与上线时各状态的条数、当时的处置条数、SOP 规则的增改删，
-    以及带上线的场景与现在检出的差别；另给上线时全部已确认场景的条数。"""
+    以及带上线的场景与现在检出的差别；另给上线时全部可执行场景的条数。"""
     data = show(context, release, found=found)
     today, disposed = dict.fromkeys(TODAY, 0), {}
     for item in data['scenarios']:

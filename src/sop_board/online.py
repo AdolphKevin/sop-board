@@ -290,6 +290,15 @@ def index_of(project, repo, directory, commit, *, scenes_only=False):
     return found
 
 
+def scenes_at(project, root, commit='HEAD'):
+    """检出里一个提交上的场景编号；还没有提交，或那个提交上没有场景目录时为空。"""
+    try:
+        commit = gitops.text(root, 'rev-parse', '--verify', '--quiet', commit + '^{commit}')
+        return set(index_of(project, root, project.scenario_path.as_posix(), commit)['scenes'])
+    except (subprocess.CalledProcessError, OSError):
+        return set()
+
+
 def baseline(project, root, *, scenes_only=False):
     """进行中的改动比较的底，给 inflight 用：(底, 说明, 原因)。root 是当前检出里场景仓库的根目录。
 

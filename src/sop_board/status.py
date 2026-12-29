@@ -32,7 +32,7 @@ import re
 
 from . import dispositions, releases
 
-LABELS = {'not-run': '未执行', 'pass': '通过', 'fail': '失败', 'blocked': '受阻', 'changed': '需求变更', 'skip': '跳过', 'draft': '待审'}
+LABELS = {'not-run': '未执行', 'pass': '通过', 'fail': '失败', 'blocked': '受阻', 'changed': '需求变更', 'skip': '跳过', 'draft': '待核对'}
 ORDER = ('fail', 'blocked', 'changed', 'not-run', 'pass', 'skip', 'draft')
 MANUAL = {'pass': '通过', 'fail': '不通过', 'blocked': '阻塞', 'changed': '需求变更'}
 
@@ -249,7 +249,7 @@ class Book:
 def derive(scene, records):
     """单个场景的状态。records 为当前指纹上参与推导的记录（新到旧）；带出状态所取记录的分支、环境与时间。"""
     if scene.get('status') == 'draft':
-        return dict(state='draft', reason='待审，同意后才进入执行', branch=None, environment=None, at=None)
+        return dict(state='draft', reason='；'.join(scene['reasons']), branch=None, environment=None, at=None)
     if not records:
         return dict(state='not-run', reason='当前内容还没有结果', branch=None, environment=None, at=None)
     latest = records[0]
@@ -299,7 +299,7 @@ def scope_of(book, value):
 
 
 def narrow(book, scenes, scope):
-    """按范围取场景：本迭代是当前内容没上线过的（新增与口径变更，含待审）；某次上线是当前内容由那次上线带上线的。"""
+    """按范围取场景：本迭代是当前内容没上线过的（新增与口径变更，含待核对）；某次上线是当前内容由那次上线带上线的。"""
     if scope['kind'] == 'all':
         return scenes
     if scope['kind'] == 'current':
