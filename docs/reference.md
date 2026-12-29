@@ -463,7 +463,7 @@ CLI 需要环境、浏览器、沉淀登记或启动时，以本机令牌经回�
 | `actual` | 非空文字，`not-executed` 可省略 |
 | `executed_at` | 带时区的 ISO 8601，不能晚于现在 5 分钟，`not-executed` 可省略，缺省为登记时间 |
 | `evidence` | 相对运行目录的路径数组，只接受 `evidence/` 下的文件与 `browser do --shot` 留下的截图 `steps/<n>.png`；普通文件，单个不超过 64 MiB；同一个文件可以写进多条场景；实际执行的 pass/fail 按入口类型至少一份，见下文“证据”；未执行只能省略或为空 |
-| `finding` | blocked、skip、not-executed 必填，去掉首尾空白后非空。fail 时写明页面或响应里能看到的请求编号、trace ID（入口显示了时） |
+| `finding` | pass 以外必填，去掉首尾空白后非空。第一句用业务的说法写用户看到了什么、和说好的差在哪里，没验成的写被什么挡住、缺什么才能接着验；看板首页原样显示这一句，编号与执行细节写在后面。fail 时写明页面或响应里能看到的请求编号、trace ID（入口显示了时） |
 | `cause` | blocked、not-executed 必填，见下表；其他状态不接受此字段 |
 | `suspect_defect` | 仅 blocked 可写，只接受 JSON 的 `true`；拿不准是前置条件还是产品缺陷时使用 |
 | `note` | 可选文字或 null |

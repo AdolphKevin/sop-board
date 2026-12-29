@@ -775,7 +775,7 @@ def validate_row(directory, key, row, *, scene, line=None):
                 raise ValueError()
         except ValueError:
             invalid('executed_at', 'executed_at 须为带时区的实际执行时间')
-    if state in ('blocked', 'skip', 'not-executed') and not (isinstance(row.get('finding'), str) and row['finding'].strip()):
+    if state != 'pass' and not (isinstance(row.get('finding'), str) and row['finding'].strip()):
         invalid('finding', f'{state} 须写非空 finding')
     if row.get('finding') is not None and not isinstance(row['finding'], str):
         invalid('finding', 'finding 须为文字或 null')

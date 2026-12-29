@@ -381,6 +381,7 @@ sops:
       - "证据回答“用户看到了什么”：Web 入口是截图，接口、命令行与消息入口是原样响应、输出或消息；actual 写每条预期实际看到了什么；实际执行的通过与失败至少一份这样的证据"
       - "页面结构与操作记录是执行者找路的材料，留在运行目录，不算证据"
       - "问题定位交给项目自己的追踪链路：finding 写页面或响应里能看到的请求编号；数据库查询、抓包、服务日志、根因与修复建议不属于验收证据"
+      - "没通过的结果都写 finding，第一句给使用者看：用业务的说法写看到了什么、和说好的差在哪里；没验成的写被什么挡住、缺什么才能接着验。看板首页原样显示这一句，编号与执行细节写在后面"
       - "实现者与执行者不同为独立验收，相同为实现者自检，没声明为未声明；修好后的复验由 run launch 起的新会话执行，看板不另设修复记录"
     scenarios:
       - id: ACC-04-P01
@@ -394,9 +395,11 @@ sops:
         steps:
           - "协调会话运行 sop-board run launch --env 本机 --scope shop#X shop#W --implementer C1，再运行 run wait"
           - "在本机工作台打开 shop#X 与 shop#W 的最新结果与证据；查看运行目录的 results.jsonl、steps.jsonl 与 steps/"
+          - "打开看板首页，展开结果里 main 那一行"
         expected:
           - "shop#W 通过，证据是商家订单页的截图，截图里能看到订单的退款状态；actual 按 shop#W 的每条预期写出实际看到的内容"
           - "shop#X 失败，证据是退款接口的原样响应（状态码 201 与响应正文）；actual 写明预期 422、实际 201；finding 写出响应里的请求编号"
+          - "首页 shop#X 标题下面那一句，没看过场景的人也读得懂：签收 8 天的订单本该不能退款，实际退成了；这一句里没有请求编号、订单编号、状态码与字段名"
           - "页面结构与操作记录留在运行目录，不出现在结果的证据列表与工作台的证据区"
         forbidden_effects:
           - "结果只有页面结构或操作记录，没有截图或原样响应"
@@ -417,10 +420,12 @@ sops:
         steps:
           - "在 results.jsonl 写 shop#W 的通过行，evidence 只有 steps/1.txt，运行 sop-board run verdict shop#W --run R --session S1"
           - "写 shop#X 的失败行，evidence 只有 steps.jsonl，运行 sop-board run verdict shop#X --run R --session S1；再运行 sop-board run submit --run R"
-          - "用 browser do --shot 给订单页截图，把 shop#W 的 evidence 换成这张截图；重新调用退款接口并把原样响应存为 evidence/x-response.txt，换进 shop#X 的 evidence；再次裁决两条并提交"
+          - "把 shop#X 失败行的 finding 删掉，再次裁决"
+          - "用 browser do --shot 给订单页截图，把 shop#W 的 evidence 换成这张截图；重新调用退款接口并把原样响应存为 evidence/x-response.txt，换进 shop#X 的 evidence，并补上 finding；再次裁决两条并提交"
           - "在工作台查看两条场景"
         expected:
           - "前两次裁决与那次提交都被拒绝，写明行号，以及页面结构与操作记录不算证据、须有截图或原样响应；运行仍为 prepared，两条都没有登记"
+          - "没有 finding 的失败行被拒绝，写明行号与 fail 须写非空 finding"
           - "换成截图与原样响应后裁决成功：shop#W 登记为通过，shop#X 登记为失败，提交成功"
         forbidden_effects:
           - "只凭页面结构或操作记录登记通过或失败"
