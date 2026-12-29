@@ -565,10 +565,12 @@ def guide_material(view, names, directory, *, checking=False):
 
 
 def ready(view, names):
+    # 和看板自动准备同一个范围：只看这些 SOP 名下的场景。别的 SOP 的场景顺带引用了它的规则、自己还有批注，不挡这份说明。
+    groups = view.groups()
     for name in names:
         if name not in view.rules:
             reject(422, 'sop-invalid', 'sop', f'找不到有业务规则的 SOP：{name}')
-    reasons = [r for k in view.pending(names) for r in view.scenes[k]['reasons']]
+    reasons = [r for name in names for k in groups.get(name, ()) for r in view.scenes[k]['reasons']]
     if reasons:
         reject(409, 'draft-not-ready', 'sop', review.brief(reasons) + '。请先运行 draft check 核对场景，处理完批注再写说明。')
 

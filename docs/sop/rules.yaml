@@ -310,6 +310,27 @@ sops:
           - "说明写着某种结果，场景和规则里都没有"
         refs: [".tw/decisions/2026-12-28-guide-for-people-same-meaning-as-scenarios.md", ".tw/rules/scenario-check-before-run.md", "docs/reference.md#写场景、核对与执行"]
         evidence_hints: ["各步说明页截图", "发布的说明原文与逐行对照场景的记录", "annotations --all 输出"]
+      - id: RUL-02-P07
+        polarity: positive
+        title: 另一份 SOP 的场景顺带引用了这份的规则、自己还有批注没处理 → 这份的说明照常写好，没有反复启动
+        actor: 开发者
+        priority: P1
+        verify: agent
+        initial_state:
+          - "用 make_demo.py --with-pending 生成的演示项目，看板已启动；refund.md 的 R1、R2 已由另一个会话核对，缺口都处理过，说明还没写"
+          - "另有一份 invoice.md，R1 写“退款后原发票作废”，已由另一个会话核对，提的 1 处缺口还没处理"
+          - "新场景 SHOP-I1-P01 依次引用 invoice.md#R1 与 refund.md#R1"
+          - "终端 T1 设 SOP_BOARD_SESSION=S1"
+        steps:
+          - "在 T1 做一次 draft prepare 与 draft submit，等 5 分钟；查看运行记录页与说明页"
+          - "对 SHOP-R1-P02 运行 sop-board run prepare --env 本机 --session S1 --json，成功后放弃；再对 SHOP-I1-P01 运行一次"
+        expected:
+          - "refund.md 的说明写好并核对过；没有一次写说明的会话因为 SHOP-I1-P01 的批注被拒"
+          - "invoice.md 写明有 1 处核对意见等写场景的对话处理，没有为它启动写说明的会话"
+          - "SHOP-R1-P02 准备成功；SHOP-I1-P01 被拒，写明 invoice.md#R1 有 1 处批注没处理"
+        forbidden_effects: ["同样的内容反复启动写说明的会话"]
+        refs: [".tw/lessons/2026-12-29-start-condition-matches-the-work-check.md", ".tw/rules/scenario-check-before-run.md", "docs/reference.md#写场景、核对与执行"]
+        evidence_hints: ["运行记录里各次启动的编号、时间与结果", "说明页截图", "两次准备的输出"]
       - id: RUL-02-N01
         polarity: negative
         negative_type: incomplete-input

@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from collections import Counter, defaultdict
 from functools import lru_cache
+from importlib.resources import files
 import json
 from pathlib import Path
 import re
@@ -18,6 +19,9 @@ WRITER = '写说明的 AI'
 ACTIONS = {'checking-scenes': '核对场景', 'writing-guide': '写说明', 'checking-guide': '核对说明'}
 ANSWER, REPLACE = '处理说明页的批注', '把放错位置或引用不到规则的场景改好'       # 使用者在对话里说的话
 LIMIT = 2   # 同样的内容，每一步最多自动做几次
+# 提示词也算“同样的内容”：换了新版，旧版没做成的重新做。
+PROMPTS = sop_rules.digest(''.join(files('sop_board').joinpath('prompts', name + '.md').read_text(encoding='utf-8')
+                                   for name in ('check', 'guide', 'check-guide')))
 FAILED = {'stopped': '被人停止了', 'failed': 'AI 会话出错退出', 'no-work': 'AI 没做完就结束了'}
 
 
@@ -436,7 +440,7 @@ def batch_digest(view, sop, keys):
     rules, scenes = around(view, keys)
     targets = [*rules, *scenes, sop + '#guide']
     return sop_rules.digest(json.dumps([
-        sorted((k, view.scenes[k]['fingerprint']) for k in keys),
+        PROMPTS, sorted((k, view.scenes[k]['fingerprint']) for k in keys),
         [(r, view.rule_body(r)) for r in rules],
         sorted((n['id'], n['status']) for t in targets for n in view.notes.get(t, ()) if n['author'] != CHECKER)
     ]))
