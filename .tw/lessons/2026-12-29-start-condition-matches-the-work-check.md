@@ -2,7 +2,7 @@
 title: "看板自动启动一项工作的条件，要和这项工作自己开头的检查用同一个范围，否则会反复启动又被拒"
 scope: ["self:src/sop_board/review.py", "self:src/sop_board/drafts.py", "self:src/sop_board/launcher.py"]
 source: ["cw2 的启动记录 #581～#585（2026-12-29）：同一份说明 2 分钟内启动 5 次，次次被 draft-not-ready 拒绝"]
-verified: {"self": {"commit": "7b9c0f9b7e6a4300f29c74444360ef9c7ea24690", "date": "2026-12-29"}}
+verified: {"self": {"commit": "ce104ce705d308288727b25574eae0b276930956", "date": "2026-12-29"}}
 guards: ["self:docs/sop/rules.yaml#RUL-02-P07"]
 tags: ["自动启动", "写说明", "draft guide", "draft-not-ready", "ready", "next_action", "批注", "反复启动", "归哪份 SOP"]
 related: ["rules/scenario-check-before-run.md", "decisions/2026-12-28-board-prepares-the-review.md"]
