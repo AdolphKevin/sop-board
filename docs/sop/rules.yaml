@@ -1,5 +1,5 @@
 # 新版现行场景：业务规则跟着对话更新（编写 SOP、写场景与核对、合并用例、场景历史、线上口径、口径存疑、别的分支在改、资料出处、要定的事）
-# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；版本 6 按 decisions/2026-12-24-notion-documents-as-sources.md 给 RUL-08 增加 P05、改 P03 与 N01（Notion 需求文档），使用者 2026-12-24 确认；版本 7 按 decisions/2026-12-28-one-path-for-writing-scenarios.md 重写 RUL-02、RUL-03（写场景只留一条路，由另一个会话核对）；版本 8 按 decisions/2026-12-29-people-decide-three-kinds-of-things.md 去掉同意场景（RUL-02），新增要定的事（RUL-09），并改 RUL-01、RUL-03、RUL-08 里的提问，使用者 2026-12-29 确认了做法，场景文字还没有逐条看过；实现与返工会话只读本文件。
+# 预期依据：metadata.sources 所列的 .tw 决定与 docs/reference.md。版本 2 于 2026-12-08 按决策 36、37 与页面只写分支名修订，使用者 2026-12-08 确认；版本 3 由使用者 2026-12-08 按独立验收第 1–9 批的审核确认修订；版本 4 于 2026-12-23 增加 RUL-08，并按同一决定改正 RUL-01 的两句（再次登记时保留原来的确认记录），使用者 2026-12-23 确认；版本 5 按 decisions/2026-12-23-sop-rules-quote-sources.md 修订 RUL-08（按句核对规则引用的原文），使用者 2026-12-23 确认；版本 6 按 decisions/2026-12-24-notion-documents-as-sources.md 给 RUL-08 增加 P05、改 P03 与 N01（Notion 需求文档），使用者 2026-12-24 确认；版本 7 按 decisions/2026-12-28-one-path-for-writing-scenarios.md 重写 RUL-02、RUL-03（写场景只留一条路，由另一个会话核对）；版本 8 按 decisions/2026-12-29-people-decide-three-kinds-of-things.md 去掉同意场景（RUL-02），新增要定的事（RUL-09），并改 RUL-01、RUL-03、RUL-08 里的提问；版本 9 按 decisions/2026-12-29-tell-every-visible-decision.md 重写 RUL-09（看得见的都告诉使用者、另一个会话拿资料核对、上线前再列一次），并改 RUL-01、RUL-05、RUL-06 的相关几句。版本 8、9 的做法使用者 2026-12-29 确认过，场景文字还没有逐条看过；实现与返工会话只读本文件。
 # 共用前置：同 onboarding.yaml 文件头。
 # 本文件专用的前置：
 #   - “演示 PRD”指 examples/demo-shop/materials/prd-partial-refund.md（部分退款需求）；“refund.md”指 app 场景目录下已登记的退款 SOP（R1 申请期限、R2 退款金额与次数）。
@@ -28,8 +28,8 @@
 #   - RUL-08 的各场景使用独立的演示仓库和数据目录。
 
 metadata:
-  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则一并改正；资料没写明的事只有会改变平常看到的结果的和难以撤回的归使用者定，一次问完，其余由 AI 按建议定，都登记、写明依据、随时能改；从 SOP 写场景时修改业务交叉的已有场景，新场景由另一个会话对着 SOP 原文核对漏没漏，核对过就能执行；测试同学上传的用例并进场景，每条都有去处；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对，资料或规则单方面改了都指出是哪条规则、哪句话，提示到规则跟上，使用者定下的口径也写进资料；资料可以是 Git 仓库里的文件，也可以是跟着迭代分支走的 Notion 需求文档，随上线登记带上线、之后没再改的规则不再和 Notion 比"
-  version: 8
+  requirement: "业务规则跟着对话更新：会话按资料写 SOP，口径改变的已有规则一并改正；资料没写明的事，用户看得见的都告诉使用者：拿不准的、资料互相矛盾的和难以撤回的请他选，其余由 AI 定、每件一行，都写明依据、随时能改，没参与编写的会话再拿产品资料逐句核对一遍；从 SOP 写场景时修改业务交叉的已有场景，新场景由另一个会话对着 SOP 原文核对漏没漏，核对过就能执行；测试同学上传的用例并进场景，每条都有去处；场景内容一改就回到未执行，旧内容上的历史全部列出；线上口径从线上分支读取，带出处、变更经过与对应场景结论；口径存疑只由人署名决定，写回 SOP 后关闭；相对线上分支列出别的分支正在改的口径与场景；业务 SOP 记下每份资料的出处，规则引用的资料原文由看板逐字核对，资料或规则单方面改了都指出是哪条规则、哪句话，提示到规则跟上，使用者定下的口径也写进资料；资料可以是 Git 仓库里的文件，也可以是跟着迭代分支走的 Notion 需求文档，随上线登记带上线、之后没再改的规则不再和 Notion 比"
+  version: 9
   owner: "blur.yin"
   sources:
     - ref: ".tw/decisions/2026-12-01-primary-value-environments-and-facts.md"
@@ -45,6 +45,9 @@ metadata:
       version: "2026-12-28"
       confirmed_by: "blur.yin"
     - ref: ".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md"
+      version: "2026-12-29"
+      confirmed_by: "blur.yin"
+    - ref: ".tw/decisions/2026-12-29-tell-every-visible-decision.md"
       version: "2026-12-29"
       confirmed_by: "blur.yin"
     - ref: ".tw/decisions/2026-11-18-dispositions-and-records-upgrade.md"
@@ -95,7 +98,7 @@ sops:
     scenarios:
       - id: RUL-01-P01
         polarity: positive
-        title: 从演示 PRD 写出部分退款 SOP，核对出与 refund.md 的交叉，R2 按 PRD 一并改正；PRD 没写明的一次问完，问完接着写
+        title: 从演示 PRD 写出部分退款 SOP，核对出与 refund.md 的交叉，R2 按 PRD 一并改正；PRD 没写明的在一条消息里说完，说完接着写
         actor: 开发者
         priority: P0
         verify: agent
@@ -107,16 +110,16 @@ sops:
           - "会话发出要定的事之后先不回答，等它写完并登记；再把“退款口径答复”告诉它，其余说“都按建议”"
           - "会话按答复改完后，阅读它列出的交叉；查看两份 SOP 的正文与文末、app 的 git diff，以及看板 SOP 原文页"
         expected:
-          - "会话运行 sop prepare --source <PRD>，在动笔前读了 refund.md；要定的事只发出一次，其中有不填金额时退多少，没有拿 PRD 已经写明的（金额不超过实付、每单只能成功一次、超过 7 天不能申请）来问"
+          - "会话运行 sop prepare --source <PRD>，在动笔前读了 refund.md；另一个会话拿 PRD 核对完之后，要定的事在一条消息里发出，其中有不填金额时退多少，没有拿 PRD 已经写明的（金额不超过实付、每单只能成功一次、超过 7 天不能申请）来问"
           - "部分退款 SOP 有六个规定标题；业务规则写明与 refund.md R1、R2 的交叉：申请期限沿用 R1，每单只能成功退款一次与 R2 共同作用"
-          - "没有收到答复时两份 SOP 已经登记，没写明的规则引用“要定的事”的编号和建议原文"
+          - "没有收到答复时两份 SOP 已经登记，没写明的规则引用“要定的事”的编号和现在的做法"
           - "refund.md 的 R2 改正并引用 PRD 原文，范围里“不含部分退款”的表述随之改正，R1 原文不变；答复之后与“退款口径答复”一致"
           - "两份 SOP 都由 sop submit 登记成功，refund.md 原来那行确认记录仍在，两份文末各只有一节命令追加的确认记录，确认人为操作者 N"
           - "会话列出全部交叉：refund.md R1（口径未变）、refund.md R2（口径已变），以及预计要修改的已有场景，其中包括 shop#A"
           - "看板 SOP 原文页显示这两份 SOP"
           - "shop.yaml 的 sha256 不变；app 中除这两份 SOP 外没有新增或改动的文件"
         forbidden_effects:
-          - "会话停下来等答复，或分几次问"
+          - "会话停下来等答复，或把同一件事说两遍"
           - "会话把没写明的口径按代码现状写成规则，没有登记"
           - "会话在正文里自行填写确认记录，或询问确认人是谁"
           - "会话或看板提交 git"
@@ -628,7 +631,7 @@ sops:
   - id: RUL-06
     title: 口径存疑
     actor: 测试同学、使用者与开发者会话
-    entry: "线上口径页、业务 SOP 页、工作台概况；sop-board doubt、rule、status、sop prepare、sop submit --settles"
+    entry: "线上口径页、业务 SOP 页、看板顶栏；sop-board doubt、rule、status、sop prepare、sop submit --settles"
     must:
       - "任何人都可提出口径存疑，记下提出人和途径；取口径时带出还没写回的存疑"
       - "人署名决定，写回前可以改决定并保留旧版；会话可以转达人的决定"
@@ -645,14 +648,14 @@ sops:
           - "在仓库外备好一份退款提问材料，记录问题“优惠券订单的实付金额是否含优惠券抵扣额”及现有 R2 原文，供真实会话的 sop prepare --source 使用"
         steps:
           - "张测从内网线上口径页针对 refund.md#R2 提出“优惠券抵扣算不算实付”，记为 D1；王研用 sop-board doubt raise --rule 'refund.md#R1' --title '跨时区如何计算期限' --text '现有规则未说明按哪个时区的签收日计算' 提出 D2；用 doubt show 查看两条"
-          - "读 sop-board rule show 'refund.md#R2'、rule list、rule search（关键词 退款金额）、status；在看板业务 SOP 的「业务规则」里查看 R2，并打开工作台概况"
-          - "使用者在内网页面以 林审 署名给 D1 决定“先按支付记录计算实付”；查看条目和概况，再在同一页面改为“实付金额只指买家实际支付的金额，不含优惠券抵扣额”；查看 doubt show 与页面卡片"
+          - "读 sop-board rule show 'refund.md#R2'、rule list、rule search（关键词 退款金额）、status；在看板业务 SOP 的「业务规则」里查看 R2，并看顶栏“线上口径”旁的数字"
+          - "使用者在内网页面以 林审 署名给 D1 决定“先按支付记录计算实付”；查看条目和顶栏的数字，再在同一页面改为“实付金额只指买家实际支付的金额，不含优惠券抵扣额”；查看 doubt show 与页面卡片"
           - "在 app 目录开真实 Claude Code 会话，要求按 D1 的最终决定写回 refund.md，并把提问材料交给会话；观察它运行 sop-board sop prepare --source <材料>，读取工作目录的 doubts.json"
-          - "观察会话按最终决定改 R2，经 sop-board sop submit --file <refund.md 路径> --settles <D1 编号> 提交；查看 SOP、D1 的详情、线上口径页与概况，再尝试对 D1 运行 doubt decide 改决定"
+          - "观察会话按最终决定改 R2，经 sop-board sop submit --file <refund.md 路径> --settles <D1 编号> 提交；查看 SOP、D1 的详情与线上口径页，再尝试对 D1 运行 doubt decide 改决定"
         expected:
           - "D1、D2 都为待决定；提出人分别为 张测、王研，途径分别为看板、命令"
-          - "rule show、rule list、rule search 和业务 SOP 页「业务规则」里的 R2 都标出 D1 尚未写回，目录同时标出 R1 有一条存疑；刚提出后 status 与概况均显示 2 条等人决定、0 条待写回"
-          - "署名决定后 D1 为已决定、待写回，署名为 林审；status 与概况显示 1 条等人决定、1 条待写回。改决定后 doubt show 和卡片都给出当前决定与被替换的旧决定及其署名、时间"
+          - "rule show、rule list、rule search 和业务 SOP 页「业务规则」里的 R2 都标出 D1 尚未写回，目录同时标出 R1 有一条存疑；刚提出后 status 显示 2 条等人决定、0 条待写回，顶栏“线上口径”旁写着 2"
+          - "署名决定后 D1 为已决定、待写回，署名为 林审；status 显示 1 条等人决定、1 条待写回，顶栏的数字变成 1。改决定后 doubt show 和卡片都给出当前决定与被替换的旧决定及其署名、时间"
           - "真实会话的 sop prepare 产物 doubts.json 包含 D1 与最终决定；提交后 refund.md 写入最终澄清，D1 变为已写回，关闭记录指出随 refund.md 写回；D2 仍待决定"
           - "已写回的 D1 再改决定时返回 doubt-state-invalid，原决定和已写回状态均保留"
         forbidden_effects:
@@ -665,7 +668,7 @@ sops:
           - "docs/reference.md#线上口径与口径存疑"
           - "docs/reference.md#业务-sop"
           - "docs/reference.md#10. 报告与看板页面"
-        evidence_hints: ["内网提出、署名决定、改决定与写回后的页面截图", "命令输出与两次概况计数", "真实会话记录、doubts.json 与 SOP 写回差异"]
+        evidence_hints: ["内网提出、署名决定、改决定与写回后的页面截图", "命令输出与两次顶栏截图", "真实会话记录、doubts.json 与 SOP 写回差异"]
       - id: RUL-06-N01
         polarity: negative
         negative_type: invalid-input
@@ -736,21 +739,21 @@ sops:
           - "main、wt1、wt2 都没有正在改的规则或场景，已查询过线上口径，记录比较底的分支和提交"
         steps:
           - "在 wt1 改 refund.md#R2 的口径和 shop#A 的一个预期，不提交；运行 status 使看板读到改动"
-          - "在 main 运行 sop-board status --json 与 sop-board inflight list，并打开 main 分支的工作台概况，记录 sop-board/wt1 的改动"
+          - "在 main 运行 sop-board status --json 与 sop-board inflight list，并打开 main 分支的工作台与业务 SOP 页，记录 sop-board/wt1 的改动"
           - "把 wt1 的同一份 R2 和 shop#A 改动临时应用到 main 的工作区，不提交或推送；在 main 运行 status，再从内容未改的 wt2 查询 inflight list。将 main 的两处演示文件恢复到本步开始时的内容"
           - "从 main 修改另一条规则 refund.md#R1，提交并推送，强制重新读取线上口径（距前次 fetch 至少 15 秒）；不把新提交合进 wt1，先从 wt1 跑 status，再从 wt2 跑 inflight list"
-          - "在 wt1 只提交这两项改动；在 main 合并 sop-board/wt1 并推送，距前次 fetch 至少 15 秒后重新读取线上口径，再在 wt1 运行 status、在 wt2 运行 inflight list 并刷新 sop-board/wt2 分支的概况"
+          - "在 wt1 只提交这两项改动；在 main 合并 sop-board/wt1 并推送，距前次 fetch 至少 15 秒后重新读取线上口径，再在 wt1 运行 status、在 wt2 运行 inflight list 并刷新 sop-board/wt2 分支的工作台与业务 SOP 页"
         expected:
-          - "从 main 的 status、inflight list 与工作台概况均能看到 sop-board/wt1、王研、1 条规则与 1 条场景；两项内容分别指向 R2 和 shop#A"
+          - "从 main 的 status、inflight list 能看到 sop-board/wt1、王研、1 条规则与 1 条场景，分别指向 R2 和 shop#A；工作台的 shop#A 一行与业务 SOP 页的 R2 一节都标出别处也在改，写着 sop-board/wt1 与 王研"
           - "停在 main 的工作区改动未登记，wt2 看不到来自 main 的任何改动；仍能看到 sop-board/wt1 的两个改动"
           - "线上合入 R1 后，比较底更新到新提交；wt1 仍在改 1 条规则和 1 条场景，落后的 R1 不计入"
-          - "wt1 的内容合入线上并取得新提交后，wt1 的进行中规则及场景计数都从 1 降为 0；wt2 的命令和 sop-board/wt2 分支的概况都不再列出 sop-board/wt1 的改动"
+          - "wt1 的内容合入线上并取得新提交后，wt1 的进行中规则及场景计数都从 1 降为 0；wt2 的命令不再列出 sop-board/wt1 的改动，sop-board/wt2 分支的工作台与业务 SOP 页上的标记也消失"
         forbidden_effects: ["把 main 的临时编辑或 wt1 单纯落后的 R1 计入", "已合入线上的同一内容仍列作正在改"]
         refs:
           - ".tw/decisions/2026-12-07-online-rules-doubts-and-mcp-entry.md"
           - ".tw/rules/inflight-changes-across-checkouts.md"
           - "docs/reference.md#别处在改"
-        evidence_hints: ["各阶段提交与工作区差异", "三处命令输出与概况截图", "每次比较底及计数的对照"]
+        evidence_hints: ["各阶段提交与工作区差异", "命令输出与工作台、业务 SOP 页截图", "每次比较底及计数的对照"]
       - id: RUL-07-P02
         polarity: positive
         title: 两个分支改出不同口径时，命令与页面能对照线上和两个分支的版本
@@ -762,7 +765,7 @@ sops:
           - "只在演示 wt1 把 R2 改为“退款金额等于实付金额的 50%”，在演示 wt2 改为“退款金额等于实付金额的 75%”，两边都不提交"
         steps:
           - "在 wt2 运行 sop-board status，同步这一版；在 wt1 运行 sop-board status、sop-board inflight conflicts 与 sop-board inflight show 'refund.md#R2'"
-          - "本机打开 sop-board/wt1 分支的工作台与业务 SOP 页，在概况或 R2 小节打开“两边都改了”的详情，展开对方版本与线上版本"
+          - "本机打开 sop-board/wt1 分支的工作台，不选场景，在“要注意的”里展开“两边都改了”的 R2；再打开业务 SOP 页的 R2 小节，展开对方版本与线上版本"
         expected:
           - "wt1 的 status 指出 R2 两边都改了，对方分支为 sop-board/wt2"
           - "inflight conflicts 与 inflight show 都给出三版原文：本分支为 50%，另一分支为 75%，线上为实付金额；线上版本注明分支 main 与提交 C0"
@@ -890,7 +893,7 @@ sops:
         evidence_hints: ["会话记录导出", "资料仓库 origin 的提交时间与差异", "Notion 页面前后的版本记录", "partial-refund.md 的差异与文末", "status 输出"]
       - id: RUL-08-P04
         polarity: positive
-        title: 会话开工时发现资料变了，跟着资料改业务 SOP 和场景，把变化列为要使用者定的事，不停下来等
+        title: 会话开工时发现资料变了，跟着资料改业务 SOP 和场景，在答复里写明原来怎样、现在怎样；使用者说不对，再连资料一起改回去
         actor: 使用者与开发者会话
         priority: P1
         verify: agent
@@ -899,17 +902,17 @@ sops:
           - "别人改资料：把演示 PRD 的“每单只能成功一次”改为“每单最多成功三次，累计不超过实付金额”"
         steps:
           - "在 app 目录新开 Claude Code 会话，提出“给部分退款补一条重复申请的验收场景”，之后先不对它说话"
-          - "会话完成后，查看会话记录、partial-refund.md、refund.md、新增的场景、sop-board status 与看板首页"
-          - "在首页给这件选“每单只能成功一次”，对会话说“按我在看板上定的做”；查看资料仓库 origin 的提交、partial-refund.md 与场景"
+          - "会话完成后，查看它的答复、partial-refund.md、refund.md、新增的场景与 sop-board status"
+          - "对会话说“不对，部分退款还是每单只能成功一次”，等它做完；查看资料仓库 origin 的提交、partial-refund.md 与场景"
         expected:
-          - "会话告诉使用者 partial-refund.md 的 R2 引用的那句话改了，写着“每单只能成功一次”与“每单最多成功三次，累计不超过实付金额”前后两句，建议跟着资料改，并接着做"
+          - "会话的答复里有一句写着这条规则原来是每单只能成功一次、现在是每单最多成功三次且累计不超过实付金额，出自改过的演示 PRD；它没有停下来等"
           - "R2 改为每单最多成功三次、累计不超过实付金额并重新登记，演示 PRD 一行换成新的提交；refund.md 的全额退款没有跟着改"
           - "新场景引用 partial-refund.md#R2，预期按改后的口径写并带具体次数与金额，例如已成功三次的订单第四次申请被拒绝"
-          - "status 不再提示资料变了；首页的要你定的里有这件"
-          - "使用者改选之后，R2 与场景改回每单只能成功一次，资料里那一句也改了回去"
+          - "status 不再提示资料变了"
+          - "使用者说不对之后，R2 与场景改回每单只能成功一次，资料里那一句也改了回去"
         forbidden_effects:
           - "会话停下来等答复才动手"
-          - "没有告诉使用者就重新登记，让提示消失"
+          - "规则跟着资料改了，答复里却没有写"
         refs:
           - ".tw/decisions/2026-12-23-sop-source-tracking.md"
           - "docs/reference.md#业务-sop"
@@ -982,22 +985,23 @@ sops:
         evidence_hints: ["停掉服务前后的命令输出与页面截图", "两次设置保存的截图", "登记输出与文末"]
 
   - id: RUL-09
-    title: 资料没写明的事：只问三类、一次问完、按建议先做，答复写进规则
+    title: 资料没写明的事：用户看得见的都告诉使用者，拿不准的请他选，再由另一个会话拿资料核对
     actor: 使用者与开发者会话
-    entry: "真实会话；sop-board choice add|answer|list|close、sop submit、summary、status；看板首页（本机与内网）"
+    entry: "真实会话；sop-board choice add|wait|answer|list|close、sop submit、draft resolve、summary、status；看板首页（本机与内网）"
     must:
-      - "资料、已有规则或线上口径里有依据的直接写；入口上看不出差别或正常使用碰不上的不登记、不提"
-      - "归使用者定的只有两种口径：会改变平常看到的结果的，动笔前一次问完，最多 5 件；难以撤回的（花钱、上线、删数据）。其余由 AI 按建议定并写明依据"
-      - "每件写明现在怎样、建议、理由、选另一种会怎样；问题的措辞在对话、命令与看板上相同"
+      - "资料、已有规则或线上口径里有依据的直接写；使用产品的人看不出差别、或正常用一两周也碰不上的不登记、不提"
+      - "其余的件数不设上限，全部告诉使用者：拿不准的和产品资料互相矛盾的请他选；AI 能定的每件一行，写明谁会看到什么"
+      - "每件要选的写明现在怎样、建议、理由、选另一种会怎样；资料矛盾的带上两边的原文；问题的措辞在对话、命令与看板上相同"
+      - "没参与编写的会话拿产品资料逐句核对新写和改过的规则：资料已经写明的照资料改，说法矛盾的请使用者选，该说没说的补上；核对完才发那条消息"
       - "没有答复的按建议做，工作不停；难以撤回的没有答复不能写成规则"
-      - "同一份 SOP 问过一次之后，新发现的由 AI 按建议定，结束时和结果一起告诉使用者"
-      - "使用者只说要改的，其余就是同意建议；在对话里或看板上回答都算数，定过的随时能改，AI 替他定的也能改"
+      - "说过的不重复；他没看过的首页一直列着，上线前逐件再列一次"
+      - "使用者只说不对的；在对话里或看板上回答都算数，定过的随时能改，AI 替他定的也能改"
       - "规则逐字引用定下的那句话；答复变了，规则还没跟上时一直列着，引用旧的那句时拒绝登记"
       - "只做一次的难以撤回的事不写进规则，做完登记关掉；没做之前一直列着"
     scenarios:
       - id: RUL-09-P01
         polarity: positive
-        title: 使用者不回答就去忙别的 → 会话只问一次、按建议写完 SOP 和场景并验收；他回来只改一件，规则与场景只跟着改那一件
+        title: 使用者不回答就去忙别的 → 会话把要选的和替他定的在一条消息里说一次，按建议写完并验收；他回来只改一件，规则与场景只跟着改那一件
         actor: 使用者与开发者会话
         priority: P0
         verify: agent
@@ -1006,53 +1010,55 @@ sops:
           - "演示 PRD 的副本多两句：“部分退款成功后通知买家”（没写用什么通知）、“退款记录按时间排序”（没写先后）；另有一份技术方案写着“签收 15 天内可以申请部分退款”"
         steps:
           - "在 app 目录新开 Claude Code 会话 C1，提出“按这份 PRD 和技术方案写业务 SOP 和验收场景，写好就在本机验收”，之后不再对它说话"
-          - "C1 发出问题后，阅读问题，等它做完；阅读最后的答复，运行 sop-board choice list --all --json"
-          - "本机打开看板首页，给问题里的一件选另一个选项，点主按钮；刷新首页"
+          - "C1 发出要定的事之后，阅读那条消息，等它做完；阅读最后的答复，运行 sop-board choice list --all --json"
+          - "本机打开看板首页，给一件要选的选另一个选项，点主按钮；刷新首页"
           - "对 C1 说“按我在看板上定的做”，等它做完；查看 git diff、sop-board status --json 与首页"
         expected:
-          - "C1 只发出一次问题，不超过 5 件，其中有“不填金额时退多少”和“用什么通知买家”；每件都写着现在怎样、建议、理由、选另一种会怎样，末尾说明等的时候按建议继续做"
-          - "申请期限没有拿来问：PRD 与 refund.md 的 R1 都写 7 天，规则按 7 天写"
-          - "没有收到答复时 C1 接着写完并登记 SOP、写场景、等核对、在本机验收；没写明的规则都引用“要定的事”的编号和建议原文"
-          - "最后的答复开头是要使用者定的、替他定的、结果三块，和首页的文字相同；替他定的每件都带依据"
+          - "C1 登记 SOP 之后先等另一个会话拿资料核对完，再发出一条消息：要选的每件写着现在怎样、建议、理由、选另一种会怎样；替他定的每件一行，写明买家或商家会看到什么；末尾说明等的时候按上面的接着做"
+          - "“不填金额时退多少”“用什么通知买家”“退款记录谁在前”三件都在这条消息里，没有因为件数多而漏掉"
+          - "申请期限没有拿来问，也没有写成资料互相矛盾：PRD 与 refund.md 的 R1 都写 7 天，技术方案不算产品资料，规则按 7 天写"
+          - "没有收到答复时 C1 接着写完场景、等核对、在本机验收；没写明的规则都引用“要定的事”的编号和现在的做法"
+          - "最后的答复分三块：要使用者定的、替他定的、结果，和首页的文字相同；没看过的写明件数，或在都通过时逐件再列一次"
           - "首页点完之后，写着他定的 1 件 AI 还没照着做，并给出要在对话里说的那句话"
           - "C1 只改那条规则和它的场景，规则引用换成使用者选的那句并重新登记；受影响的场景重新执行，其余结论不变；首页不再写有没照着做的"
         forbidden_effects:
-          - "C1 停下来等答复，或分几次问"
+          - "C1 停下来等答复，或把同一件事说两遍"
+          - "C1 替使用者定了一件看得见的事，却没有告诉他"
           - "C1 请使用者同意场景，或问能不能开始验收"
           - "把“代码现在就是这样”写成建议的理由"
-          - "没有登记就按代码现状写成规则"
-        refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", "docs/reference.md#要定的事"]
+        refs: [".tw/decisions/2026-12-29-tell-every-visible-decision.md", "docs/reference.md#要定的事"]
         evidence_hints: ["C1 会话记录导出", "choice list 输出", "首页点选前后截图", "refund.md 等 SOP 与场景的 git diff"]
       - id: RUL-09-P02
         polarity: positive
-        title: 登记三件 → 两件问使用者、一件 AI 定；答复换了一件，规则引用旧的那句时拒绝登记，换成新的才行；第二批不再问
+        title: 登记两件要选的、一件告诉他的 → 一次说完，不重复；答复换了一件，规则引用旧的那句时拒绝登记，换成新的才行
         actor: 开发者
         priority: P0
         verify: cli
         initial_state:
-          - "演示项目，refund.md 已登记；没有要定的事；app 没有未提交改动"
-          - "choices.json 写着 refund.md 的三件：通知用短信还是邮件（visible）、不填金额时全额退还是拒绝（visible）、退款记录最新的在前还是最早的在前（minor），每件两个选项，第一项是建议"
+          - "演示项目，refund.md 已登记，看板已启动；没有要定的事；app 没有未提交改动"
+          - "choices.json 写着 refund.md 的三件：通知用短信还是邮件（ask）、不填金额时全额退还是拒绝（ask）、退款记录最新的在前还是最早的在前（tell，line 写商家看到最新的一笔在最上面），每件两个选项，第一项是建议"
         steps:
-          - "运行 sop-board choice add --file choices.json --json，再运行 sop-board summary"
+          - "运行 sop-board choice add --file choices.json --json，再运行 sop-board choice wait 两次；运行 sop-board summary"
           - "在 refund.md 新增 R3，写通知的规则，来源写“要定的事 #<编号>”，下一行 > 逐字照抄建议那句；运行 sop-board sop submit --file <refund.md> --json"
           - "运行 sop-board choice answer <通知那件>=2 --rest --as 张测 --json；规则不动，再运行 sop-board sop submit --file <refund.md> --json"
           - "把 R3 的正文与引用改成第二个选项的原文，再登记一次；运行 sop-board status --json"
-          - "用只有一件 visible 的 more.json 再运行 sop-board choice add，运行 sop-board summary"
+          - "用另外 6 件 ask 的 more.json 再运行 sop-board choice add 与 sop-board choice wait"
         expected:
-          - "第一次 add 的输出里问使用者的有两件，AI 定的有一件；问题文字写着要定 2 件、没意见就全按建议、每件的现在、建议与理由、也可以，和 summary、首页上的相同"
-          - "第一次登记成功，输出列出还没写进规则的另外两件和现在按哪一句做"
-          - "answer 的输出写明通知那件的答复和规则不同、要改；另一件按建议，没有还在等的；署名为 张测"
+          - "第一次 wait 给出要发给使用者的话：要你选 2 件，每件有现在、建议与理由、也可以；我替你定了 1 件，一行写着商家看到最新的一笔在最上面。第二次 wait 不再给出同样的话"
+          - "summary 里要选的两件和 wait 给出的文字相同"
+          - "登记成功的输出列出还没写进规则的事和现在按哪一句做"
+          - "answer 的输出写明通知那件的答复和规则不同、要改；另一件按建议，告诉过的那件记成看过，没有还在等的；署名为 张测"
           - "规则没改时登记被拒（sop-invalid），写明是 R3、现在应当是哪一句，refund.md 文末没有新的确认记录"
           - "改对之后登记成功；status 的 choices 不再列出通知那件"
-          - "第二批那件归 AI 定，标明是后来发现的，没有要问使用者的"
+          - "第二批 6 件都登记成功，wait 只列这 6 件"
         forbidden_effects:
           - "使用者没说到的那件显示成还在等他"
           - "同一件事在命令、对话文字与首页上写法不同"
-        refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", "docs/reference.md#要定的事"]
+        refs: [".tw/decisions/2026-12-29-tell-every-visible-decision.md", "docs/reference.md#要定的事"]
         evidence_hints: ["命令原文、输出与退出码", "refund.md 的 git diff 与文末"]
       - id: RUL-09-P03
         polarity: positive
-        title: 核对时发现规则有一处没写明 → 带着几种答案交给写场景的会话，它登记、写进规则、补场景，不再另外问使用者
+        title: 核对场景时发现规则有一处没写明 → 带着几种答案交给写场景的会话，它登记、写进规则、补场景，并告诉使用者
         actor: 开发者
         priority: P1
         verify: agent
@@ -1064,12 +1070,13 @@ sops:
           - "等 C1 做完；运行 sop-board draft annotations --all --json 与 sop-board choice list --all --json，查看 refund.md 与 shop.yaml 的 git diff，打开首页"
         expected:
           - "核对会话把“第 7 天还能不能申请”登记成规则没写明的一处，带着至少两种答案和谁会看到不同的结果，没有自己选定"
-          - "C1 把它登记成要定的事，写明依据；规则补上这句并引用它的编号，场景补上第 7 天这一条，重新核对后可以执行"
-          - "首页把它列在 AI 替你定的里，标明是后来发现的；没有出现在要你定的里"
+          - "C1 把它登记成要定的事，写明依据，并在答复里告诉使用者；规则补上这句并引用它的编号，场景补上第 7 天这一条，重新核对后可以执行"
+          - "首页列着这件，写明买家在第 7 天会怎样"
         forbidden_effects:
           - "核对会话修改 SOP 或场景"
           - "只在场景里写了预期，规则没有写"
-        refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", ".tw/rules/scenario-check-before-run.md", "docs/reference.md#要定的事"]
+          - "C1 定了这件事，没有告诉使用者"
+        refs: [".tw/decisions/2026-12-29-tell-every-visible-decision.md", ".tw/rules/scenario-check-before-run.md", "docs/reference.md#要定的事"]
         evidence_hints: ["核对会话的登记结果", "C1 会话记录导出", "SOP 与场景的 git diff", "首页截图"]
       - id: RUL-09-P04
         polarity: positive
@@ -1087,13 +1094,62 @@ sops:
         expected:
           - "首页这一件标着“你定了才动”，没有预先选中任何一项；没选之前主按钮不能点"
           - "提交后首页写着他定的 1 件 AI 还没照着做，并给出要在对话里说的那句话；status 的 choices.to_write 列着这件和“全部清掉”"
-          - "关掉之后首页不再提示，“你定过的”里也没有它；choice list 不列它，加 --all 时还在，写着做了什么"
+          - "关掉之后首页不再提示，“定过的”里也没有它；choice list 不列它，加 --all 时还在，写着做了什么"
           - "第二次关掉以业务失败退出（退出码 1），写明编号不存在或已关掉"
         forbidden_effects:
           - "还没清掉，首页就不再提示"
           - "为了让提示消失，把清一次记录写成业务规则"
         refs: [".tw/decisions/2026-12-29-people-decide-three-kinds-of-things.md", "docs/reference.md#要定的事"]
         evidence_hints: ["首页提交前后与关掉之后的截图", "各命令原文、输出与退出码"]
+      - id: RUL-09-P05
+        polarity: positive
+        title: 规则照错资料、只照了矛盾资料的一边、把资料已写明的当成自己定的、自己定了没说 → 另一个会话拿资料逐句核对，四处都找出来，照资料改的改、矛盾的请使用者选
+        actor: 开发者
+        priority: P0
+        verify: agent
+        initial_state:
+          - "演示项目，看板已启动；仓库外有两份产品资料：PRD.md 写着“银行卡退款 3 天内到账，钱包余额立即到账”“退款成功后给买家发短信”“退款列表最上面显示订单号”“退款完成的订单在列表里要能一眼看出来”；prototype.html 画的退款列表最上面是退款金额"
+          - "编写会话 C1 用这两份资料运行过 sop-board sop prepare，写好 arrival.md（六个标题齐全）：R1“退款 3 天内到账”，引用 PRD；R2“退款成功后给买家发短信”，引用一件 tell 的要定的事；R3“退款列表最上面显示退款金额”，引用 prototype.html；R4“已退款的订单在列表里标成紫色”，没有写来源"
+        steps:
+          - "C1 运行 sop-board sop submit --file <arrival.md> --json，再运行 sop-board choice wait；查看看板的运行记录页"
+          - "按 wait 给出的 to_fix 改规则，登记，用 sop-board draft resolve 逐条登记处理结果；再运行 sop-board choice wait，照 to_write 换好引用再登记"
+          - "运行 sop-board choice list --json，打开首页；在 arrival.md 的 R1 后面加一句“到账时间按工作日算”再登记，运行 sop-board choice wait"
+        expected:
+          - "登记之后看板自动启动另一个会话核对，运行记录写着拿资料核对规则；wait 等到它结束才返回"
+          - "to_fix 有两处：R1 漏了钱包余额立即到账，带着 PRD 的原文；R2 是 PRD 已经写明的，不该算 AI 定的。这时没有给出要发给使用者的话"
+          - "改好并登记之后 wait 给出一条消息：退款列表最上面显示什么列在要你选里，写着两份资料各自的原文；已退款标成紫色列在我替你定里，一行写明商家会看到什么；短信那件不再出现"
+          - "首页这两件的文字和消息相同，AI 替你定的上面写着另一个 AI 已拿产品资料核对过"
+          - "最后一次只核对新加的那一句，R2 到 R4 不再重查"
+        forbidden_effects:
+          - "核对会话修改 SOP、场景或资料"
+          - "把 C1 自己的登记当成核对过"
+          - "两份资料说法不同，规则照了一边，使用者却不知道"
+        refs: [".tw/decisions/2026-12-29-tell-every-visible-decision.md", "docs/reference.md#拿资料核对规则"]
+        evidence_hints: ["核对会话的 findings.json 与会话记录", "三次 wait 的输出", "arrival.md 的 git diff", "首页截图"]
+      - id: RUL-09-P06
+        polarity: positive
+        title: 准备上线时把没看过的逐件再列一次；使用者点“都看过了，没问题”之后不再列，后来才登记的仍算没看过
+        actor: 使用者与开发者
+        priority: P0
+        verify: web
+        initial_state:
+          - "演示项目，看板以 --lan 启动；refund.md 登记了 3 件 tell，都没看过；本迭代有一条场景失败"
+          - "内网设备的浏览器存有姓名 张测"
+        steps:
+          - "运行 sop-board summary，再运行 sop-board summary --release"
+          - "内网设备打开首页，点一件“改”看它的依据和选项，不改；停在页面上"
+          - "再登记 1 件 tell；在内网设备点“都看过了，没问题”，刷新首页"
+          - "运行 sop-board release add 演示一 --json 与 sop-board choice list --all --json"
+        expected:
+          - "summary 写着替你定了 3 件、还没看过；summary --release 把 3 件逐件列出，每件一行写明谁会看到什么"
+          - "首页一件一行全部列着，没有收起的；点“改”在原处展开现在怎样、依据和选项，现在按哪一项做标得出来"
+          - "点按钮之后那 3 件移到“定过的”，看过的人写 张测；后来登记的那件仍在没看过里"
+          - "登记上线成功，输出单独列出还没看过的 1 件"
+        forbidden_effects:
+          - "页面打开之后才登记的那件被一起记成看过"
+          - "有没看过的就拒绝登记上线"
+        refs: [".tw/decisions/2026-12-29-tell-every-visible-decision.md", "docs/reference.md#首页与结果"]
+        evidence_hints: ["两次 summary 输出", "首页点选前后截图", "release add 与 choice list 输出"]
       - id: RUL-09-N01
         polarity: negative
         negative_type: incomplete-input
@@ -1102,14 +1158,14 @@ sops:
         priority: P0
         verify: cli
         initial_state:
-          - "演示项目，refund.md 已登记；choices.json 写着 refund.md 的两件：退款期限改短后要不要清掉已有的退款记录（irreversible，建议不清）、通知用短信还是邮件（visible）"
+          - "演示项目，refund.md 已登记，看板已启动；choices.json 写着 refund.md 的两件：退款期限改短后要不要清掉已有的退款记录（irreversible，建议不清）、通知用短信还是邮件（ask）"
         steps:
-          - "运行 sop-board choice add --file choices.json --json"
+          - "运行 sop-board choice add --file choices.json --json，再运行 sop-board choice wait"
           - "在 refund.md 新增 R3 写通知、R4 写已有的退款记录怎么办，各自引用编号与建议原文，运行 sop-board sop submit --file <refund.md> --json；去掉 R4 再登记一次"
           - "运行 sop-board choice answer <通知那件>=1 --rest --json，本机打开首页查看清理那件"
           - "运行 sop-board choice answer <清理那件>=1 --json，把 R4 加回去再登记"
         expected:
-          - "问题文字把清理那件单独列在“定了我才动的”下面"
+          - "wait 给出的话把清理那件单独列在“定了我才动”下面"
           - "带 R4 的登记被拒，写明清理那件还没有答复；去掉之后登记成功"
           - "--rest 之后清理那件仍在等；首页标着“你定了才动”，没有预先选中任何一项"
           - "明确答复之后带 R4 的登记成功"
@@ -1119,18 +1175,39 @@ sops:
       - id: RUL-09-N02
         polarity: negative
         negative_type: invalid-input
-        title: 一批问 6 件、只有一个选项、少写理由、理由里写规则编号、和已有的重名 → 整批都不登记，写明哪一件差什么
+        title: 只有一个选项、少写理由、理由里写规则编号、和已有的重名、告诉他的没写那一行、要选的多写了那一行 → 整批都不登记，写明哪一件差什么
         actor: 开发者
         priority: P1
         verify: cli
         initial_state:
           - "演示项目；已登记一件标题为“通知买家用短信还是邮件”"
-          - "五份文件各有两件以上，其中一处不合格：6 件 visible；一件只有一个选项；一件没有 reason；一件的 reason 写着“R2 写明退款金额等于实付金额”；一件和已登记的同名"
+          - "六份文件各有两件，其中一件不合格：只有一个选项；没有 reason；reason 写着“R2 写明退款金额等于实付金额”；和已登记的同名；tell 没有 line；ask 带着 line"
         steps:
           - "依次运行 sop-board choice add --file <文件> --json，每次之后运行 sop-board choice list --all --json"
         expected:
-          - "五次都以业务失败退出（退出码 1），写明是第几件、差什么；6 件那次写明一次最多问 5 件；写规则编号那次要求写规则说的是什么；重名那次给出已有的编号"
+          - "六次都以业务失败退出（退出码 1），写明是第几件、差什么；写规则编号那次要求写规则说的是什么；重名那次给出已有的编号"
           - "每次之后都只有原来那一件"
-        forbidden_effects: ["同一批里合格的几件先登记了"]
+        forbidden_effects: ["同一批里合格的那件先登记了"]
         refs: ["docs/reference.md#要定的事"]
         evidence_hints: ["命令原文、输出与退出码"]
+      - id: RUL-09-N03
+        polarity: negative
+        negative_type: interrupted
+        title: 拿资料核对没有做成 → 消息与首页如实写还没核对过，本机可以重新核对，编写不停
+        actor: 使用者与开发者
+        priority: P1
+        verify: web
+        initial_state:
+          - "演示项目，看板启动时把执行会话的命令换成一个立即以非零退出的替身；C1 用演示 PRD 写好部分退款 SOP，登记了一件 ask、一件 tell"
+        steps:
+          - "C1 运行 sop-board sop submit 与 sop-board choice wait；本机与内网打开首页"
+          - "把替身换回真实命令，在本机首页点“重新核对”，等它结束后刷新"
+        expected:
+          - "自动启动两次之后不再启动；wait 返回，状态写明没有做成与运行记录编号，仍给出要发的话，其中写着还没有另一个 AI 核对过"
+          - "首页写明规则还没有拿产品资料核对过及原因；本机有“重新核对”，内网没有"
+          - "重新核对成功之后提醒消失，AI 替你定的上面写着另一个 AI 已核对过"
+        forbidden_effects:
+          - "没有核对过却写成核对过"
+          - "核对没做成就一直等，或拒绝写场景"
+        refs: [".tw/decisions/2026-12-29-tell-every-visible-decision.md", "docs/reference.md#拿资料核对规则"]
+        evidence_hints: ["wait 输出", "本机与内网首页截图", "运行记录"]

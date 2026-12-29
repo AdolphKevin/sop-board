@@ -7,7 +7,7 @@ import shlex
 import shutil
 
 from . import authoring, choices, config, drafts, explain, quotes, review, sop_rules, sources
-from .errors import reject
+from .errors import APIError, reject
 from .store import dumps, now
 from .time_format import local_date
 
@@ -187,7 +187,8 @@ def prepare(context, view, sops, session, launch):
                  f"- 列出文件：`{command} ls-tree -r --name-only {git.commit} -- {shlex.quote(git.directory or '.')}`\n"
                  f"- 读取文件：`{command} show {git.commit}:<上面列出的路径>`" if git.commit else git.unreadable())
     (directory / 'scope.json').write_text(dumps(dict(rules=selected)), encoding='utf-8')
-    prompt = drafts.prompt_for(ACTION, directory, work, rules='\n'.join(rules), place=place,
+    guide = files('sop_board').joinpath('skills', 'sop-board', 'references', 'choices.md')
+    prompt = drafts.prompt_for(ACTION, directory, work, rules='\n'.join(rules), place=place, guide=guide,
                                sources='\n'.join(f"- {i['name']}（{local_date(i['given'])} 给的）：{i['path']}" for i in listing))
     return dict(ok=True, **prompt, rules=list(selected))
 
@@ -259,58 +260,65 @@ def findings(context, work, session, document):
     work.update(session=session, operator=config.require_operator())
     store = context.store
 
+    def record_gap(db, branch, ref, text, gap, field, changed):
+        sop = ref.split('#')[0]
+        if not isinstance(gap, dict) or gap.get('says') not in ('stated', 'differs', 'conflict', 'untold'):
+            reject(422, 'findings-invalid', field, '请写明 says：stated、differs、conflict 或 untold')
+        says, number = gap['says'], gap.get('choice')
+        if (not drafts.nonempty(gap.get('text')) or not quotes.worded(review.normalized(gap['text']))
+                or review.normalized(gap['text']) not in review.normalized(body(text))):
+            reject(422, 'findings-invalid', field, '规则正文里找不到 text，请写规则原句')
+        if 'choice' in gap or says == 'stated':
+            if (type(number) is not int or number not in {n for n, _ in quotes.decisions(text)} or number in changed or not db.one(
+                    'SELECT id FROM choices WHERE product=? AND id=? AND closed_at IS NULL AND answer IS NULL',
+                    (store.product, number))):
+                reject(422, 'findings-invalid', field, 'choice 须是本规则引用、未关闭、未答复且本次未改过的编号')
+        if says in ('stated', 'differs'):
+            verify(gap, field)
+            if not drafts.nonempty(gap.get('fix')):
+                reject(422, 'findings-invalid', field, '请写明怎么改 fix')
+            result['annotations'].append(drafts.add_note(db, store.product, sop, ref, gap['fix'], review.CHECKER,
+                                                         dict(gap, branch=branch or '')))
+            return
+        entry = gap.get('entry')
+        if not isinstance(entry, dict):
+            reject(422, 'findings-invalid', field, '请写明 entry')
+        entry = dict(entry, sop=sop)
+        citations = []
+        if says == 'conflict':
+            if not isinstance(gap.get('quotes'), list) or len(gap['quotes']) < 2:
+                reject(422, 'findings-invalid', field, '资料说法不一，请至少写两处引用 quotes')
+            citations = [verify(q, field) for q in gap['quotes']]
+            if len({(c['source'], quotes.norm(c['quote'])) for c in citations}) < 2:
+                reject(422, 'findings-invalid', field, '请写两处不同的引用')
+            entry['kind'] = 'ask'
+        elif number is not None or entry.get('kind') not in ('ask', 'tell'):
+            reject(422, 'findings-invalid', field, 'untold 请新登记一件 ask 或 tell')
+        item = choices.register(context, db, branch or '', entry, review.CHECKER, field + '.entry', check,
+                                citations=citations, replace=number)
+        result['choices'].append(item)
+        changed.add(item['id'])
+
     def register(db, record, branch):
-        changed = set()
+        changed, problems = set(), []
         for row in rows:
             ref, found = row['rule'], row['found']
             text = scope[ref]['text']
-            sop = ref.split('#')[0]
             if ref not in view.by_ref or view.by_ref[ref]['text'] != text:
                 result['stale'].append(ref)
                 continue
             result['checked'].append(ref)
-            cited = {n for n, _ in quotes.decisions(text)}
             for index, gap in enumerate(found, 1):
-                field = f'{ref}.found[{index}]'
-                if not isinstance(gap, dict) or gap.get('says') not in ('stated', 'differs', 'conflict', 'untold'):
-                    reject(422, 'findings-invalid', field, '请写明 says：stated、differs、conflict 或 untold')
-                says, number = gap['says'], gap.get('choice')
-                if (not drafts.nonempty(gap.get('text')) or not quotes.worded(review.normalized(gap['text']))
-                        or review.normalized(gap['text']) not in review.normalized(body(text))):
-                    reject(422, 'findings-invalid', field, '规则正文里找不到 text，请写规则原句')
-                if 'choice' in gap or says == 'stated':
-                    if (type(number) is not int or number not in cited or number in changed or not db.one(
-                            'SELECT id FROM choices WHERE product=? AND id=? AND closed_at IS NULL AND answer IS NULL',
-                            (store.product, number))):
-                        reject(422, 'findings-invalid', field, 'choice 须是本规则引用、未关闭、未答复且本次未改过的编号')
-                if says in ('stated', 'differs'):
-                    verify(gap, field)
-                    if not drafts.nonempty(gap.get('fix')):
-                        reject(422, 'findings-invalid', field, '请写明怎么改 fix')
-                    result['annotations'].append(drafts.add_note(db, store.product, sop, ref, gap['fix'], review.CHECKER,
-                                                                 dict(gap, branch=branch or '')))
-                    continue
-                entry = gap.get('entry')
-                if not isinstance(entry, dict):
-                    reject(422, 'findings-invalid', field, '请写明 entry')
-                entry = dict(entry, sop=sop)
-                citations = []
-                if says == 'conflict':
-                    if not isinstance(gap.get('quotes'), list) or len(gap['quotes']) < 2:
-                        reject(422, 'findings-invalid', field, '资料说法不一，请至少写两处引用 quotes')
-                    citations = [verify(q, field) for q in gap['quotes']]
-                    if len({(c['source'], quotes.norm(c['quote'])) for c in citations}) < 2:
-                        reject(422, 'findings-invalid', field, '请写两处不同的引用')
-                    entry['kind'] = 'ask'
-                elif number is not None or entry.get('kind') not in ('ask', 'tell'):
-                    reject(422, 'findings-invalid', field, 'untold 请新登记一件 ask 或 tell')
-                item = choices.register(context, db, branch or '', entry, review.CHECKER, field + '.entry', check,
-                                        citations=citations, replace=number)
-                result['choices'].append(item)
-                changed.add(item['id'])
+                try:
+                    record_gap(db, branch, ref, text, gap, f'{ref}.found[{index}]', changed)
+                except APIError as error:
+                    problems += error.problems
             db.execute('INSERT INTO source_checks(product,rule,sentences,work,launch,session,machine,branch,checked_by,result,checked_at) '
                        'VALUES (?,?,?,?,?,?,?,?,?,?,?)', (store.product, ref, dumps(list(sentences(text))), record, work['launch'],
                                                          session, store.machine['id'], branch, work['operator'], dumps(found), now()))
+        # 几十项里有一处不合格就整份不登记，所以一次把问题都写出来，免得改一处交一次。
+        if problems:
+            raise APIError(422, 'findings-invalid', problems)
         db.execute('UPDATE work SET result=? WHERE id=?', (dumps(result), record))
     drafts.finish(context, work, result, register)
     return dict(ok=True, work=work['id'], **result)

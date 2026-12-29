@@ -172,8 +172,10 @@ def register(context, db, name, obj, by, index, check, *, citations=(), replace=
         value = value.strip() if isinstance(value, str) else ''
         if key in ('title', 'text'):        # 要放进别的句子里，末尾的句号去掉
             value = value.rstrip('。')
-        if not value or len(value) > limit or len(value.splitlines()) != 1:
+        if not value or len(value.splitlines()) != 1:
             problem(key, f'请写 1～{limit} 字，放在一行')
+        if len(value) > limit:
+            problem(key, f'现在 {len(value)} 字，请缩到 {limit} 字以内：{value[:24]}……')
         if not quotes.norm(value):
             problem(key, '请写明内容')
         for message in check(value):
@@ -193,7 +195,7 @@ def register(context, db, name, obj, by, index, check, *, citations=(), replace=
     title = field(obj, 'title', 40)
     if kind != 'tell' and 'line' in obj:
         problem('line', '只有 tell 可以写 line')
-    line = field(obj, 'line', 80) if kind == 'tell' else None
+    line = field(obj, 'line', 50) if kind == 'tell' else None
     duplicate = db.one('SELECT id FROM choices WHERE product=? AND branch=? AND sop=? AND title=? AND closed_at IS NULL',
                        (store.product, name, sop, title))
     if duplicate and duplicate['id'] != replace:

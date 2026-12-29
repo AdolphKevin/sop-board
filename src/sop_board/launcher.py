@@ -305,12 +305,12 @@ def prompt_for(project, checkout, kind, scope, implementer, implemented_by=None,
                     f'发布：{command("publish")} --work N\n'
                     f'处理说明批注：{command("resolve")} --file 文件\n'
                     f'指出场景或规则的问题：{command("annotate")} 目标 --text 说明\n'
-                    '无法登记时报告命令的问题并结束。')
+                    '登记被拒时照输出改好再交，直到登记成功。只有命令本身运行不了时才报告问题并结束。')
         command = shlex.join([*cli, 'check', '--here', *target, *('--sop=' + name for name in scope)])
         submit = shlex.join([*cli, 'findings', *target])
         return (f'运行下面的命令，读取输出指定的 prompt.md，只依据指定材料独立核对。\n\n{command}\n\n'
                 f'登记时使用同一套程序，运行下列命令并加上 --work 和准备返回的编号。\n\n{submit}\n\n'
-                '无法登记时报告命令的问题并结束。')
+                '登记被拒时照输出改好再交，直到登记成功。只有命令本身运行不了时才报告问题并结束。')
     # 每个参数按 shell 规则引用：环境名或场景键里有 shell 字符时命令照原文传给 sop-board。
     if kind == 'run':
         argv = ['sop-board', 'run', 'prepare', '--env', environment, '--wait', '540', '--scope', *scope]
